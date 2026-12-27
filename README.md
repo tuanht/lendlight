@@ -1,0 +1,25 @@
+# Lendlight
+
+Use an iMac 5K as a display for another Mac, over one Thunderbolt cable.
+
+**Status:** design stage. There is no code yet, and nothing here has been tested on real Macs.
+
+## What it aims to do
+
+- Show the picture without video encoding, in full color when the screen is still
+- Reach 5K at 60 frames per second, with reduced color during fast motion
+- Leave the iMac's own automatic brightness in charge
+- Find the other Mac and connect by itself, over the cable only
+- Show the lock screen
+
+The first version is for an M1 MacBook Pro or M1 Mac mini sending to a 2019 Intel iMac 5K. A Linux sender is planned for later.
+
+## Documents
+
+- [Design](docs/superpowers/specs/2026-12-27-lendlight-design.md)
+- [Build plan](docs/superpowers/plans/2026-12-27-lendlight-plan.md), with "How to start" near the end
+- [Icon sketch](design/icon-sketch.svg)
+
+## License
+
+[GPL-3.0](LICENSE)
