@@ -327,7 +327,9 @@ final class StreamSender: @unchecked Sendable {
         isChangingFormat = true
         let format = wantedFormat
         Task {
-            do { try await capture.setFormat(format) } catch {
+            do { try await capture.setFormat(format) } catch ScreenCapture.Failure.stopped {
+                // `onCaptureEnd` says why, for example that the user stopped it.
+            } catch {
                 if !hasEnded { channel.end("macOS did not change the format: \(error)") }
             }
             queue.async { [self] in
