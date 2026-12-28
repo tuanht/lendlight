@@ -19,6 +19,7 @@ final class PictureWindow: NSWindow, NSWindowDelegate {
     private var picture: PictureView?
     private var macName = ""
     private var place = Place.small
+    private var isOpen = false
     private var observers: [(center: NotificationCenter, token: NSObjectProtocol)] = []
     /// Only while the picture covers the screen.
     private var bar: PictureBar?
@@ -65,6 +66,8 @@ final class PictureWindow: NSWindow, NSWindowDelegate {
         self.picture = picture
         self.macName = macName
         contentView = picture
+        if bar != nil { startBar() }
+        updatePointer()
     }
 
     func removePicture() {
@@ -102,6 +105,7 @@ final class PictureWindow: NSWindow, NSWindowDelegate {
 
     private func open(at place: Place) {
         self.place = place
+        isOpen = true
         observe(NSApplication.didChangeScreenParametersNotification) {
             $0.setPlace()
             $0.logScale()
@@ -117,7 +121,8 @@ final class PictureWindow: NSWindow, NSWindowDelegate {
             }
             observe(NSWindow.didBecomeKeyNotification, of: self) { $0.updatePointer() }
             observe(NSWorkspace.activeSpaceDidChangeNotification, in: NSWorkspace.shared.notificationCenter) {
-                if !$0.isOnActiveSpace { $0.bar?.hide() }
+                // Over the desktop, the picture is in every space, but the bar isn't.
+                if !$0.isOnActiveSpace || $0.place == .overDesktop { $0.bar?.hide() }
                 $0.updatePointer()
             }
         }
@@ -135,6 +140,13 @@ final class PictureWindow: NSWindow, NSWindowDelegate {
     /// In full screen, its space goes away with it, without a detour over a small window. macOS doesn't go there first
     /// when the user is in another space.
     override func close() {
+        cleanUp()
+        super.close()
+    }
+
+    private func cleanUp() {
+        guard isOpen else { return }
+        isOpen = false
         observers.forEach { $0.center.removeObserver($0.token) }
         observers = []
         bar?.close()
@@ -142,7 +154,6 @@ final class PictureWindow: NSWindow, NSWindowDelegate {
         // It would stay invisible until the next movement.
         NSCursor.arrow.set()
         if place == .overDesktop { NSApp.presentationOptions = [] }
-        super.close()
     }
 
     private func observe(_ name: Notification.Name, of object: Any? = nil, in center: NotificationCenter = .default,
@@ -174,8 +185,10 @@ final class PictureWindow: NSWindow, NSWindowDelegate {
     // MARK: Bar and pointer
 
     private func startBar() {
+        bar?.close()
+        pointer.showsBar = false
         let bar = PictureBar(name: macName) { [weak self] in
-            self.map { $0.isOnActiveSpace && NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) } ?? false
+            self.map { $0.isVisible && $0.isOnActiveSpace && NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) } ?? false
         } disconnect: { [weak self] in
             self?.onLeave?()
         }
@@ -203,6 +216,8 @@ final class PictureWindow: NSWindow, NSWindowDelegate {
     }
 
     func windowDidEnterFullScreen(_ notification: Notification) {
+        // So late that `PictureStage` gave up. Its space would stay, and be empty.
+        guard isOpen else { return super.close() }
         startBar()
         // The app may have become active only during the transition.
         if isOnActiveSpace, !isKeyWindow { comeToFront() }
@@ -221,6 +236,8 @@ final class PictureWindow: NSWindow, NSWindowDelegate {
     }
 
     func windowDidExitFullScreen(_ notification: Notification) {
+        // macOS can also end full screen without `close`, for example from Mission Control.
+        cleanUp()
         orderOut(nil)
         onTransition?(.left)
     }

@@ -26,7 +26,9 @@ do {
     log("cannot read this iMac's key: \(error)")
     exit(1)
 }
-let receiver = StreamReceiver(credentials: credentials, loopback: loopback, smallWindow: true)
+// Full screen covers the whole screen of the only Mac then, so it has to be asked for.
+let receiver = StreamReceiver(credentials: credentials, loopback: loopback,
+                              smallWindow: !loopback || !arguments.contains("--full-screen"))
 receiver.start()
 
 let stopSignals = onStopSignals {

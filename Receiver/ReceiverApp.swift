@@ -26,6 +26,7 @@ final class ReceiverDelegate: NSObject, NSApplicationDelegate {
     let model: ReceiverModel
     private(set) lazy var mainWindow = MainWindowController(title: "Lendlight Display", content: ReceiverView(model: model))
 
+    private lazy var keeper = MainWindowKeeper(mainWindow)
     private var signals: [DispatchSourceSignal] = []
 
     override convenience init() {
@@ -48,13 +49,12 @@ final class ReceiverDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         // "Reopen windows when logging back in" would open the window at login. Only "Open at login" starts the app.
         NSApp.disableRelaunchOnLogin()
-        let keeper = MainWindowKeeper(mainWindow)
-        PictureStage.shared.onEnd = { keeper.pictureEnded() }
+        PictureStage.shared.onEnd = { [keeper] in keeper.pictureEnded() }
         // `terminate` waits in a run loop of its own, where nothing else on the main queue would run if it came from there.
         signals = onStopSignals { RunLoop.main.perform { NSApp.terminate(nil) } }
         answerSecondCopies { [weak self] in self?.mainWindow.show() }
         if HandOver.isNeeded {
-            model.handOver = { [weak self] in HandOver.start(opensWindow: self?.mainWindow.isOpen == true, isReady: $0) }
+            model.handOver = { [weak self] in HandOver.start(opensWindow: self?.keeper.isMainWindowOpen == true, isReady: $0) }
         }
         model.start()
         if model.overview.opensWindowAtLaunch || HandOver.opensWindow { mainWindow.show() }

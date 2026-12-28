@@ -14,6 +14,12 @@ final class MainWindowKeeper: NSObject, NSWindowDelegate {
         controller.window.delegate = self
     }
 
+    /// Whether the user has it open.
+    var isMainWindowOpen: Bool { controller.isOpen && !isAway }
+
+    /// Put away, and not opened again since.
+    private var isAway: Bool { isPutAway && !controller.window.isVisible && !controller.window.isMiniaturized }
+
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         guard PictureStage.shared.isInUse else { return true }
         isPutAway = true
@@ -22,8 +28,7 @@ final class MainWindowKeeper: NSObject, NSWindowDelegate {
     }
 
     func pictureEnded() {
-        // It may have been opened again.
-        if isPutAway, !controller.window.isVisible { controller.window.close() }
+        if isAway { controller.window.close() }
         isPutAway = false
         if !controller.isOpen { NSApp.setActivationPolicy(.accessory) }
     }

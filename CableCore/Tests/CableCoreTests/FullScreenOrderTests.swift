@@ -151,29 +151,91 @@ final class FullScreenOrderTests: XCTestCase {
         XCTAssertFalse(order.isWaiting)
     }
 
-    /// Whatever comes in whatever order, macOS gets one transition at a time and ends with what was wished last.
+    func testNewPictureAfterLeavingByHand() {
+        enter()
+        XCTAssertEqual(handle(.leaving, at: 10), .tellMac)
+        XCTAssertNil(handle(.hide, at: 10.1))
+        XCTAssertNil(handle(.show, at: 10.5))
+        XCTAssertNil(handle(.left, at: 11))
+        XCTAssertNil(tick(at: 11.5))
+        XCTAssertEqual(tick(at: 12), .enter)
+        XCTAssertNil(handle(.entered, at: 13))
+        XCTAssertFalse(order.isWaiting)
+    }
+
+    func testLateAnswersAfterGivingUpChangeNothing() {
+        for late in [FullScreenOrder.Event.entered, .failed, .leaving, .left] {
+            order = FullScreenOrder()
+            XCTAssertEqual(handle(.show, at: 0), .enter)
+            XCTAssertEqual(tick(at: 5), .close)
+            XCTAssertNil(handle(late, at: 5.5), "\(late)")
+            XCTAssertEqual(tick(at: 6), .enter, "\(late)")
+        }
+    }
+
+    func testLateEndOfLeavingChangesNothing() {
+        enter()
+        XCTAssertEqual(handle(.hide, at: 10), .close)
+        XCTAssertNil(tick(at: 15))
+        XCTAssertFalse(order.isInUse)
+        XCTAssertNil(handle(.left, at: 15.5))
+        XCTAssertFalse(order.isInUse)
+    }
+
+    /// Whatever comes in whatever order, macOS gets one transition at a time and ends with what was wished last. Only when
+    /// macOS doesn't answer in time, the next one may begin before that.
     func testRandomWishes() {
         var random = SystemRandomNumberGenerator()
+        var byHand = 0, late = 0
         for _ in 0 ..< 2000 {
             order = FullScreenOrder()
             var time: TimeInterval = 0, wish = false, place = "desktop", done: TimeInterval = .infinity
+            /// Answers for a window that was given up. Like `PictureStage`, the test passes them on until the next one opens.
+            var lateAnswer: (time: TimeInterval, event: FullScreenOrder.Event)?
+            var hidesNext = false
             func perform(_ action: FullScreenOrder.Action?) {
                 switch action {
                 case .enter:
                     XCTAssertEqual(place, "desktop")
-                    (place, done) = ("entering", time + .random(in: 0.5 ... 1.5, using: &random))
+                    lateAnswer = nil
+                    let takesLong = Int.random(in: 0 ..< 10, using: &random) == 0
+                    (place, done) = ("entering", time + .random(in: takesLong ? 5.5 ... 6.5 : 0.5 ... 1.5, using: &random))
                 case .cover:
                     XCTAssertEqual(place, "desktop")
+                    lateAnswer = nil
                     place = "covering"
                 case .close:
-                    XCTAssertTrue(["full", "covering", "failed"].contains(place), place)
-                    if place == "full" { (place, done) = ("leaving", time + 0.2) } else { place = "desktop" }
-                case .tellMac: XCTFail("nobody left by hand")
+                    XCTAssertNotEqual(place, "desktop")
+                    XCTAssertNotEqual(place, "leaving")
+                    if place == "full" {
+                        (place, done) = ("leaving", time + 0.2)
+                        break
+                    }
+                    if place == "entering" {
+                        let answers = [FullScreenOrder.Event.entered, .failed, .leaving, .left]
+                        lateAnswer = (done, answers.randomElement(using: &random)!)
+                    }
+                    (place, done) = ("desktop", .infinity)
+                case .tellMac:
+                    XCTAssertEqual(place, "leaving")
+                    (wish, hidesNext) = (false, true)
                 case nil: break
                 }
             }
-            for step in 0 ..< 200 {
+            for step in 0 ..< 500 {
                 time += 0.1
+                if hidesNext {
+                    hidesNext = false
+                    perform(handle(.hide, at: time))
+                }
+                if let answer = lateAnswer, time >= answer.time {
+                    lateAnswer = nil
+                    late += 1
+                    let action = handle(answer.event, at: time)
+                    // Only the next try may be due.
+                    XCTAssertTrue([nil, .enter, .cover].contains(action), "\(answer.event) \(String(describing: action))")
+                    perform(action)
+                }
                 if time >= done {
                     done = .infinity
                     if place == "leaving" {
@@ -187,14 +249,23 @@ final class FullScreenOrderTests: XCTestCase {
                         perform(handle(.entered, at: time))
                     }
                 }
-                // Then 10 seconds of quiet.
+                // Then 40 seconds of quiet.
                 if step < 100, Int.random(in: 0 ..< 8, using: &random) == 0 {
-                    wish.toggle()
-                    perform(handle(wish ? .show : .hide, at: time))
+                    if place == "full", wish, Bool.random(using: &random) {
+                        byHand += 1
+                        (place, done) = ("leaving", time + 1)
+                        perform(handle(.leaving, at: time))
+                    } else {
+                        wish.toggle()
+                        hidesNext = false
+                        perform(handle(wish ? .show : .hide, at: time))
+                    }
                 }
                 if order.isWaiting { perform(tick(isFullScreen: place == "full", at: time)) }
             }
             XCTAssertTrue(wish ? ["full", "covering"].contains(place) : place == "desktop", "\(wish) \(place)")
         }
+        XCTAssertGreaterThan(byHand, 100)
+        XCTAssertGreaterThan(late, 100)
     }
 }

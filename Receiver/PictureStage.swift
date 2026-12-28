@@ -9,8 +9,8 @@ final class PictureStage {
 
     private static let tickInterval: TimeInterval = 0.5
 
-    /// The picture's window is gone, and no other picture waits.
-    var onEnd: () -> Void = {}
+    /// The picture's window is gone, and no other picture waits. The app with a main window needs its own rule.
+    var onEnd: () -> Void = { NSApp.setActivationPolicy(.accessory) }
     /// A question waits for the user, who needs the pointer for the answer.
     var isAsking = false { didSet { window?.isAsking = isAsking } }
     /// The app has to be a regular one, with its Dock icon, until this is false again.
@@ -73,8 +73,15 @@ final class PictureStage {
 
     private func makeWindow() -> PictureWindow {
         let window = PictureWindow()
-        window.onLeave = { [weak self] in self?.onLeave() }
-        window.onTransition = { [weak self] in self?.handle($0) }
+        // An answer of macOS can be so late that another window has taken the place of this one.
+        window.onLeave = { [weak self, weak window] in
+            guard let self, let window, window === self.window else { return }
+            self.onLeave()
+        }
+        window.onTransition = { [weak self, weak window] event in
+            guard let self, let window, window === self.window else { return }
+            self.handle(event)
+        }
         window.isAsking = isAsking
         if let picture { window.show(picture, of: macName) }
         self.window = window
