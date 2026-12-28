@@ -47,12 +47,12 @@ func runInputTest() -> Never {
             // It can come back after a short break.
             DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
                 guard !receiver.isConnected else { return }
-                let hasPassed = report.hasPassed
-                stop("RESULT: \(hasPassed ? "PASS on this iMac" : "not passed, see above")", hasPassed)
+                let result = report.present
+                stop("RESULT on this iMac: \(result.text)", result.hasPassed)
             }
         }
     }
-    let signals = onStopSignals { stop("stopped", false) }
+    let signals = onStopSignals([SIGINT, SIGTERM, SIGHUP]) { stop("stopped", false) }
     let watching = Timer(timeInterval: 1, repeats: true) { _ in
         if isAnotherCopyRunning { stop("FAIL: Lendlight Display was started during the test", false) }
     }
@@ -66,14 +66,22 @@ func runInputTest() -> Never {
     exit(1)
 }
 
-/// One report for each time that the Mac took control.
-private final class PlayReport: InputRecorder, @unchecked Sendable {
+/// Reports each part of the test, which is each time that the Mac took control.
+final class PlayReport: InputRecorder, @unchecked Sendable {
+    private let parts: [InputTestPart]
     private let lock = NSLock()
     private var tally = PlayedTally()
-    private var parts = 0, isRight = true
+    private var count = 0
+    private var result: InputTestResult
 
-    var hasParts: Bool { lock.withLock { parts > 0 } }
-    var hasPassed: Bool { lock.withLock { parts > 0 && isRight } }
+    init(parts: [InputTestPart] = InputTestPart.all) {
+        self.parts = parts
+        result = InputTestResult(parts: parts.count)
+    }
+
+    var hasParts: Bool { lock.withLock { count > 0 } }
+    /// Without the part that runs.
+    var present: InputTestResult { lock.withLock { result } }
 
     func began() { lock.withLock { tally = PlayedTally() } }
 
@@ -87,30 +95,17 @@ private final class PlayReport: InputRecorder, @unchecked Sendable {
     }
 
     func ended() {
-        let (part, tally) = lock.withLock {
-            parts += 1
-            return (parts, self.tally)
+        let (number, tally) = lock.withLock {
+            count += 1
+            return (count, self.tally)
         }
         // Not on the thread that plays.
-        DispatchQueue.main.async { self.log(part, tally) }
-    }
-
-    private func log(_ part: Int, _ tally: PlayedTally) {
-        func check(_ isRight: Bool, _ text: String) {
-            CableCore.log("part \(part): \(isRight ? "PASS" : "FAIL"): \(text)")
-            lock.withLock { self.isRight = self.isRight && isRight }
+        DispatchQueue.main.async { [self] in
+            let lines = number <= parts.count
+                ? tally.lines(for: parts[number - 1])
+                : [InputTestLine(.notTested, "the Mac took control more often than the test has parts")]
+            for line in lines { log("part \(number): \(line.mark.rawValue): \(line.text)") }
+            lock.withLock { result.add(lines) }
         }
-        func text(_ rate: EventRate) -> String { rate.perSecond.map { String(format: "%.0f a second", $0) } ?? "no rate" }
-        let report = tally.report
-        CableCore.log("part \(part): \(tally.movements) movements, \(text(tally.movementRate)), and "
-            + "\(tally.count - tally.movements) scroll steps, \(text(tally.scrollRate))")
-        guard tally.count > 0 else { return }
-        check(report.isComplete, "\(report.missing) missing, \(report.outOfOrder) out of order")
-        check(report.distanceError < FeelReport.mostDistance,
-              String(format: "the pointer was at most %.2f points away from where the Mac sent it", report.distanceError))
-        check(report.unevenness99 < FeelReport.mostUnevenness,
-              String(format: "for 99%%, the time between two differs by at most %.2f ms", report.unevenness99 * 1000))
-        CableCore.log(String(format: "part %d: from the arrival until it was played: %.2f ms at the median, %.2f ms for 99%%", part,
-                             (tally.playing.seconds(share: 0.5) ?? 0) * 1000, (tally.playing.seconds(share: 0.99) ?? 0) * 1000))
     }
 }

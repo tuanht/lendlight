@@ -7,12 +7,14 @@ import ScreenCaptureKit
 private let testSerial: UInt32 = 0x7E57
 
 /// Runs a test off the main thread, as `VirtualDisplay` needs, while the app runs.
-/// Then ends the process with the test's result.
-func runTest(within seconds: Int = 60, _ test: @escaping @Sendable () async -> Bool) -> Never {
+/// Then ends the process with the test's result. `cleanUp` comes before an end because of the time.
+func runTest(within seconds: Int = 60, cleanUp: @escaping @Sendable () -> Void = {},
+             _ test: @escaping @Sendable () async -> Bool) -> Never {
     // With standard output in a file, lines would otherwise appear only at the end.
     setvbuf(stdout, nil, _IOLBF, 0)
     // The screen must not stay behind if macOS never answers.
     DispatchQueue.global().asyncAfter(deadline: .now() + .seconds(seconds)) {
+        cleanUp()
         print("FAIL: the test took longer than \(seconds) seconds")
         exit(1)
     }

@@ -34,7 +34,7 @@ final class InputCapture: @unchecked Sendable {
 
     /// Called on the thread of the tap, so it must not wait.
     var onEvent: ((Event) -> Void)?
-    // For the test. Called on any thread, and set before the first call.
+    // For the test. Set before the first call. The first is called on the queue of the network, the others on the thread of the tap.
     var onSent: ((InputPacket, UInt64) -> Void)?
     var onPlayed: ((UInt32, UInt64) -> Void)?
     /// Each movement while controlling.
@@ -49,6 +49,7 @@ final class InputCapture: @unchecked Sendable {
         var hasPointer = false
         /// The last sign of the thread.
         var beat: TimeInterval = 0
+        var isClosed = false
     }
 
     private let shared = OSAllocatedUnfairLock(uncheckedState: Shared())
@@ -57,6 +58,8 @@ final class InputCapture: @unchecked Sendable {
     private let watchQueue = DispatchQueue(label: "dev.lendlight.sender.input.watch", qos: .userInteractive)
     /// Apart from `watchQueue`, because macOS may take a while for the answer.
     private let permissionQueue = DispatchQueue(label: "dev.lendlight.sender.input.permission", qos: .userInitiated)
+    /// Apart from both, because this call isn't needed for getting back.
+    private let useQueue = DispatchQueue(label: "dev.lendlight.sender.input.use")
 
     // Only used on `thread`.
     private var control = InputControl()
@@ -79,9 +82,21 @@ final class InputCapture: @unchecked Sendable {
     }
 
     deinit {
-        shared.withLockUnchecked { $0.tap }?.disable()
-        givePointerBack(at: nil)
+        close()
+        // macOS may still call a tap until it is removed, so each of them lives until then.
+        let taps = shared.withLockUnchecked { [$0.tap, $0.edgeTap] }
+        thread.perform { taps.forEach { $0?.remove() } }
         thread.stop()
+    }
+
+    /// Gives this Mac its input and pointer back before it returns, for an app that ends at once. Control can't begin any more.
+    func close() {
+        let taps = shared.withLockUnchecked { state in
+            state.isClosed = true
+            return [state.tap, state.edgeTap]
+        }
+        taps.forEach { $0?.disable() }
+        givePointerBack(at: nil)
     }
 
     /// Pass on everything from `SenderRun.onInput`.
@@ -167,10 +182,15 @@ final class InputCapture: @unchecked Sendable {
         }
         self.endsAtEdge = endsAtEdge
         let now = LoopThread.seconds
-        shared.withLockUnchecked {
+        let isClosed = shared.withLockUnchecked {
             $0.beat = now
             // Before the pointer is gone, so that `look` gives it back whatever happens meanwhile.
-            $0.hasPointer = true
+            $0.hasPointer = !$0.isClosed
+            return $0.isClosed
+        }
+        guard !isClosed else {
+            shared.withLockUnchecked { $0.tap }?.disable()
+            return
         }
         startWatching()
         // Whatever is pressed after this waits for the tap.
@@ -296,7 +316,7 @@ final class InputCapture: @unchecked Sendable {
     private func declareUse(at time: TimeInterval) {
         useTime = time
         wasUsed = false
-        permissionQueue.async(execute: system.declareUse)
+        useQueue.async(execute: system.declareUse)
     }
 
     /// Watches the pointer while the iMac is ready and isn't controlled. This one only listens and can't hold anything up.

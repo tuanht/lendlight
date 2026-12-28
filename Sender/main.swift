@@ -14,7 +14,8 @@ if arguments.contains("--display-test") {
 } else if arguments.contains("--brightness-test") {
     runTest(within: 75) { await brightnessTest() }
 } else if arguments.contains("--input-test") {
-    runTest(within: InputTest.longest) { await InputTest().run() }
+    let test = InputTest()
+    runTest(within: InputTest.longest, cleanUp: { test.giveBack() }) { await test.run() }
 }
 
 setvbuf(stdout, nil, _IOLBF, 0)

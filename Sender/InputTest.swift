@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import CableCore
 import os
 
@@ -7,43 +8,78 @@ import os
 ///
 /// The user always gets back with Control-Option-Command-K, and without the iMac: each part has a time limit of its own.
 final class InputTest: @unchecked Sendable {
-    /// In seconds. The process ends then in any case, and macOS gives everything back.
+    /// In seconds. The process ends then in any case.
     static let longest = 600
 
-    private struct Part {
-        let name, instruction: String
+    struct Part {
+        let part: InputTestPart
+        let instruction: String
         /// It ends between these, as soon as there are enough movements.
         let seconds: ClosedRange<Int>
-        var movements = 0
-        var isMeasured = true
     }
 
-    private static let parts = [
-        Part(name: "slow strokes", instruction: "On the iMac, move the pointer slowly to and fro, with some slow circles. "
-            + "Stay away from the edges.", seconds: 15 ... 40, movements: 1000),
-        Part(name: "fast strokes", instruction: "On the iMac, move the pointer fast to and fro. Stay away from the edges.",
-             seconds: 15 ... 40, movements: 1000),
-        Part(name: "scrolling", instruction: "On the iMac, flick 20 times: in Safari, in the Finder and in a long list, and to the "
-            + "end of a page.", seconds: 45 ... 45),
-        Part(name: "video", instruction: "On the iMac, start a video with this trackpad and let it play.", seconds: 25 ... 25,
-             isMeasured: false),
-        Part(name: "strokes during the video", instruction: "On the iMac, move the pointer to and fro while the video plays.",
-             seconds: 20 ... 60, movements: 2000),
-    ]
+    /// What a test of this test puts in the place of the real thing.
+    struct Setup {
+        var system = CaptureSystem.real
+        var options = SenderRun.Options()
+        var credentials: () throws -> Credentials = Credentials.saved
+        /// macOS hides all keys from a tap while a password is typed, and so the shortcut too.
+        var isSecureInputOn: () -> Bool = { IsSecureEventInputEnabled() }
+        var parts = InputTest.parts
+        var fineSeconds = 10, countdown = 5
+    }
+
+    /// In the order of `InputTestPart.all`.
+    static let parts = zip(InputTestPart.all, [
+        ("On the iMac, move the pointer slowly to and fro, with some slow circles. Stay away from the edges.", 15 ... 40),
+        ("On the iMac, move the pointer fast to and fro. Stay away from the edges.", 15 ... 40),
+        ("On the iMac, flick 20 times: in Safari, in the Finder and in a long list, and to the end of a page.", 45 ... 45),
+        ("On the iMac, start a video with this trackpad and let it play.", 25 ... 25),
+        ("On the iMac, move the pointer to and fro while the video plays.", 20 ... 60),
+    ]).map { Part(part: $0, instruction: $1.0, seconds: $1.1) }
 
     private struct State {
         var isReady = false, isControlling = false
         var end: InputControl.End?
-        var tally = SentTally()
+        /// Of the last part, once it is over.
         var fine = FineMovement()
     }
 
+    private let setup: Setup
     private let state = OSAllocatedUnfairLock(initialState: State())
-    private let capture = InputCapture()
+    private let capture: InputCapture
+    /// The numbers of a part have a queue of their own, so that the thread of the tap waits for nobody.
+    private let numbers = DispatchQueue(label: "dev.lendlight.sender.input-test.numbers", qos: .userInitiated)
+    private var tally = SentTally()
+    /// Only used on the thread of the tap.
+    private var fine = FineMovement()
     @MainActor private lazy var panel = InstructionPanel()
-    private var hasPassed = true
+    private var result: InputTestResult
+
+    init(_ setup: Setup = Setup()) {
+        self.setup = setup
+        capture = InputCapture(system: setup.system)
+        result = InputTestResult(parts: setup.parts.count)
+    }
+
+    /// Gives this Mac its keyboard, trackpad and pointer back at once. The process has to end after it.
+    func giveBack() {
+        // In case macOS doesn't answer. The end of the process gives them back too.
+        DispatchQueue.global().asyncAfter(deadline: .now() + 1) { _exit(1) }
+        capture.close()
+    }
+
+    private func leave(_ reason: String) -> Never {
+        giveBack()
+        log(reason)
+        exit(1)
+    }
 
     func run() async -> Bool {
+        // A closed remote login would otherwise end the process at the next line, with the pointer still frozen.
+        signal(SIGPIPE, SIG_IGN)
+        let signals = onStopSignals([SIGINT, SIGTERM, SIGHUP], on: .global(qos: .userInteractive)) { self.leave("stopped") }
+        defer { signals.forEach { $0.cancel() } }
         guard !isAnotherCopyRunning else {
             log("FAIL: Lendlight is running. Quit it first")
             return false
@@ -52,10 +88,7 @@ final class InputTest: @unchecked Sendable {
         // A second copy that starts later would fight for the same connection.
         let watching = Task.detached {
             while !Task.isCancelled {
-                if isAnotherCopyRunning {
-                    log("FAIL: Lendlight was started during the test")
-                    exit(1)
-                }
+                if isAnotherCopyRunning { self.leave("FAIL: Lendlight was started during the test") }
                 try? await Task.sleep(for: .seconds(1))
             }
         }
@@ -69,13 +102,13 @@ final class InputTest: @unchecked Sendable {
         await withCheckedContinuation { done in sender.stop { done.resume() } }
         log("only you can tell: whether pages ran out and bounced at the end as on the MacBook, and whether the direction was right "
             + "with \"Natural scrolling\" set differently on the two Macs")
-        log("RESULT: \(hasPassed ? "PASS on this Mac" : "not passed, see above"). The iMac's log has distance and evenness.")
-        return hasPassed
+        log("RESULT on this Mac: \(result.text). The iMac's log has distance and evenness.")
+        return result.hasPassed
     }
 
-    private func check(_ isRight: Bool, _ text: String) {
-        log("\(isRight ? "PASS" : "FAIL"): \(text)")
-        hasPassed = hasPassed && isRight
+    private func note(_ mark: InputTestLine.Mark, _ text: String) {
+        log("\(mark.rawValue): \(text)")
+        result.note(mark)
     }
 
     private func waitForPermission() async -> Bool {
@@ -99,19 +132,20 @@ final class InputTest: @unchecked Sendable {
 
     /// Which source to use for the rest of the test. This part only listens, and the pointer moves as always.
     private func fineMovement() async -> MovementSource {
-        await show("In 3 seconds: on this Mac, move one finger as slowly as you can for 10 seconds. Stay away from the edges.")
-        try? await Task.sleep(for: .seconds(3))
+        await show("In 3 seconds: on this Mac, move one finger as slowly as you can for \(setup.fineSeconds) seconds. "
+            + "Stay away from the edges.")
+        try? await Task.sleep(for: .seconds(min(3, setup.countdown)))
         await show("Move one finger as slowly as you can.")
         let thread = LoopThread(name: "dev.lendlight.sender.input-test"), readings = Readings()
         let tap = OSAllocatedUnfairLock<CaptureTap?>(uncheckedState: nil)
-        thread.perform {
-            let made = CaptureSystem.real.makeTap([.mouseMoved], true) { event, type in
+        thread.perform { [setup] in
+            let made = setup.system.makeTap([.mouseMoved], true) { event, type in
                 if type == .mouseMoved { readings.add(event) }
                 return true
             }
             tap.withLockUnchecked { $0 = made }
         }
-        try? await Task.sleep(for: .seconds(10))
+        try? await Task.sleep(for: .seconds(setup.fineSeconds))
         await withCheckedContinuation { done in
             thread.perform {
                 tap.withLockUnchecked { $0 }?.remove()
@@ -126,11 +160,15 @@ final class InputTest: @unchecked Sendable {
         fine.findings.forEach { log(Self.text($0)) }
         log("movements a second: \(Self.text(readings.rate.perSecond))")
         let best = fine.best
-        check(best != nil, best.map { "\(Self.name($0)) has fractions of a point and adds up" }
-            ?? "no source has fractions of a point and adds up, so pointing would be coarser than on this Mac")
-        if best == .location {
+        if !fine.hasEnough {
+            note(.notTested, "too little movement to tell how fine it is")
+        } else if best == .location {
             // The place doesn't change while the pointer is frozen.
-            check(false, "only the change of place is fine, and it needs a pointer that isn't frozen. That is still to be built")
+            note(.fail, "only the change of place is fine, and it needs a pointer that isn't frozen. That is still to be built")
+        } else if let best {
+            note(.pass, "\(Self.name(best)) has fractions of a point and adds up")
+        } else {
+            note(.fail, "no source has fractions of a point and adds up, so pointing would be coarser than on this Mac")
         }
         let source = best == .unaccelerated ? MovementSource.unaccelerated : InputDefaults.movement
         log("the rest of the test uses the \(Self.name(source))")
@@ -166,9 +204,10 @@ final class InputTest: @unchecked Sendable {
     }
 
     private static func text(_ finding: FineMovement.Finding) -> String {
-        name(finding.source) + String(format: ": %d of %d readings with fractions, together %.2f %.2f points, the pointer went %.2f %.2f",
-                                      finding.fractions, finding.readings, finding.sum.dx, finding.sum.dy,
-                                      finding.travelled.dx, finding.travelled.dy)
+        func ways(_ values: [Double]) -> String { values.map { String(format: "%.2f", $0) }.joined(separator: " ") }
+        return name(finding.source) + ": \(finding.fractions) of \(finding.readings) readings with fractions, "
+            + String(format: "at most %.2f points from the pointer. ", finding.mostApart)
+            + "Right, left, down and up: \(ways(finding.ways)), the pointer \(ways(finding.pointerWays))"
     }
 
     private static func text(_ rate: Double?) -> String { rate.map { String(format: "%.0f", $0) } ?? "none" }
@@ -177,7 +216,10 @@ final class InputTest: @unchecked Sendable {
 
     private func connect() async -> SenderRun? {
         await show("Looking for the iMac. Its app has to run with --input-test.")
-        capture.onEvent = { [state] event in
+        capture.onEvent = { [self] event in
+            if case .began = event { fine = FineMovement() }
+            // A copy, because `fine` belongs to this thread.
+            let fine = fine
             state.withLock {
                 switch event {
                 case .ready(let isReady): $0.isReady = isReady
@@ -185,22 +227,22 @@ final class InputTest: @unchecked Sendable {
                 case .ended(let reason):
                     $0.isControlling = false
                     $0.end = reason
+                    $0.fine = fine
                 }
             }
         }
-        capture.onSent = { [state] packet, time in state.withLock { $0.tally.sent(packet, at: time) } }
-        capture.onPlayed = { [state] sequence, time in state.withLock { $0.tally.played(sequence, at: time) } }
-        capture.onMovement = { [state] event in
-            let deltas = MovementSource.deltas.movement(in: event), other = MovementSource.unaccelerated.movement(in: event)
-            let location = event.location
-            state.withLock { $0.fine.add(deltas: deltas, unaccelerated: other, location: location) }
+        capture.onSent = { [self] packet, time in numbers.async { self.tally.sent(packet, at: time) } }
+        capture.onPlayed = { [self] sequence, time in numbers.async { self.tally.played(sequence, at: time) } }
+        capture.onMovement = { [self] event in
+            fine.add(deltas: MovementSource.deltas.movement(in: event), unaccelerated: MovementSource.unaccelerated.movement(in: event),
+                     location: event.location)
         }
         let credentials: Credentials
-        do { credentials = try .saved() } catch {
+        do { credentials = try setup.credentials() } catch {
             log("FAIL: cannot read this Mac's key: \(error)")
             return nil
         }
-        var options = SenderRun.Options()
+        var options = setup.options
         options.sharesInput = true
         options.startsPaused = true
         // Without the settings, so that the app later shows its picture or not as before.
@@ -216,53 +258,55 @@ final class InputTest: @unchecked Sendable {
     }
 
     private func controlParts() async {
-        for (index, part) in Self.parts.enumerated() {
-            for second in (1 ... 5).reversed() {
-                await MainActor.run {
-                    panel.show("Next in \(second): \(part.instruction)\n\nControl-Option-Command-K brings you back and ends the test.")
-                }
+        for (index, part) in setup.parts.enumerated() {
+            let way = "\(part.instruction)\n\nControl-Option-Command-K brings you back and ends the test."
+            for second in (0 ..< setup.countdown).reversed() {
+                await MainActor.run { panel.show("Next in \(second + 1): \(way)") }
                 try? await Task.sleep(for: .seconds(1))
             }
-            log("part \(index + 1), \(part.name): \(part.instruction)")
-            state.withLock {
-                $0.end = nil
-                $0.tally = SentTally()
-                $0.fine = FineMovement()
-            }
-            await MainActor.run { panel.show("\(part.instruction)\n\nControl-Option-Command-K brings you back and ends the test.") }
+            guard await waitForSecureInput() else { return }
+            log("part \(index + 1), \(part.part.name): \(part.instruction)")
+            state.withLock { $0.end = nil }
+            numbers.sync { tally = SentTally() }
+            await MainActor.run { panel.show(way) }
             // The capture ends control itself, even if nothing else here goes on.
             capture.begin(edge: .right, position: 0.5, limit: TimeInterval(part.seconds.upperBound + 2), endsAtEdge: false)
-            guard await wait(upTo: 2, for: { $0.isControlling || $0.end != nil }) else { return check(false, "control did not begin") }
+            guard await wait(upTo: 2, for: { $0.isControlling || $0.end != nil }) else { return note(.fail, "control did not begin") }
             _ = await wait(upTo: part.seconds.lowerBound) { $0.end != nil }
-            _ = await wait(upTo: part.seconds.upperBound - part.seconds.lowerBound) { [count = part.movements] in
-                $0.end != nil || $0.tally.movements >= count
+            _ = await wait(upTo: part.seconds.upperBound - part.seconds.lowerBound) { [self] in
+                $0.end != nil || numbers.sync { tally.movements } >= part.part.movements
             }
-            let end = state.withLock { $0.end }
-            // The last answers are still on their way.
-            try? await Task.sleep(for: .milliseconds(200))
-            let (tally, fine) = state.withLock { ($0.tally, $0.fine) }
+            // First the end, then the numbers. A finger that still moves would otherwise leave a packet without its answer.
             capture.end()
-            if part.isMeasured { report(tally, fine, of: part) }
-            if let end {
-                if end != .shortcut { check(false, "control ended by itself: \(end)") }
-                hasPassed = false
+            guard await wait(upTo: 2, for: { !$0.isControlling }) else { return note(.fail, "control did not end") }
+            try? await Task.sleep(for: .milliseconds(200))
+            let lines = numbers.sync { tally }.lines(for: part.part)
+            for line in lines { log("part \(index + 1): \(line.mark.rawValue): \(line.text)") }
+            let (end, fine) = state.withLock { ($0.end, $0.fine) }
+            if part.part.isMeasured { report(fine) }
+            guard end == .app else {
+                // The part isn't complete, but a FAIL in it counts.
+                lines.forEach { result.note($0.mark) }
+                if let end, end != .shortcut { note(.fail, "control ended by itself: \(end)") }
                 return log("the rest of the test was left out")
             }
-            _ = await wait(upTo: 2) { !$0.isControlling }
+            result.add(lines)
         }
     }
 
-    private func report(_ tally: SentTally, _ fine: FineMovement, of part: Part) {
-        guard tally.count > 0 else { return check(false, "nothing was sent") }
-        let report = tally.report
-        log("\(tally.movements) movements and \(tally.count - tally.movements) scroll steps were sent")
-        check(report.isComplete, "\(report.missing) missing, \(report.outOfOrder) out of order")
-        if tally.movements < part.movements { log("NOTE: fewer than \(part.movements) movements") }
-        let median = tally.answers.seconds(share: 0.5) ?? .infinity, most = tally.answers.seconds(share: 0.99) ?? .infinity
-        check(median < FeelReport.mostDelay && most < FeelReport.mostDelay99,
-              String(format: "answers after %.2f ms at the median, %.2f ms for 99%%", median * 1000, most * 1000))
-        log(String(format: "of that, from the event to the network: %.2f ms at the median, %.2f ms for 99%%",
-                   (tally.sending.seconds(share: 0.5) ?? 0) * 1000, (tally.sending.seconds(share: 0.99) ?? 0) * 1000))
+    private func waitForSecureInput() async -> Bool {
+        guard setup.isSecureInputOn() else { return true }
+        await show("A password field is active on this Mac, so Control-Option-Command-K would not work. "
+            + "Click somewhere else or close it within 60 seconds.")
+        for _ in 0 ..< 60 {
+            try? await Task.sleep(for: .seconds(1))
+            if !setup.isSecureInputOn() { return true }
+        }
+        note(.notTested, "a password field stayed active, so the rest of the test was left out")
+        return false
+    }
+
+    private func report(_ fine: FineMovement) {
         for finding in fine.findings where finding.source != .location {
             log("while the pointer is frozen, " + Self.name(finding.source)
                 + String(format: ": %d of %d readings with fractions, together %.2f %.2f points",
@@ -273,10 +317,11 @@ final class InputTest: @unchecked Sendable {
     private func wait(upTo seconds: Int, for condition: @escaping @Sendable (State) -> Bool) async -> Bool {
         let end = ContinuousClock.now + .seconds(seconds)
         while ContinuousClock.now < end {
-            if state.withLock({ condition($0) }) { return true }
+            // On a copy, so that nobody waits for the condition.
+            if condition(state.withLock { $0 }) { return true }
             try? await Task.sleep(for: .milliseconds(20))
         }
-        return state.withLock { condition($0) }
+        return condition(state.withLock { $0 })
     }
 }
 
