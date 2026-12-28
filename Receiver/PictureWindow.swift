@@ -93,18 +93,12 @@ final class PictureWindow: NSWindow {
         // In a scaled setting, macOS draws in other pixels than the panel has.
         let drawn = screen.flatMap { CGDisplayCopyDisplayMode($0.displayID) }
             .map { CGSize(width: $0.pixelWidth, height: $0.pixelHeight) } ?? .zero
-        let panel = screen.flatMap { Self.panelSize(of: $0.displayID) }
+        let panel = screen.flatMap { Panel.mode(of: $0.displayID) }
+            .map { CGSize(width: $0.pixelWidth, height: $0.pixelHeight) }
         let isExact = picture.drawableSize == packet && window == packet && panel == packet && drawn == packet
         func text(_ size: CGSize?) -> String { size.map { "\(Int($0.width)) x \(Int($0.height))" } ?? "unknown" }
         log("\(isExact ? "1:1" : "SCALED"): packet \(text(packet)), drawable \(text(picture.drawableSize)), "
             + "window \(text(window)), screen drawn at \(text(drawn)), its panel \(text(panel))")
-    }
-
-    private static func panelSize(of display: CGDirectDisplayID) -> CGSize? {
-        let options = [kCGDisplayShowDuplicateLowResolutionModes: kCFBooleanTrue] as CFDictionary
-        let modes = CGDisplayCopyAllDisplayModes(display, options) as? [CGDisplayMode] ?? []
-        return modes.first { $0.ioFlags & UInt32(kDisplayModeNativeFlag) != 0 }
-            .map { CGSize(width: $0.pixelWidth, height: $0.pixelHeight) }
     }
 }
 
