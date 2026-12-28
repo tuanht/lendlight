@@ -4,7 +4,7 @@ import Network
 import os
 
 /// An iMac on a direct cable that runs Lendlight Display.
-struct FoundReceiver: Identifiable {
+struct FoundReceiver: Identifiable, Equatable {
     /// The start of the hash of its key, as it announces it. The handshake shows whether that is true.
     let id: String
     /// As the other computer sent it.

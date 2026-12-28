@@ -5,7 +5,9 @@ import IOKit.pwr_mgt
 /// The handshake of one connection, with the question to the user. Use it on `queue` only.
 final class ReceiverApproval: @unchecked Sendable {
     enum Outcome {
-        case allowed(Peer), refused(Reason)
+        case allowed(Peer)
+        /// The Mac, once it proved its key.
+        case refused(Reason, by: Peer?)
     }
 
     /// The question is on the screen.
@@ -13,6 +15,8 @@ final class ReceiverApproval: @unchecked Sendable {
 
     private var handshake: ReceiverHandshake
     private let queue: DispatchQueue
+    /// Whether the user declined this public key a moment ago.
+    private let wasJustDeclined: (Data) -> Bool
     private let send: (Message) -> Void
     private let finished: (Outcome) -> Void
 
@@ -22,9 +26,11 @@ final class ReceiverApproval: @unchecked Sendable {
 
     /// `finished` is called once, on `queue`, unless `receive` throws or `withdraw` comes first.
     /// The message for a refusal was sent then.
-    init(identity: Identity, queue: DispatchQueue, send: @escaping (Message) -> Void, finished: @escaping (Outcome) -> Void) {
+    init(identity: Identity, queue: DispatchQueue, wasJustDeclined: @escaping (Data) -> Bool,
+         send: @escaping (Message) -> Void, finished: @escaping (Outcome) -> Void) {
         handshake = ReceiverHandshake(identity: identity, width: PictureView.pixelWidth, height: PictureView.pixelHeight)
         self.queue = queue
+        self.wasJustDeclined = wasJustDeclined
         self.send = send
         self.finished = finished
     }
@@ -49,6 +55,10 @@ final class ReceiverApproval: @unchecked Sendable {
             case .send(let message):
                 send(message)
             case .askUser(let name):
+                if let peer = handshake.peer, wasJustDeclined(peer.publicKey) {
+                    log("not asking again so soon")
+                    return perform(handshake.answer(allowed: false))
+                }
                 isAsking = true
                 log("asking the user")
                 DispatchQueue.main.async { self.ask(.display(name: name)) }
@@ -59,7 +69,7 @@ final class ReceiverApproval: @unchecked Sendable {
             case .refuse(let reason):
                 isAsking = false
                 send(.refusal(reason))
-                finished(.refused(reason))
+                finished(.refused(reason, by: handshake.peer))
             }
         }
     }

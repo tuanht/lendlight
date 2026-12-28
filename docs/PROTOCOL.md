@@ -58,16 +58,24 @@ It does not try to find the next message in the stream.
 | 7      | heartbeat       | Shows that the other side is still there       |
 | 8      | requestKeyframe | Asks for a frame that needs no earlier frame   |
 | 9      | status          | Reports the state of a side                    |
-| 10     | goodbye         | Announces that the connection is about to end  |
+| 10     | goodbye         | Announces that the app quits                   |
 | 11     | brightness      | Changes the brightness of the display          |
 | 12     | mode            | Changes the display mode                       |
 | 13     | input           | Carries an input event                         |
 
-The layouts of the first four, and of `frame`, `ack` and `status`, are below. `heartbeat` and `goodbye` have no payload.
-The other payloads are not defined yet.
+The layouts of the first four, and of `frame`, `ack`, `status` and `mode`, are below. `heartbeat` and `goodbye` have
+no payload. The other payloads are not defined yet.
 
-After `goodbye`, the other side does not connect again by itself. Without a `goodbye`, the sender
-tries again until it works.
+## Staying connected
+
+- From `allowed` on, each side sends a `heartbeat` every second. A side may leave it out while other messages of its own
+  are on their way.
+- Each side closes the connection after 3 seconds in which no byte arrived. The time in which it reads nothing itself, because
+  it still works on earlier messages, doesn't count.
+- `goodbye` means only that the app quits, so that the other side need not wait for the 3 seconds. Then the
+  connection is closed.
+- However a connection ended, also after `goodbye`, the sender tries again: after 0.5, 1 and 2 seconds, and then every
+  5 seconds. It doesn't after its user disconnected the display, or after a [refusal](#handshake).
 
 ## Handshake
 
@@ -109,7 +117,7 @@ The receiver checks the sender's proof first, and then decides:
 3. An unknown key with `mayAsk`: `waiting`, and it asks its user. The click gives `allowed` or `declined`.
 4. An unknown key without `mayAsk`: `unknown`. It shows nothing to its user.
 
-| Reason         | Meaning                                    | What the sender does                                  |
+| Reason         | Meaning                                    | What the sender does, once the receiver has proved its key |
 |----------------|--------------------------------------------|-------------------------------------------------------|
 | `busy`         | Another sender has the screen              | Waits until the receiver announces `ready`            |
 | `declined`     | The user didn't allow it                   | Waits for a click of its user                         |
@@ -117,8 +125,11 @@ The receiver checks the sender's proof first, and then decides:
 | `badSignature` | The proof is wrong                         | Waits for a click                                     |
 | `version`      | `version` is not 1                         | Waits for a click                                     |
 
-After a refusal, both sides close the connection. After `allowed`, the sender starts with a `frame`.
+After a refusal, both sides close the connection. After `allowed`, the sender starts with a [`mode`](#mode-payload).
 
+- Anybody can announce the `id` of another receiver. So a refusal without the receiver's proof, or with a wrong proof, only
+  counts as a failed try, and the sender tries again.
+- For 5 seconds after its user declined a key, the receiver answers the same key with `declined` without asking.
 - The sender takes no `decision` before the receiver's proof, except `version`: a receiver that doesn't
   know the version can't answer with a `welcome`. It looks at `version` before any other field.
 - The sender closes the connection without a proof of its own when the receiver proves another key than the
@@ -258,9 +269,30 @@ and a picture size it cannot show. So far it shows only 5120 x 2880.
 On a rejected frame the receiver changes nothing in its picture and closes the connection. That is also so when
 only the last part of a frame is bad.
 
+## Mode payload
+
+A JSON object in UTF-8 with one key, `kind`. Readers ignore other keys.
+
+| `kind`        | From     | Meaning                                                                      |
+|---------------|----------|------------------------------------------------------------------------------|
+| `display`     | sender   | The picture follows, starting with a keyframe                                |
+| `idle`        | sender   | No picture. The receiver shows its own desktop, and the connection stays     |
+| `showDisplay` | receiver | Its user wants to see the picture. The sender does as if its own user had clicked to connect |
+| `hideDisplay` | receiver | Its user wants the receiver's own desktop. The sender does as if its own user had disconnected the display |
+
+- The first message of the sender after `allowed` is `display` or `idle`. It sends `frame` only after `display` and
+  before the next `idle`.
+- The receiver shows the picture once the first keyframe after `display` is complete, and hides it at `idle`.
+- After `hideDisplay`, the receiver hides the picture at once and drops the frames that still arrive, without an `ack`. The
+  sender then sends `idle`, or closes the connection and doesn't connect again until its user clicks.
+- After `idle`, an `ack` for an earlier frame can still arrive.
+- Another `kind`, one that comes from the wrong side, a payload above 4096 bytes, or a `frame` at the wrong time
+  closes the connection.
+
 ## Order of frames
 
-Each connection starts with a keyframe, and its frame numbers start at 1 and rise by 1.
+Each connection starts with a keyframe after its first `display`, and so does the picture after each later one. The frame
+numbers of a connection start at 1 and rise by 1, also across `idle`.
 
 The sender chooses a small limit for the frames under way, that is, sent and not yet confirmed.
 This one uses 3. A receiver has to cope with up to 6. It may read later frames only when it is ready

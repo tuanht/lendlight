@@ -5,7 +5,7 @@ import CableCore
 @MainActor
 final class PictureWindow: NSWindow {
     /// Control-Option-Command-D was pressed. Heard only while this window has the keyboard.
-    var onCloseKey: (() -> Void)?
+    var onHideKey: (() -> Void)?
 
     private let picture: PictureView
     private let isSmall: Bool
@@ -31,7 +31,7 @@ final class PictureWindow: NSWindow {
               event.charactersIgnoringModifiers?.lowercased() == "d" else {
             return super.performKeyEquivalent(with: event)
         }
-        onCloseKey?()
+        onHideKey?()
         return true
     }
 

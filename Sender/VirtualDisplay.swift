@@ -12,11 +12,18 @@ import os
 final class VirtualDisplay {
     private static let log = Logger(subsystem: "dev.lendlight.sender", category: "VirtualDisplay")
 
+    private static let vendorID: UInt32 = 0x3194, productID: UInt32 = 0x0500
+
     private let screen: CGVirtualDisplay
     private let sizes: [DisplaySize]
     private let mirrorGuard: MirrorGuard
 
     var displayID: CGDirectDisplayID { screen.displayID }
+
+    /// Whether this Mac has a screen that isn't a virtual display of Lendlight.
+    static var hasOtherScreen: Bool {
+        onlineDisplays().contains { CGDisplayVendorNumber($0) != vendorID || CGDisplayModelNumber($0) != productID }
+    }
 
     /// The sizes macOS lists as Retina sizes for the desktop, the smallest first.
     var offered: [DisplaySize] { sizes.filter { Self.retinaMode($0, of: displayID) != nil } }
@@ -97,8 +104,8 @@ final class VirtualDisplay {
             let descriptor = CGVirtualDisplayDescriptor()
             descriptor.setDispatchQueue(.main)
             descriptor.name = name
-            descriptor.vendorID = 0x3194
-            descriptor.productID = 0x0500
+            descriptor.vendorID = vendorID
+            descriptor.productID = productID
             descriptor.serialNum = serial
             // The iMac's real panel. macOS seems to pick its default size from it.
             descriptor.sizeInMillimeters = CGSize(width: 597, height: 336)

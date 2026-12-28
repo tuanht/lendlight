@@ -5,8 +5,21 @@ import os
 
 /// Shows the picture of one Mac at a time, and lets only Macs in that the user allowed.
 final class StreamReceiver {
+    /// The Mac that is connected.
+    struct ConnectedMac: Equatable {
+        /// `Identity.id(of:)` of its key.
+        let id: String
+        /// As the Mac sent it.
+        let name: String
+        /// The Mac sends its picture.
+        let isDisplayOn: Bool
+    }
+
     /// Whoever is on the cable can open connections. Only one of them gets the screen.
     private static let mostSessions = 8
+
+    /// Called on a queue of its own when the Mac or its display changed. Set it before `start`.
+    var onChange: ((ConnectedMac?) -> Void)?
 
     private let smallWindow: Bool
     private let queue = DispatchQueue(label: "dev.lendlight.receiver.network", qos: .userInteractive)
@@ -14,6 +27,8 @@ final class StreamReceiver {
     // Only used on `queue`.
     private let listener: CableListener
     private var sessions: [ReceiverSession] = []
+    private var published: ConnectedMac?
+    private var declined = DeclinedKeys()
     fileprivate private(set) var credentials: Credentials
 
     init(credentials: Credentials, loopback: Bool, smallWindow: Bool) {
@@ -32,10 +47,20 @@ final class StreamReceiver {
         }
     }
 
-    /// Ends the connections and takes the name off the network.
+    /// Asks the connected Mac for its picture.
+    func showDisplay() {
+        queue.async { self.sessions.forEach { $0.request(.showDisplay) } }
+    }
+
+    /// Returns to the iMac's desktop at once, and asks the Mac to stop sending. It then doesn't connect again by itself.
+    func hideDisplay() {
+        queue.async { self.sessions.forEach { $0.request(.hideDisplay) } }
+    }
+
+    /// Says goodbye, ends the connections and takes the name off the network, within about 0.3 seconds.
     func stop() {
         queue.sync {
-            sessions.forEach { $0.end("the receiver was stopped") }
+            sessions.forEach { $0.quit() }
             listener.stop()
         }
     }
@@ -54,18 +79,30 @@ final class StreamReceiver {
         sessions.contains { $0 !== session && $0.hasScreen }
     }
 
-    /// Call it when `hasScreen` of a session may have changed.
-    fileprivate func updateBusy() {
+    /// Call it when `hasScreen` or `mac` of a session may have changed.
+    fileprivate func update() {
         listener.isBusy = sessions.contains(where: \.hasScreen)
+        let mac = sessions.lazy.compactMap(\.mac).first
+        guard mac != published else { return }
+        published = mac
+        onChange?(mac)
     }
 
     fileprivate func allowed(_ peer: Peer) {
         do { try credentials.trust(peer) } catch { log("cannot save the approved Macs: \(error)") }
     }
 
+    fileprivate func declined(_ peer: Peer) {
+        declined.add(peer.publicKey, at: ReceiverSession.seconds)
+    }
+
+    fileprivate func wasJustDeclined(_ publicKey: Data) -> Bool {
+        declined.contains(publicKey, at: ReceiverSession.seconds)
+    }
+
     fileprivate func ended(_ session: ReceiverSession) {
         sessions.removeAll { $0 === session }
-        updateBusy()
+        update()
     }
 }
 
@@ -80,7 +117,6 @@ private final class ReceiverSession {
     private weak var receiver: StreamReceiver?
     private let connection: NWConnection
     private let cable: Cable
-    private let smallWindow: Bool
 
     // Only used on `queue`, the queue of the connection.
     private let queue: DispatchQueue
@@ -88,44 +124,47 @@ private final class ReceiverSession {
     private var decoder = MessageDecoder(limit: 4096)
     /// Nil once the Mac is allowed or refused.
     private var approval: ReceiverApproval?
-    private var isAllowed = false
+    /// The Mac, once it is allowed.
+    private var peer: Peer?
+    private var isDisplayOn = false
     private var waiting = 0
     private var isReading = false
     private var hasEnded = false
     /// Why this side ends the connection. The other side was told, and whatever still arrives is dropped.
     private var leaving: String?
     private var timer: DispatchSourceTimer?
+    private var silence = Silence(from: 0)
 
     // Only used on `work`, where messages are handled in order.
     private let work = DispatchQueue(label: "dev.lendlight.receiver.work", qos: .userInteractive)
-    private var picture: PictureView?
-    private var order = FrameOrder()
-    private var lastNumber: UInt32 = 0
+    private let picture: ReceivedPicture
     private var isOver = false
-
-    // Only used on the main thread.
-    private var window: PictureWindow?
-    private var isClosed = false
-
-    private struct Statistics {
-        var frames = 0, tiles = 0
-        var decoding = Durations(), copying = Durations(), presenting = Durations()
-        var unreported = Durations(), repeats = 0
-    }
-    private let statistics = OSAllocatedUnfairLock(initialState: Statistics())
 
     init(_ connection: NWConnection, cable: Cable, queue: DispatchQueue, smallWindow: Bool, receiver: StreamReceiver) {
         self.connection = connection
         self.cable = cable
         self.queue = queue
-        self.smallWindow = smallWindow
+        picture = ReceivedPicture(smallWindow: smallWindow)
         self.receiver = receiver
     }
 
     /// Shows the picture, or the question whether it may.
-    var hasScreen: Bool { !hasEnded && (isAllowed || approval?.isAsking == true) }
+    var hasScreen: Bool { !hasEnded && (peer != nil || approval?.isAsking == true) }
+
+    var mac: StreamReceiver.ConnectedMac? {
+        guard !hasEnded, let peer else { return nil }
+        return .init(id: Identity.id(of: peer.publicKey), name: peer.name, isDisplayOn: isDisplayOn)
+    }
+
+    /// The clock for everything here that takes a time.
+    static var seconds: TimeInterval { Double(DispatchTime.now().uptimeNanoseconds) / 1e9 }
 
     func start() {
+        picture.onShown = { [weak self] in self?.send(.ack($0)) }
+        picture.onHideKey = { [weak self] in
+            guard let self else { return }
+            self.queue.async { self.request(.hideDisplay) }
+        }
         connection.stateUpdateHandler = { [weak self] state in
             guard let self else { return }
             switch state {
@@ -142,8 +181,8 @@ private final class ReceiverSession {
                 break
             }
         }
-        // False when the cable is pulled.
-        connection.viabilityUpdateHandler = { [weak self] in if !$0 { self?.end("the cable is gone") } }
+        // False when the cable is pulled, for example.
+        connection.viabilityUpdateHandler = { [weak self] in if !$0 { self?.end("the network can't carry it any more") } }
         connection.start(queue: queue)
         queue.asyncAfter(deadline: .now() + Self.handshakePatience) { [weak self] in
             guard let self, !self.hasScreen, self.leaving == nil else { return }
@@ -160,15 +199,40 @@ private final class ReceiverSession {
         approval = nil
         timer?.cancel()
         connection.cancel()
-        dropPicture()
-        DispatchQueue.main.async { self.closeWindow() }
+        work.async {
+            self.isOver = true
+            self.picture.drop()
+        }
         receiver?.ended(self)
+    }
+
+    /// A click of the iMac's user. Call it on `queue`.
+    func request(_ mode: ModeMessage) {
+        guard !hasEnded, leaving == nil, peer != nil else { return }
+        log("the user asks: \(mode)")
+        // Doesn't wait for the Mac, so nobody gets stuck behind the picture.
+        if mode == .hideDisplay { work.async { self.picture.hide() } }
+        send(Message(type: .mode, payload: mode.encoded()))
+    }
+
+    /// The app quits. The Mac connects again when it is back. Call it on `queue`.
+    func quit() {
+        guard peer != nil, leaving == nil else { return end("the receiver was stopped") }
+        send(Message(type: .goodbye, payload: Data()))
+        work.async { self.picture.hide() }
+        leave("the receiver was stopped", within: .milliseconds(300))
+    }
+
+    private func send(_ message: Message) {
+        connection.send(content: message.encoded(), completion: .idempotent)
     }
 
     private func startHandshake() {
         guard let receiver else { return }
-        approval = ReceiverApproval(identity: receiver.credentials.identity, queue: queue) { [weak self] in
-            self?.connection.send(content: $0.encoded(), completion: .idempotent)
+        approval = ReceiverApproval(identity: receiver.credentials.identity, queue: queue) { [weak receiver] in
+            receiver?.wasJustDeclined($0) ?? false
+        } send: { [weak self] in
+            self?.send($0)
         } finished: { [weak self] in
             self?.finishHandshake($0)
         }
@@ -179,15 +243,16 @@ private final class ReceiverSession {
         switch outcome {
         case .allowed(let peer):
             log("allowed")
-            isAllowed = true
+            self.peer = peer
             decoder.limit = FramePacket.maxEncodedSize(
                 width: PictureView.pixelWidth, height: PictureView.pixelHeight, format: .bgr24)
-            startStatistics()
+            startHeartbeat()
             receiver?.allowed(peer)
-        case .refused(let reason):
+        case .refused(let reason, let peer):
+            if reason == .declined, let peer { receiver?.declined(peer) }
             leave("refused the Mac: \(reason)", within: .seconds(1))
         }
-        receiver?.updateBusy()
+        receiver?.update()
     }
 
     /// Call it after telling the other side. Closing with unread data resets the connection, and the Mac may
@@ -198,24 +263,11 @@ private final class ReceiverSession {
         queue.asyncAfter(deadline: .now() + time) { [weak self] in self?.end("") }
     }
 
-    private func dropPicture() {
-        work.async {
-            self.isOver = true
-            self.picture?.finish()
-            self.picture = nil
-        }
-    }
-
-    @MainActor
-    private func closeWindow() {
-        isClosed = true
-        window?.close()
-        window = nil
-    }
-
     private func read() {
         guard !hasEnded, !isReading, leaving != nil || waiting < Self.mostWaiting else { return }
         isReading = true
+        // While nothing is read, the Mac can't be heard, so the time starts here.
+        silence.heard(at: Self.seconds)
         connection.receive(minimumIncompleteLength: 1, maximumLength: 4 << 20) { [weak self] data, _, isComplete, error in
             guard let self else { return }
             self.isReading = false
@@ -238,9 +290,9 @@ private final class ReceiverSession {
         guard leaving == nil else { return }
         if let approval, let receiver {
             try approval.receive(message, trusted: receiver.credentials.trusted, isBusy: receiver.isBusy(for: self))
-            return receiver.updateBusy()
+            return receiver.update()
         }
-        guard isAllowed else { throw WireError.malformed }
+        guard peer != nil else { throw WireError.malformed }
         waiting += 1
         work.async { [self] in
             var failure: Error?
@@ -256,13 +308,18 @@ private final class ReceiverSession {
         guard !isOver else { return }
         switch message.type {
         case .frame:
-            try show(try FramePacket(decoding: message.payload))
+            try picture.show(try FramePacket(decoding: message.payload))
         case .status:
             guard let expected = try PictureChecksum(decoding: message.payload) else { return }
-            // The hash belongs to the picture after exactly this frame.
-            guard let picture, order.isComplete, expected.number == lastNumber else { throw WireError.malformed }
-            let isEqual = picture.checksum() == expected.hash
-            log("frame \(expected.number): \(isEqual ? "match" : "MISMATCH")")
+            try picture.compare(with: expected)
+        case .mode:
+            let mode = try ModeMessage(decoding: message.payload)
+            try picture.change(to: mode)
+            queue.async { [self] in
+                log("the Mac's display is \(mode == .display ? "on" : "off")")
+                isDisplayOn = mode == .display
+                receiver?.update()
+            }
         case .heartbeat:
             break
         case .goodbye:
@@ -272,81 +329,19 @@ private final class ReceiverSession {
         }
     }
 
-    private func show(_ packet: FramePacket) throws {
-        try order.accept(packet)
-        let picture = try self.picture ?? makePicture()
-        self.picture = picture
-        try picture.apply(packet)
-        statistics.withLock { $0.tiles += packet.tiles.count }
-        guard order.isComplete else { return }
-        // Only now, so that bad data never covers the screen.
-        if lastNumber == 0 { DispatchQueue.main.async { self.openWindow(with: picture) } }
-        lastNumber = packet.number
-    }
-
-    private func makePicture() throws -> PictureView {
-        let picture = DispatchQueue.main.sync {
-            MTLCreateSystemDefaultDevice().flatMap {
-                PictureView(frame: NSRect(x: 0, y: 0, width: 960, height: 540), device: $0)
-            }
-        }
-        guard let picture else { throw NoGraphics() }
-        picture.onPresented = { [weak self] number in
-            guard let self else { return }
-            self.connection.send(content: Message.ack(number).encoded(), completion: .idempotent)
-        }
-        picture.onStep = { [weak self] step, start, end in
-            self?.statistics.withLock {
-                switch step {
-                case .decoding: $0.decoding.add(from: start, to: end)
-                case .copying: $0.copying.add(from: start, to: end)
-                case .unreported: $0.unreported.add(from: start, to: end)
-                case .repeating: $0.repeats += 1
-                case .presenting:
-                    $0.presenting.add(from: start, to: end)
-                    $0.frames += 1
-                }
-            }
-        }
-        return picture
-    }
-
-    @MainActor
-    private func openWindow(with picture: PictureView) {
-        guard !isClosed else { return }
-        let window = PictureWindow(picture: picture, isSmall: smallWindow)
-        self.window = window
-        window.onCloseKey = { [weak self] in self?.closeByUser() }
-        window.show()
-    }
-
-    /// The goodbye keeps the sender from connecting again at once.
-    private func closeByUser() {
-        DispatchQueue.main.async { self.closeWindow() }
-        queue.async { [self] in
-            guard !hasEnded, leaving == nil else { return }
-            dropPicture()
-            connection.send(content: Message(type: .goodbye, payload: Data()).encoded(), completion: .idempotent)
-            leave("closed with Control-Option-Command-D", within: .milliseconds(300))
-        }
-    }
-
-    private func startStatistics() {
+    private func startHeartbeat() {
+        // The user's answer may have taken any time.
+        silence.heard(at: Self.seconds)
         let timer = DispatchSource.makeTimerSource(queue: queue)
-        timer.schedule(deadline: .now() + 1, repeating: 1, leeway: .milliseconds(20))
+        timer.schedule(deadline: .now(), repeating: Silence.heartbeatInterval, leeway: .milliseconds(20))
         timer.setEventHandler { [weak self] in
             guard let self else { return }
-            let second = self.statistics.withLock { statistics in
-                defer { statistics = Statistics() }
-                return statistics
-            }
-            log("\(second.frames) fps, \(second.tiles) tiles, median / highest: decoding \(second.decoding.text), "
-                + "copying to the GPU \(second.copying.text), presenting \(second.presenting.text), "
-                + "drawn again \(second.repeats) times, answer without a time \(second.unreported.text)")
+            if self.isReading, self.silence.isTooLong(at: Self.seconds) { return self.end("the Mac said nothing for 3 seconds") }
+            guard self.leaving == nil else { return }
+            self.send(Message(type: .heartbeat, payload: Data()))
+            if self.isDisplayOn { self.picture.logStatistics() }
         }
         timer.resume()
         self.timer = timer
     }
 }
-
-private struct NoGraphics: Error {}

@@ -1,0 +1,221 @@
+import Foundation
+
+/// Decides when the Mac connects, tries again, shows its picture, and removes the virtual display.
+/// The app reports what happens and carries out the commands, in their order.
+public struct ConnectionPolicy: Sendable {
+    public enum Event: Equatable, Sendable {
+        /// An iMac announces that it is `ready`. Report it again whenever something may have changed, but after
+        /// `Command.retry` only when its time is over. `id` as announced.
+        case found(id: String, trusted: Bool)
+        /// The connection ended, after the iMac had allowed it or while it asked its user.
+        case lost
+        /// The iMac allowed the connection.
+        case connected
+        /// A try ended before the iMac allowed anything or asked its user.
+        case failed
+        case userConnect(id: String)
+        case userDisconnect
+        case woke
+        /// Whether this Mac has a screen besides the virtual display.
+        case otherScreens(present: Bool)
+        /// The user stopped waiting for the connection.
+        case cancel
+        /// Only from an iMac that proved its key. Anybody else could stop the Mac from connecting to the real one, so
+        /// a refusal without a proof is `failed`.
+        case refused(Reason)
+        /// Whether Screen Recording is allowed. Counts as allowed until the app says otherwise.
+        case mayCapture(Bool)
+        /// macOS didn't create the virtual display, or ended its capture.
+        case captureFailed
+    }
+
+    public enum Mode: Equatable, Sendable {
+        case display
+        /// Later: the keyboard and trackpad control the iMac.
+        case input
+        /// Connected without a picture. The iMac shows its own desktop.
+        case idle
+    }
+
+    public enum Command: Equatable, Sendable {
+        case connect(id: String)
+        /// Ends the connection, or the try.
+        case disconnect
+        /// Report no `found` before this time is over, and then look again.
+        case retry(after: TimeInterval)
+        /// `keepDisplay` and `use(.display)` call it off.
+        case removeDisplay(after: TimeInterval)
+        case keepDisplay
+        case use(Mode)
+        /// Remove the iMac from the approved ones.
+        case forget(id: String)
+        case none
+    }
+
+    private enum Link: Sendable { case none, connecting, connected }
+
+    private static let retryDelays: [TimeInterval] = [0.5, 1, 2, 5]
+    /// How long the virtual display stays without a connection, so that windows don't move at once.
+    private static let displayPatience: TimeInterval = 10
+
+    /// The user disconnected the display. Save it, so that it survives a restart.
+    public private(set) var isPaused: Bool
+    /// The user has just clicked for the present connection, so the iMac may ask its own user.
+    public var mayAsk: Bool { clicked != nil && clicked == target }
+
+    private var link = Link.none
+    /// The iMac of the present or the last connection.
+    private var target: String?
+    /// The user clicked for this iMac, and it has neither answered nor asked since.
+    private var clicked: String?
+    private var trusted: Set<String> = []
+    /// They refused, so only a click connects to them again.
+    private var needClick: Set<String> = []
+    private var failures = 0
+    private var hasOtherScreen = true
+    private var isCaptureAllowed = true
+    /// Set while the virtual display isn't needed: how long it stays when there is another screen.
+    private var displayLeaves: TimeInterval?
+
+    public init(isPaused: Bool = false) {
+        self.isPaused = isPaused
+    }
+
+    /// Gives `none` alone when there is nothing to do.
+    public mutating func handle(_ event: Event) -> [Command] {
+        let commands = commands(for: event)
+        return commands.isEmpty ? [.none] : commands
+    }
+
+    private mutating func commands(for event: Event) -> [Command] {
+        switch event {
+        case .found(let id, let isTrusted):
+            if isTrusted { trusted.insert(id) } else { trusted.remove(id) }
+            guard link == .none, mayConnect(to: id) else { return [] }
+            return [connect(to: id)]
+        case .connected:
+            link = .connected
+            clicked = nil
+            failures = 0
+            if let target { trusted.insert(target) }
+            return [useWantedMode()]
+        case .failed:
+            link = .none
+            return retry()
+        case .lost:
+            link = .none
+            clicked = nil
+            // The 10 seconds don't start again when the display already waits for its end.
+            return (displayLeaves == nil ? [leaveDisplay(after: Self.displayPatience)] : []) + retry()
+        case .refused(let reason):
+            return refused(reason)
+        case .woke:
+            failures = 0
+            return link == .none && mayConnectToTarget ? [.retry(after: 0)] : []
+        case .userConnect(let id):
+            return userConnect(to: id)
+        case .userDisconnect:
+            isPaused = true
+            return hasOtherScreen ? endConnection() : [leaveDisplay(after: 0)] + (link == .connected ? [.use(.idle)] : [])
+        case .cancel:
+            return cancel()
+        case .otherScreens(let isPresent):
+            return otherScreens(isPresent)
+        case .mayCapture(let isAllowed):
+            guard isAllowed != isCaptureAllowed else { return [] }
+            isCaptureAllowed = isAllowed
+            guard link == .connected, !isPaused else { return [] }
+            return isAllowed ? [useWantedMode()] : [leaveDisplay(after: 0), .use(.idle)]
+        case .captureFailed:
+            return [leaveDisplay(after: 0)] + (link == .connected ? [.use(.idle)] : [])
+        }
+    }
+
+    // MARK: Connecting
+
+    /// A paused Mac with no other screen still connects, because the iMac is the only way to its picture.
+    private var staysAway: Bool { isPaused && hasOtherScreen }
+
+    private func mayConnect(to id: String) -> Bool {
+        !staysAway && !needClick.contains(id) && (trusted.contains(id) || clicked == id)
+    }
+
+    private var mayConnectToTarget: Bool { target.map(mayConnect) ?? !staysAway }
+
+    private mutating func connect(to id: String) -> Command {
+        link = .connecting
+        target = id
+        return .connect(id: id)
+    }
+
+    private mutating func retry() -> [Command] {
+        guard mayConnectToTarget else { return [] }
+        defer { failures += 1 }
+        return [.retry(after: Self.retryDelays[min(failures, Self.retryDelays.count - 1)])]
+    }
+
+    private mutating func userConnect(to id: String) -> [Command] {
+        isPaused = false
+        needClick.remove(id)
+        failures = 0
+        if link == .connected, target == id { return [useWantedMode()] }
+        clicked = id
+        if link == .connecting, target == id { return [] }
+        var commands: [Command] = link == .none ? [] : [.disconnect]
+        // If the other iMac can't be reached, nothing else would remove the display.
+        if link == .connected, displayLeaves == nil { commands.append(leaveDisplay(after: Self.displayPatience)) }
+        return commands + [connect(to: id)]
+    }
+
+    private mutating func refused(_ reason: Reason) -> [Command] {
+        link = .none
+        clicked = nil
+        // An iMac in use announces when it is free again.
+        guard reason != .busy, let target else { return [] }
+        needClick.insert(target)
+        guard reason == .unknown else { return [] }
+        trusted.remove(target)
+        return [.forget(id: target)]
+    }
+
+    // MARK: Disconnecting
+
+    private mutating func endConnection() -> [Command] {
+        let wasActive = link != .none
+        link = .none
+        clicked = nil
+        return (wasActive ? [.disconnect] : []) + [leaveDisplay(after: 0)]
+    }
+
+    private mutating func cancel() -> [Command] {
+        // For an approved iMac, the Mac would otherwise connect again at once.
+        if let target, trusted.contains(target) { isPaused = true }
+        // The iMac may have allowed it just before the click. A display can also still wait for its end.
+        if link == .connected || displayLeaves != nil { return endConnection() }
+        defer {
+            link = .none
+            clicked = nil
+        }
+        return link == .none ? [] : [.disconnect]
+    }
+
+    // MARK: The virtual display
+
+    private mutating func useWantedMode() -> Command {
+        guard !isPaused, isCaptureAllowed else { return .use(.idle) }
+        displayLeaves = nil
+        return .use(.display)
+    }
+
+    private mutating func leaveDisplay(after time: TimeInterval) -> Command {
+        displayLeaves = time
+        return hasOtherScreen ? .removeDisplay(after: time) : .keepDisplay
+    }
+
+    private mutating func otherScreens(_ isPresent: Bool) -> [Command] {
+        guard isPresent != hasOtherScreen else { return [] }
+        hasOtherScreen = isPresent
+        if staysAway, link != .none { return endConnection() }
+        return displayLeaves.map { [leaveDisplay(after: $0)] } ?? []
+    }
+}

@@ -1,0 +1,187 @@
+import CableCore
+import Foundation
+import Network
+import os
+
+/// One connection that the iMac allowed. It carries pictures, one `StreamSender` after another, and stays open
+/// between them. It ends by itself when the other side is gone, or says nothing for 3 seconds.
+final class SenderChannel: @unchecked Sendable {
+    /// Small parts, few at a time: with a whole frame queued, Network.framework may write it to the
+    /// end before it reads the confirmation that has arrived meanwhile.
+    private static let partSize = 1 << 20
+    private static let mostParts = 2
+
+    // Set these before `start`. Called on `network`.
+    /// The user of the iMac wants to see the picture, or not any more.
+    var onRequest: ((ModeMessage) -> Void)?
+    /// The connection ended, and why. Never after `close`.
+    var onEnd: ((String) -> Void)?
+
+    private struct State {
+        var hasEnded = false
+        var lastFrame: UInt32 = 0
+        var onAck: ((UInt32, UInt64) -> Void)?
+    }
+    private let state = OSAllocatedUnfairLock(uncheckedState: State())
+
+    private let connection: NWConnection
+    private let network = DispatchQueue(label: "dev.lendlight.sender.network", qos: .userInteractive)
+    // Only used on `network`.
+    private var decoder = MessageDecoder(limit: 4096)
+    private var unsent: [(part: Data, onSent: ((UInt64) -> Void)?)] = []
+    private var partsUnderWay = 0
+    private var silence = Silence(from: 0)
+    private var timer: DispatchSourceTimer?
+
+    /// `connection` is ready.
+    init(_ connection: NWConnection) {
+        self.connection = connection
+    }
+
+    var hasEnded: Bool { state.withLockUnchecked { $0.hasEnded } }
+
+    /// The number of the last frame of this connection. Set it before sending the frame.
+    var lastFrame: UInt32 {
+        get { state.withLockUnchecked { $0.lastFrame } }
+        set { state.withLockUnchecked { $0.lastFrame = newValue } }
+    }
+
+    /// Called on `network` with the number of the confirmed frame, and with the time.
+    func setOnAck(_ onAck: ((UInt32, UInt64) -> Void)?) {
+        state.withLockUnchecked { $0.onAck = onAck }
+    }
+
+    func start() {
+        connection.stateUpdateHandler = { [weak self] state in
+            switch state {
+            case .waiting(let error), .failed(let error): self?.end("\(error)")
+            default: break
+            }
+        }
+        // False when the cable is pulled, for example.
+        connection.viabilityUpdateHandler = { [weak self] in
+            if !$0 { self?.end("the network can't carry it any more") }
+        }
+        network.async { [self] in
+            guard !hasEnded else { return }
+            silence = Silence(from: Self.seconds)
+            let timer = DispatchSource.makeTimerSource(queue: network)
+            timer.schedule(deadline: .now(), repeating: Silence.heartbeatInterval, leeway: .milliseconds(50))
+            timer.setEventHandler { [weak self] in self?.beat() }
+            timer.resume()
+            self.timer = timer
+            read()
+        }
+    }
+
+    /// The connection can't go on. Only the first call counts.
+    func end(_ reason: String) {
+        if finish() { onEnd?(reason) }
+    }
+
+    /// This Mac wants no connection any more.
+    func close() {
+        _ = finish()
+    }
+
+    private func finish() -> Bool {
+        let isFirst = state.withLockUnchecked { state in
+            defer {
+                state.hasEnded = true
+                state.onAck = nil
+            }
+            return !state.hasEnded
+        }
+        guard isFirst else { return false }
+        network.async { [self] in
+            timer?.cancel()
+            timer = nil
+            unsent = []
+            connection.cancel()
+        }
+        return true
+    }
+
+    /// The clock of `silence`.
+    private static var seconds: TimeInterval { Double(DispatchTime.now().uptimeNanoseconds) / 1e9 }
+
+    private func beat() {
+        guard !hasEnded else { return }
+        if silence.isTooLong(at: Self.seconds) { return end("the iMac said nothing for 3 seconds") }
+        // Whatever is on its way already shows that this Mac is there.
+        if unsent.isEmpty, partsUnderWay == 0 { transmit(Message(type: .heartbeat, payload: Data())) }
+    }
+
+    /// Returns the number of bytes. `onSent` gets the time when the last of them was handed to the network.
+    @discardableResult
+    func transmit(_ message: Message, onSent: ((UInt64) -> Void)? = nil) -> Int {
+        let header = message.encodedHeader, payload = message.payload
+        network.async { [self] in
+            guard !hasEnded else { return }
+            unsent.append((header, nil))
+            for start in Swift.stride(from: payload.startIndex, to: payload.endIndex, by: Self.partSize) {
+                unsent.append((payload[start ..< min(start + Self.partSize, payload.endIndex)], nil))
+            }
+            unsent[unsent.count - 1].onSent = onSent
+            sendParts()
+        }
+        return header.count + payload.count
+    }
+
+    private func sendParts() {
+        while !unsent.isEmpty, partsUnderWay < Self.mostParts {
+            partsUnderWay += 1
+            let (part, onSent) = unsent.removeFirst()
+            connection.send(content: part, completion: .contentProcessed { [weak self] error in
+                guard let self else { return }
+                if let error { return self.end("\(error)") }
+                onSent?(DispatchTime.now().uptimeNanoseconds)
+                self.network.async {
+                    self.partsUnderWay -= 1
+                    self.sendParts()
+                }
+            })
+        }
+    }
+
+    private func read() {
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 4096) { [weak self] data, _, isComplete, error in
+            let time = DispatchTime.now().uptimeNanoseconds
+            guard let self, !self.hasEnded else { return }
+            self.network.async {
+                if data != nil { self.silence.heard(at: Self.seconds) }
+                do {
+                    for message in try data.map({ try self.decoder.append($0) }) ?? [] { try self.handle(message, at: time) }
+                } catch {
+                    return self.end("bad data: \(error)")
+                }
+                // Network.framework can report "Network is down" when the other side only closed.
+                if let error { return self.end("\(error)") }
+                if isComplete { return self.end("the iMac closed it") }
+                self.read()
+            }
+        }
+    }
+
+    private func handle(_ message: Message, at time: UInt64) throws {
+        guard !hasEnded else { return }
+        switch message.type {
+        case .ack:
+            let number = try message.acknowledgedFrame()
+            // After the last picture, some confirmations can still come.
+            let (last, onAck) = state.withLockUnchecked { ($0.lastFrame, $0.onAck) }
+            guard number <= last else { return end("it confirmed a frame that was never sent") }
+            onAck?(number, time)
+        case .mode:
+            let request = try ModeMessage(decoding: message.payload)
+            guard request == .showDisplay || request == .hideDisplay else { throw WireError.malformed }
+            onRequest?(request)
+        case .goodbye:
+            end("Lendlight Display was quit")
+        case .heartbeat, .status:
+            break
+        default:
+            throw WireError.malformed
+        }
+    }
+}

@@ -1,14 +1,13 @@
 import CableCore
 import Foundation
-import Network
 import os
 
-/// Sends the picture of one display over one connection: a keyframe, then only what changed.
+/// Sends the picture of one display over a connection, from `start` to `stop`: a keyframe, then only what changed.
 /// `ColorPolicy` decides when it goes out in reduced color, which macOS then delivers itself.
 ///
 /// Three threads work here. The capture's queue puts each frame into `inbox`, where a newer one
 /// replaces it. `queue` takes the newest, encodes the tiles on all cores and keeps count of the
-/// frames under way. `network` sends, and reads the confirmations.
+/// frames under way. The one of `SenderChannel` sends, and reads the confirmations.
 ///
 /// At most 3 captured frames are held: the one in `onFrame`, the one in `inbox`, and `current`,
 /// which stays for tiles that are held back until a frame is confirmed.
@@ -23,30 +22,21 @@ final class StreamSender: @unchecked Sendable {
         var inFlight = 3
     }
 
-    enum End {
-        case lost(String)
-        /// The other side doesn't want to be connected again.
-        case goodbye
-        case stopped
-    }
-
     /// The receiver confirms within about 2 seconds even when its screen is off.
     private static let patience: UInt64 = 5_000_000_000
-    /// Small parts, few at a time: with a whole frame queued, Network.framework may write it to the
-    /// end before it reads the confirmation that has arrived meanwhile.
-    private static let partSize = 1 << 20
-    private static let mostParts = 2
     /// How often to ask for tiles to repair, because a still screen brings no frame that would do it.
     private static let repairInterval = DispatchTimeInterval.milliseconds(50)
     /// A frame goes out in parts of so many tiles, so that the cable and the receiver work on the first
     /// ones while the next ones are still compared and encoded.
     private static let partTiles = 240
 
-    private let connection: NWConnection
+    /// macOS ended the capture or didn't start it. Set it before `start`. Not called after `stop`.
+    var onCaptureEnd: ((Error) -> Void)?
+
+    private let channel: SenderChannel
     private let capture: ScreenCapture
     private let options: Options
-    private let ended = DispatchSemaphore(value: 0)
-    private let end = OSAllocatedUnfairLock<End?>(initialState: nil)
+    private let isStopped = OSAllocatedUnfairLock(initialState: false)
 
     private struct Inbox {
         var newest: CapturedFrame?
@@ -61,10 +51,13 @@ final class StreamSender: @unchecked Sendable {
     private let grid = TileGrid(width: DisplaySizes.standard.pixelWidth, height: DisplaySizes.standard.pixelHeight)
     private var pacer: FramePacer
     private var current: CapturedFrame?
-    private var lastNumber: UInt32 = 0, lastConfirmed: UInt32 = 0
+    /// The last frame before this picture. The numbers go on through the whole connection.
+    private let before: UInt32
+    private var lastNumber: UInt32, lastConfirmed: UInt32
     private var underWay: [(number: UInt32, tiles: Int, captured: UInt64, delivered: UInt64, sent: UInt64)] = []
     private var comparer: TileComparer
     private var statistics = Statistics()
+    private var statisticsTimer: DispatchSourceTimer?
 
     private var policy = ColorPolicy()
     private var repairTimer: DispatchSourceTimer?
@@ -79,7 +72,7 @@ final class StreamSender: @unchecked Sendable {
     // For `verify`.
     private var isCurrentSent = false
     private var wantsChecksum = false
-    private var lastChecked: UInt32 = 0
+    private var lastChecked: UInt32
 
     private struct Statistics {
         var frames = 0, bytes = 0, tiles = 0, unchanged = 0, reduced = 0, heldBack = 0
@@ -88,75 +81,59 @@ final class StreamSender: @unchecked Sendable {
         var comparing = Durations(), encoding = Durations(), sending = Durations()
     }
 
-    private let network = DispatchQueue(label: "dev.lendlight.sender.network", qos: .userInteractive)
-    // Only used on `network`.
-    private var decoder = MessageDecoder(limit: 4096)
-    /// The last part of a message has the time when the message was handed over.
-    private var unsent: [(part: Data, since: UInt64?)] = []
-    private var partsUnderWay = 0
-
-    /// `connection` is ready.
-    init(_ connection: NWConnection, display: CGDirectDisplayID, options: Options) {
-        self.connection = connection
+    init(_ channel: SenderChannel, display: CGDirectDisplayID, options: Options) {
+        self.channel = channel
         self.options = options
+        before = channel.lastFrame
+        lastNumber = before
+        lastConfirmed = before
+        lastChecked = before
         pacer = FramePacer(maxInFlight: options.inFlight)
         capture = ScreenCapture(displayID: display)
         comparer = TileComparer(grid: grid, keepsCopy: options.verify || options.wholeFrames)
     }
 
-    /// Returns when the connection has ended and the capture has stopped. Not for the main thread.
-    func run() -> End {
-        connection.stateUpdateHandler = { [weak self] state in
-            switch state {
-            case .waiting(let error), .failed(let error): self?.finish(.lost("\(error)"))
-            default: break
-            }
-        }
-        // False when the cable is pulled.
-        connection.viabilityUpdateHandler = { [weak self] in
-            if !$0 { self?.finish(.lost("the cable is gone")) }
-        }
-        network.async { self.read() }
-
+    func start() {
         queue.sync { pacer.reset(all: IndexSet(integersIn: 0 ..< grid.count)) }
+        channel.setOnAck { [weak self] number, time in
+            guard let self else { return }
+            self.queue.async { self.confirmed(number, at: time) }
+        }
         capture.onFrame = { [weak self] in self?.take($0) }
-        capture.onStop = { [weak self] in self?.finish(.lost("macOS ended the capture: \($0)")) }
+        capture.onStop = { [weak self] in self?.captureEnded($0) }
         Task {
-            do { try await capture.start() } catch { finish(.lost("the capture did not start: \(error)")) }
+            do { try await capture.start() } catch { captureEnded(error) }
         }
         let timer = DispatchSource.makeTimerSource(queue: queue)
         timer.schedule(deadline: .now() + 1, repeating: 1, leeway: .milliseconds(20))
         timer.setEventHandler { [weak self] in self?.everySecond() }
         timer.resume()
+        statisticsTimer = timer
+    }
 
-        ended.wait()
-        timer.cancel()
+    /// Returns when the capture has stopped. No frame goes out after that. Call it once, and not on the main thread.
+    func stop() {
+        isStopped.withLock { $0 = true }
+        channel.setOnAck(nil)
+        statisticsTimer?.cancel()
         let stopped = DispatchSemaphore(value: 0)
         Task {
             await capture.stop()
             stopped.signal()
         }
         stopped.wait()
-        connection.cancel()
         queue.sync {
             current = nil
             repairTimer?.cancel()
         }
         inbox.withLock { $0 = Inbox() }
-        return end.withLock { $0 } ?? .stopped
     }
 
-    /// Only the first call counts.
-    func finish(_ reason: End) {
-        let isFirst = end.withLock { end in
-            guard end == nil else { return false }
-            end = reason
-            return true
-        }
-        if isFirst { ended.signal() }
-    }
+    private var hasEnded: Bool { isStopped.withLock { $0 } || channel.hasEnded }
 
-    private var hasEnded: Bool { end.withLock { $0 != nil } }
+    private func captureEnded(_ error: Error) {
+        if !isStopped.withLock({ $0 }) { onCaptureEnd?(error) }
+    }
 
     // MARK: Capture
 
@@ -208,7 +185,7 @@ final class StreamSender: @unchecked Sendable {
     /// Call it for each captured frame that `queue` took.
     private func judge(isHeld: Bool, changed: Int) {
         // Until the first confirmation, the receiver is still opening its window, which says nothing about the link.
-        let isBusy = isHeld && lastConfirmed > 0
+        let isBusy = isHeld && lastConfirmed > before
         if isBusy {
             statistics.heldBack += 1
             link.frameHeld(at: Self.seconds)
@@ -219,8 +196,8 @@ final class StreamSender: @unchecked Sendable {
     }
 
     private func confirmed(_ number: UInt32, at time: UInt64) {
-        guard number <= lastNumber else { return finish(.lost("it confirmed a frame that was never sent")) }
-        guard !hasEnded else { return }
+        // Older ones belong to the picture before this one.
+        guard !hasEnded, number > before else { return }
         // The held-back tiles are read from `current`, so make that the newest frame first.
         let dirty = takeNewest()
         // Without room, this only adds them to the held-back tiles, and the confirmation sends them all.
@@ -264,6 +241,7 @@ final class StreamSender: @unchecked Sendable {
             changed.formUnion(changedPart)
             // The last part ends the frame, so it goes out even when it is empty, unless nothing went before it.
             guard !changedPart.isEmpty || isLast && !changed.isEmpty else { continue }
+            channel.lastFrame = number
             size += transmit(Message(type: .frame, payload: payload(
                 of: frame, number: number, tiles: changedPart, continues: !isLast)), isLast: isLast)
         }
@@ -293,15 +271,15 @@ final class StreamSender: @unchecked Sendable {
         return changed.count
     }
 
-    /// The first frame of a connection has to be a keyframe, and for it every tile counts as changed.
+    /// The first frame of a picture has to be a keyframe, and for it every tile counts as changed.
     private func payload(of frame: CapturedFrame, number: UInt32, tiles: IndexSet, continues: Bool) -> Data {
         frame.withPixels { pixels in
             guard case .bgra(let bgra, let stride) = pixels else {
                 return FramePacket.encodedRaw(number: number, captureNanos: frame.captureNanos, grid: grid,
-                                              isKeyframe: number == 1, continues: continues, pixels: pixels, tiles: tiles)
+                                              isKeyframe: number == before + 1, continues: continues, pixels: pixels, tiles: tiles)
             }
             return FramePacket(number: number, captureNanos: frame.captureNanos, width: grid.width, height: grid.height,
-                               format: .bgr24, isKeyframe: number == 1, continues: continues,
+                               format: .bgr24, isKeyframe: number == before + 1, continues: continues,
                                tiles: encode(tiles, of: bgra, stride: stride)).encoded()
         }
     }
@@ -324,7 +302,7 @@ final class StreamSender: @unchecked Sendable {
         wantsChecksum = false
         guard let current, lastChecked != lastNumber else { return }
         lastChecked = lastNumber
-        transmit(Message(type: .status, payload: PictureChecksum(number: lastNumber, hash: comparer.hash(current: current)).encoded()))
+        channel.transmit(Message(type: .status, payload: PictureChecksum(number: lastNumber, hash: comparer.hash(current: current)).encoded()))
     }
 
     // MARK: Color, on `queue`
@@ -349,7 +327,9 @@ final class StreamSender: @unchecked Sendable {
         isChangingFormat = true
         let format = wantedFormat
         Task {
-            do { try await capture.setFormat(format) } catch { finish(.lost("macOS did not change the format: \(error)")) }
+            do { try await capture.setFormat(format) } catch {
+                if !hasEnded { channel.end("macOS did not change the format: \(error)") }
+            }
             queue.async { [self] in
                 isChangingFormat = false
                 captureFormat = format
@@ -391,6 +371,7 @@ final class StreamSender: @unchecked Sendable {
     // MARK: Once a second, on `queue`
 
     private func everySecond() {
+        guard !hasEnded else { return }
         let second = statistics
         statistics = Statistics()
         log(String(format: "%d fps, %d of them nv12, %.0f Mbit/s, %d tiles per frame, %d held back, %d tiles unchanged; median / highest: "
@@ -404,76 +385,17 @@ final class StreamSender: @unchecked Sendable {
             if isCurrentSent { sendChecksum() }
         }
         if let oldest = underWay.first, DispatchTime.now().uptimeNanoseconds - oldest.sent > Self.patience {
-            finish(.lost("no confirmation for 5 seconds"))
+            channel.end("no confirmation for 5 seconds")
         }
     }
-
-    // MARK: Network
 
     /// Returns the number of bytes. `isLast` ends a frame, for the statistics.
-    @discardableResult
-    private func transmit(_ message: Message, isLast: Bool = false) -> Int {
-        let header = message.encodedHeader, payload = message.payload
+    private func transmit(_ message: Message, isLast: Bool) -> Int {
+        guard isLast else { return channel.transmit(message) }
         let handedOver = DispatchTime.now().uptimeNanoseconds
-        network.async { [self] in
-            unsent.append((header, nil))
-            for start in Swift.stride(from: payload.startIndex, to: payload.endIndex, by: Self.partSize) {
-                unsent.append((payload[start ..< min(start + Self.partSize, payload.endIndex)], nil))
-            }
-            if isLast { unsent[unsent.count - 1].since = handedOver }
-            sendParts()
-        }
-        return header.count + payload.count
-    }
-
-    private func sendParts() {
-        while !unsent.isEmpty, partsUnderWay < Self.mostParts {
-            partsUnderWay += 1
-            let (part, since) = unsent.removeFirst()
-            connection.send(content: part, completion: .contentProcessed { [weak self] error in
-                guard let self else { return }
-                if let error { return self.finish(.lost("\(error)")) }
-                if let since {
-                    let now = DispatchTime.now().uptimeNanoseconds
-                    self.queue.async { self.statistics.sending.add(from: since, to: now) }
-                }
-                self.network.async {
-                    self.partsUnderWay -= 1
-                    self.sendParts()
-                }
-            })
-        }
-    }
-
-    private func read() {
-        connection.receive(minimumIncompleteLength: 1, maximumLength: 4096) { [weak self] data, _, isComplete, error in
-            let time = DispatchTime.now().uptimeNanoseconds
-            guard let self, !self.hasEnded else { return }
-            self.network.async {
-                do {
-                    for message in try data.map({ try self.decoder.append($0) }) ?? [] { try self.handle(message, at: time) }
-                } catch {
-                    return self.finish(.lost("bad data: \(error)"))
-                }
-                // Network.framework can report "Network is down" when the other side only closed.
-                if let error { return self.finish(.lost("\(error)")) }
-                if isComplete { return self.finish(.lost("the receiver closed it")) }
-                self.read()
-            }
-        }
-    }
-
-    private func handle(_ message: Message, at time: UInt64) throws {
-        switch message.type {
-        case .ack:
-            let number = try message.acknowledgedFrame()
-            queue.async { self.confirmed(number, at: time) }
-        case .goodbye:
-            finish(.goodbye)
-        case .heartbeat, .status:
-            break
-        default:
-            throw WireError.malformed
+        return channel.transmit(message) { [weak self] now in
+            guard let self else { return }
+            self.queue.async { self.statistics.sending.add(from: handedOver, to: now) }
         }
     }
 }

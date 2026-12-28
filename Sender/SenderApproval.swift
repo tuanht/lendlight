@@ -49,9 +49,9 @@ final class SenderApproval: @unchecked Sendable {
             default: break
             }
         }
-        // False when the cable is pulled.
+        // False when the cable is pulled, for example.
         connection.viabilityUpdateHandler = { [weak self] in
-            if !$0 { self?.finish(.lost("the cable is gone")) }
+            if !$0 { self?.finish(.lost("the network can't carry it any more")) }
         }
         queue.async { [self] in
             perform(handshake.begin(mayAsk: mayAsk))
