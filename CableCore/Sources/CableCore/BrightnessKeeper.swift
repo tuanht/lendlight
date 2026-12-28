@@ -57,8 +57,10 @@ public final class BrightnessKeeper {
     private var levelBeforeTry: Double?
     /// From an earlier session. The screen doesn't show anything newer yet, so it is still owed if following doesn't start.
     private var olderSaved: BrightnessNote.Saved?
-    /// Wait until the screen can be read.
-    private var waitingSource: BrightnessMessage?
+    /// Wait until the screen can be read: the newest `source`, and the steps in their order around it.
+    private var waiting: [BrightnessMessage] = []
+    /// As many fine steps as the whole range has.
+    private static let mostWaiting = 64
     private var waitingEase: (level: Double, time: TimeInterval)?
     /// Two polls in a row read about the same level, and none has failed since. Right after waking, it may still be on its way.
     private var isReadable = false
@@ -124,7 +126,7 @@ public final class BrightnessKeeper {
 
     /// The Mac is gone for good.
     public func end(at now: TimeInterval) {
-        waitingSource = nil
+        waiting = []
         waitingEase = nil
         handle(.disconnected, at: now)
         policy = nil
@@ -134,11 +136,11 @@ public final class BrightnessKeeper {
     public func receive(_ message: BrightnessMessage, at now: TimeInterval) {
         switch message {
         case .source(let level, let byKey):
-            guard canSet || (note.saved != nil && !isGivingBack) else { return waitingSource = message }
-            waitingSource = nil
+            dropWaitingSource()
+            guard canSet || (note.saved != nil && !isGivingBack) else { return waiting.append(message) }
             handle(.source(level: level, byKey: byKey), at: now)
         case .noSource:
-            waitingSource = nil
+            dropWaitingSource()
             waitingEase = nil
             if policy?.following == .following, ease != nil {
                 ease = nil
@@ -147,10 +149,17 @@ public final class BrightnessKeeper {
             handle(.noSource, at: now)
         case .step(let count, let isFine):
             // From the middle of an ease, fast presses would move less than a step each.
-            guard let current = restingLevel else { return }
+            guard let current = restingLevel else {
+                if waiting.count < Self.mostWaiting { waiting.append(message) }
+                return
+            }
             handle(.step(count: count, fine: isFine, current: current), at: now)
         case .showSettings, .hideSettings, .state: break
         }
+    }
+
+    private func dropWaitingSource() {
+        waiting.removeAll { if case .source = $0 { true } else { false } }
     }
 
     /// The app quits, so there is no time for easing. `pause` waits a moment for macOS. What doesn't read right after a few
@@ -161,7 +170,7 @@ public final class BrightnessKeeper {
         onCheck = nil
         if note.saved == nil, let ease { set(ease.target) }
         ease = nil
-        waitingSource = nil
+        waiting = []
         waitingEase = nil
         isRestoring = false
         // No time to wait for a second reading.
@@ -248,7 +257,9 @@ public final class BrightnessKeeper {
             handle(.automatic(isOn: isOn), at: now)
         }
         if let waiting = waitingEase, ease == nil { startEase(to: waiting.level, over: waiting.time, at: now) }
-        if let waitingSource { receive(waitingSource, at: now) }
+        let messages = waiting
+        waiting = []
+        for message in messages { receive(message, at: now) }
         guard policy != nil, ease == nil, now >= levelCheckStart, let level = awakeLevel else { return }
         guard let known = knownLevel else { return knownLevel = level }
         guard !Self.isNear(level, known) else { return }

@@ -1139,6 +1139,63 @@ final class BrightnessKeeperTests: XCTestCase {
         keeper.receive(.step(count: 1, fine: false), at: now)
         panel.level = 0.5
         run(keeper, for: 5)
-        XCTAssertEqual(panel.level, 0.5)
+        XCTAssertEqual(panel.level!, 0.5625, accuracy: 0.0001)
+    }
+
+    // MARK: Keys before the level is known
+
+    /// The Mac swallowed the key already, so nobody else changes anything for it.
+    func testKeysRightAfterConnectingCount() {
+        let keeper = keeper(isAutomatic: true)
+        keeper.begin(offset: 0, at: now)
+        run(keeper, for: 0.5)
+        keeper.receive(.step(count: 1, fine: false), at: now)
+        keeper.receive(.step(count: 1, fine: true), at: now)
+        XCTAssertFalse(panel.setsLevel)
+        run(keeper, for: 2)
+        XCTAssertEqual(panel.level!, 0.578125, accuracy: 0.0001)
+        XCTAssertEqual(shown.last!, 0.578125, accuracy: 0.0001)
+        panel.calls = []
+        run(keeper, for: 5)
+        XCTAssertFalse(panel.setsLevel, "only once")
+    }
+
+    func testNoSourceKeepsAWaitingKeyAndDisconnectingDoesNot() {
+        for isDisconnect in [false, true] {
+            let keeper = keeper(isAutomatic: true)
+            keeper.begin(offset: 0, at: now)
+            keeper.receive(.step(count: 1, fine: false), at: now)
+            if isDisconnect {
+                keeper.end(at: now)
+                keeper.begin(offset: 0, at: now)
+            } else {
+                keeper.receive(.noSource, at: now)
+            }
+            run(keeper, for: 3)
+            XCTAssertEqual(panel.level!, isDisconnect ? 0.5 : 0.5625, accuracy: 0.0001)
+        }
+    }
+
+    func testAWaitingKeyAfterAWaitingSourceIsAnOffset() {
+        let keeper = keeper(isAutomatic: false)
+        keeper.begin(offset: 0, at: now)
+        keeper.receive(source(0.2), at: now)
+        keeper.receive(source(0.3), at: now)
+        keeper.receive(.step(count: 1, fine: false), at: now)
+        run(keeper, for: 4)
+        XCTAssertEqual(panel.level!, 0.3625, accuracy: 0.0001)
+        XCTAssertEqual(keeper.offset, 0.0625, accuracy: 0.0001)
+    }
+
+    /// The level stays unknown while the iMac's screen is off. Nobody wants a hundred steps when it wakes.
+    func testWaitingKeysEndAtTheLowestLevel() {
+        let keeper = keeper(isAutomatic: true)
+        panel.isAsleep = true
+        keeper.begin(offset: 0, at: now)
+        for _ in 0 ..< 1000 { keeper.receive(.step(count: -1, fine: false), at: now) }
+        panel.isAsleep = false
+        run(keeper, for: 5)
+        XCTAssertEqual(panel.level!, 0.0625, accuracy: 0.0001)
+        XCTAssertLessThanOrEqual(shown.count, 64)
     }
 }
