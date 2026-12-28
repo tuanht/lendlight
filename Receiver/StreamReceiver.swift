@@ -242,10 +242,11 @@ extension StreamReceiver {
 
     private func decide(_ isAllowed: Bool, about publicKey: Data) {
         log("the user \(isAllowed ? "lets the Mac" : "doesn't let the Mac") control this iMac")
-        do { try credentials.setMayControl(isAllowed, publicKey) } catch { log("cannot save the approved Macs: \(error)") }
+        credentials.setMayControl(isAllowed, publicKey)
         checkInputPermission()
         sessions.filter { $0.publicKey == publicKey }.forEach { isAllowed ? $0.checkInput() : $0.stopInput() }
         update()
+        do { try credentials.saveTrusted() } catch { log("cannot save the approved Macs: \(error)") }
     }
 
     private func checkInputPermission() {

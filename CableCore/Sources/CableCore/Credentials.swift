@@ -54,11 +54,13 @@ public struct Credentials: Sendable {
     }
 
     /// The user's answer whether this computer may use its keyboard and trackpad here. Does nothing for a stranger.
-    public mutating func setMayControl(_ allowed: Bool, _ publicKey: Data) throws {
-        let before = trusted
+    /// It counts at once, and until the app ends. Call `saveTrusted` too, but only after the answer had its effect, because
+    /// the Keychain can take a while.
+    public mutating func setMayControl(_ allowed: Bool, _ publicKey: Data) {
         trusted.setMayControl(allowed, publicKey)
-        if trusted != before { try trusted.save(to: store) }
     }
+
+    public func saveTrusted() throws { try trusted.save(to: store) }
 
     /// For a test: the same computers with this answer for all of them. Nothing is saved, so the app still asks its user later.
     public func forOneRun(mayControl allowed: Bool) -> Credentials {

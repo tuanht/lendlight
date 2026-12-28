@@ -241,11 +241,13 @@ final class HandshakeTests: XCTestCase {
     func testThePermissionToControlIsSaved() throws {
         let store = MemoryStore()
         var credentials = try Credentials(name: "iMac", store: store)
-        try credentials.setMayControl(true, mac.publicKey)
+        credentials.setMayControl(true, mac.publicKey)
+        try credentials.saveTrusted()
         XCTAssertNil(credentials.trusted.mayControl(mac.publicKey), "not for a stranger")
         try credentials.trust(Peer(name: "MacBook Pro", publicKey: mac.publicKey))
         for allowed in [true, false] {
-            try credentials.setMayControl(allowed, mac.publicKey)
+            credentials.setMayControl(allowed, mac.publicKey)
+            try credentials.saveTrusted()
             XCTAssertEqual(credentials.trusted.mayControl(mac.publicKey), allowed)
             XCTAssertEqual(try Credentials(name: "iMac", store: store).trusted.mayControl(mac.publicKey), allowed)
         }

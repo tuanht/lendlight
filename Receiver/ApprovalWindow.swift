@@ -6,6 +6,7 @@ import CableCore
 @MainActor
 final class ApprovalWindow: NSPanel {
     private static let textWidth: CGFloat = 260
+    private static let unlocked = Notification.Name("com.apple.screenIsUnlocked")
 
     /// Nil after the answer.
     private var answered: ((Bool) -> Void)?
@@ -52,7 +53,8 @@ final class ApprovalWindow: NSPanel {
             }
         place()
         orderFrontRegardless()
-        rule = AnswerRule(shownAt: ProcessInfo.processInfo.systemUptime)
+        restartRule()
+        watchWaking()
         PictureStage.shared.isAsking = true
         NSAccessibility.post(element: self, notification: .created)
     }
@@ -62,8 +64,31 @@ final class ApprovalWindow: NSPanel {
         answered = nil
         observer.map(NotificationCenter.default.removeObserver)
         observer = nil
+        stopWatchingWaking()
         close()
         PictureStage.shared.isAsking = false
+    }
+
+    @objc private func restartRule() {
+        rule = AnswerRule(shownAt: ProcessInfo.processInfo.systemUptime)
+    }
+
+    /// Nobody could see the question before that.
+    private func watchWaking() {
+        let workspace = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.screensDidWakeNotification, NSWorkspace.sessionDidBecomeActiveNotification] {
+            workspace.addObserver(self, selector: #selector(restartRule), name: name, object: nil)
+        }
+        // Otherwise AppKit holds it back while another app is in front.
+        DistributedNotificationCenter.default().addObserver(self, selector: #selector(restartRule), name: Self.unlocked,
+                                                            object: nil, suspensionBehavior: .deliverImmediately)
+    }
+
+    private func stopWatchingWaking() {
+        let workspace = NSWorkspace.shared.notificationCenter
+        workspace.removeObserver(self, name: NSWorkspace.screensDidWakeNotification, object: nil)
+        workspace.removeObserver(self, name: NSWorkspace.sessionDidBecomeActiveNotification, object: nil)
+        DistributedNotificationCenter.default().removeObserver(self, name: Self.unlocked, object: nil)
     }
 
     private func answer(_ isAllowed: Bool) {
