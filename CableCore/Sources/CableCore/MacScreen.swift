@@ -9,6 +9,8 @@ public struct MacScreen: Sendable {
         case unlocked
         /// All displays went to sleep, or woke.
         case slept, woke
+        /// Another user has this Mac now, by fast user switching, or this one is back.
+        case switchedAway, switchedBack
         case power(hasBattery: Bool, isOnCharger: Bool)
         case connection(isOpen: Bool, isPaused: Bool, picture: IMacLink.Picture)
     }
@@ -43,6 +45,8 @@ public struct MacScreen: Sendable {
             isAsleep = true
         case .woke:
             isAsleep = false
+        case .switchedAway, .switchedBack:
+            break
         case .power(let hasBattery, let isOnCharger):
             isOnMains = isOnCharger || !hasBattery
         case .connection(let isOpen, let isPaused, let picture):

@@ -139,4 +139,15 @@ final class MacScreenTests: XCTestCase {
             }
         }
     }
+
+    /// Another user's screen says nothing about this one's lock or sleep. Only control of the iMac ends.
+    func testFastUserSwitchingChangesNoStatus() {
+        var screen = MacScreen()
+        screen.handle(.locked(for: 600), at: 0)
+        screen.handle(.switchedAway, at: 1)
+        XCTAssertEqual(screen.status, .locked)
+        screen.handle(.unlocked, at: 2)
+        screen.handle(.switchedBack, at: 3)
+        XCTAssertEqual(screen.status, .active)
+    }
 }

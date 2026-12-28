@@ -60,7 +60,7 @@ final class SenderRun: @unchecked Sendable {
         case answer(InputReadiness, SenderChannel)
         /// The connection ended, or carries something else now.
         case ended
-        /// This Mac is locked or its screens sleep, or neither of the two any more.
+        /// This Mac is locked, its screens sleep or another user has it, or none of them any more.
         case screenOff(Bool)
     }
 
@@ -97,7 +97,7 @@ final class SenderRun: @unchecked Sendable {
     private var wakeObserver: NSObjectProtocol?
     private var screen = MacScreen()
     private var sleepCheck = SleepCheck()
-    private var isLocked = false
+    private var isLocked = false, isSwitchedAway = false
     private let lockedDisplay = PowerAssertion(.display, reason: "Lendlight shows the lock screen on the iMac")
     private var lastReport = ""
 
@@ -285,10 +285,14 @@ final class SenderRun: @unchecked Sendable {
         log("this Mac: \(event)")
         let time = Self.seconds
         screen.handle(event, at: time)
-        defer { onInput?(.screenOff(isLocked || sleepCheck.isAsleep)) }
+        defer { onInput?(.screenOff(isLocked || isSwitchedAway || sleepCheck.isAsleep)) }
         switch event {
         case .locked:
             isLocked = true
+        case .switchedAway:
+            isSwitchedAway = true
+        case .switchedBack:
+            isSwitchedAway = false
         case .slept:
             sleepCheck.reported(isAsleep: true, at: time)
             // No frame may follow the news.

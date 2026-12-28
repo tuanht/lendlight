@@ -2,7 +2,7 @@ import AppKit
 import CableCore
 import IOKit.ps
 
-/// Reports when this Mac is locked, when its displays sleep, and where its power comes from.
+/// Reports when this Mac is locked or used by another user, when its displays sleep, and where its power comes from.
 final class PowerState: NSObject {
     /// Called on the main thread. Set it before `start`.
     var onEvent: ((MacScreen.Event) -> Void)?
@@ -20,6 +20,8 @@ final class PowerState: NSObject {
                                 object: nil, suspensionBehavior: .deliverImmediately)
         workspace.addObserver(self, selector: #selector(slept), name: NSWorkspace.screensDidSleepNotification, object: nil)
         workspace.addObserver(self, selector: #selector(woke), name: NSWorkspace.screensDidWakeNotification, object: nil)
+        workspace.addObserver(self, selector: #selector(switchedAway), name: NSWorkspace.sessionDidResignActiveNotification, object: nil)
+        workspace.addObserver(self, selector: #selector(switchedBack), name: NSWorkspace.sessionDidBecomeActiveNotification, object: nil)
         powerSource = IOPSNotificationCreateRunLoopSource({ context in
             guard let context else { return }
             Unmanaged<PowerState>.fromOpaque(context).takeUnretainedValue().reportPower()
@@ -27,7 +29,9 @@ final class PowerState: NSObject {
         if let powerSource { CFRunLoopAddSource(CFRunLoopGetMain(), powerSource, .commonModes) }
 
         reportPower()
-        if (CGSessionCopyCurrentDictionary() as? [String: Any])?["CGSSessionScreenIsLocked"] as? Bool == true { locked() }
+        let session = CGSessionCopyCurrentDictionary() as? [String: Any]
+        if session?["CGSSessionScreenIsLocked"] as? Bool == true { locked() }
+        if session?[kCGSessionOnConsoleKey as String] as? Bool == false { switchedAway() }
         if VirtualDisplay.sleepState == .real(areAsleep: true) { slept() }
     }
 
@@ -44,6 +48,8 @@ final class PowerState: NSObject {
     @objc private func unlocked() { onEvent?(.unlocked) }
     @objc private func slept() { onEvent?(.slept) }
     @objc private func woke() { onEvent?(.woke) }
+    @objc private func switchedAway() { onEvent?(.switchedAway) }
+    @objc private func switchedBack() { onEvent?(.switchedBack) }
 
     private func reportPower() {
         guard let info = IOPSCopyPowerSourcesInfo()?.takeRetainedValue() else { return }
