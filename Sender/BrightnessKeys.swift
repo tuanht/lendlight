@@ -11,6 +11,9 @@ final class BrightnessKeys {
     /// Whether the keys are being watched now.
     var onWatching: ((Bool) -> Void)?
 
+    /// This Mac controls the iMac, so the keys belong to it wherever the frozen pointer is.
+    var controlsIMac = false
+
     /// `NX_SYSDEFINED`, for which `CGEventType` has no name.
     private static let systemDefined = CGEventType(rawValue: 14)!
 
@@ -157,6 +160,7 @@ final class BrightnessKeys {
     }
 
     private var isPointerOnIMac: Bool {
+        if controlsIMac { return true }
         guard let iMac = iMac() else { return false }
         let number = NSDeviceDescriptionKey("NSScreenNumber")
         let screen = NSScreen.screens.first { $0.deviceDescription[number] as? CGDirectDisplayID == iMac }

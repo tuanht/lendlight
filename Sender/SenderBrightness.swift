@@ -27,6 +27,7 @@ final class SenderBrightness {
     /// The connected one, if it takes `brightness` messages.
     private var iMac: Data?
     private var isDisplayOn = false
+    private var controlsIMac = false
     private var lookTimer: Timer?
     /// The iMac's app is too old for `brightness` messages.
     private var isOutdated = false
@@ -88,6 +89,13 @@ final class SenderBrightness {
         update()
     }
 
+    /// This Mac's keyboard and trackpad control the iMac now, or not any more. The brightness keys go along.
+    func controls(_ isOn: Bool) {
+        controlsIMac = isOn
+        keys.controlsIMac = isOn
+        update()
+    }
+
     // MARK: The user
 
     func follow(_ isOn: Bool) {
@@ -135,7 +143,7 @@ final class SenderBrightness {
     private static var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
 
     private func update() {
-        if isDisplayOn {
+        if isDisplayOn || controlsIMac {
             // This also keeps macOS from slowing down the timers here.
             keys.start()
         } else {
@@ -166,7 +174,7 @@ final class SenderBrightness {
         switch decision {
         case .step(let count, let fine):
             // The connection can have ended since the press.
-            guard isDisplayOn else { return }
+            guard isDisplayOn || controlsIMac else { return }
             send(.step(count: count, fine: fine))
         case .passFromMacBook where news.isWatching:
             news.keyPressed(at: Self.now)
