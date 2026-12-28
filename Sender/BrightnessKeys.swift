@@ -17,9 +17,12 @@ final class BrightnessKeys {
     private let iMac: () -> CGDirectDisplayID?
     private let eventTypes: [CGEventType]
     private var router = BrightnessKeyRouter()
+    private var trouble = KeyTapTrouble()
     private var tap: CFMachPort?
     private var source: CFRunLoopSource?
     private var timer: Timer?
+    /// Without a window, macOS would slow the timer down, which watches over the permission.
+    private var activity: NSObjectProtocol?
 
     /// `iMac` returns the display that the iMac shows, if there is one. `withOrdinaryKeys` also watches the codes that some
     /// keyboards send as ordinary keys. macOS then passes every typed key through here, so only a test does it.
@@ -30,7 +33,9 @@ final class BrightnessKeys {
 
     /// Watches from the moment that the permission is there. It keeps itself alive until `stop`.
     func start() {
+        router.start()
         guard timer == nil else { return }
+        activity = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep, reason: "Brightness keys")
         // If the user takes the permission away while the tap is there, macOS can stop all input.
         let timer = Timer(timeInterval: 1, repeats: true) { _ in MainActor.assumeIsolated { self.checkPermission() } }
         RunLoop.main.add(timer, forMode: .common)
@@ -38,20 +43,43 @@ final class BrightnessKeys {
         checkPermission()
     }
 
+    /// Nobody gets a step after this. The watch itself can go on for up to 3 seconds, until a key that is held for the iMac is
+    /// let go.
     func stop() {
+        guard timer != nil else { return }
+        router.stop(at: Self.now)
+        finishIfDone()
+        guard timer != nil else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + BrightnessKeyRouter.patience) { self.finishIfDone() }
+    }
+
+    private func finishIfDone() {
+        // Without a tap, there is no key to wait for.
+        guard timer != nil, router.isDone(at: Self.now) || router.isStopping && tap == nil else { return }
         timer?.invalidate()
         timer = nil
         remove()
+        activity.map(ProcessInfo.processInfo.endActivity)
+        activity = nil
     }
 
+    private static var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
+
     private func checkPermission() {
-        let isAllowed = AXIsProcessTrusted()
-        guard isAllowed else { return remove() }
-        guard let tap else { return install() }
-        // macOS also turns it off for other reasons than a timeout, and doesn't always say so.
-        if !CGEvent.tapIsEnabled(tap: tap) {
-            router = BrightnessKeyRouter()
+        defer { finishIfDone() }
+        guard AXIsProcessTrusted() else { return remove() }
+        guard let tap else {
+            if !router.isStopping, trouble.mayWatch(at: Self.now) { install() }
+            return
+        }
+        // macOS doesn't always say so when it turns it off.
+        guard !CGEvent.tapIsEnabled(tap: tap) else { return }
+        if trouble.disabled(at: Self.now) {
+            // A held key goes on.
             CGEvent.tapEnable(tap: tap, enable: true)
+        } else {
+            log("macOS keeps turning off the watch over the brightness keys, so it pauses")
+            remove()
         }
     }
 
@@ -87,8 +115,9 @@ final class BrightnessKeys {
 
     /// Whether macOS gets the event.
     private func passes(_ event: CGEvent, _ type: CGEventType) -> Bool {
-        if type == .tapDisabledByTimeout {
-            if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
+        if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+            // Turning it on without the permission can stop all input.
+            checkPermission()
             return true
         }
         guard let (press, code) = press(event, type) else { return true }
@@ -103,6 +132,7 @@ final class BrightnessKeys {
         DispatchQueue.main.async {
             self.onPress?(press, type, code)
             self.onDecision?(decision)
+            self.finishIfDone()
         }
         switch decision {
         case .pass, .passFromMacBook: return true

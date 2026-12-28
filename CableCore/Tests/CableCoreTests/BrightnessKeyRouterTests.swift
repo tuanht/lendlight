@@ -70,4 +70,57 @@ final class BrightnessKeyRouterTests: XCTestCase {
         XCTAssertEqual(r.keyDown(.up, isRepeat: false, modifiers: .none, pointerOnIMac: false), .passFromMacBook)
         XCTAssertEqual(r.keyUp(.up), .pass)
     }
+
+    // MARK: Stopping in the middle of a press
+
+    /// macOS would otherwise dim the MacBook until the key is let go.
+    func testAHeldKeyIsSwallowedToTheEndWithoutSteps() {
+        var r = BrightnessKeyRouter()
+        _ = r.keyDown(.down, isRepeat: false, modifiers: .none, pointerOnIMac: true)
+        r.stop(at: 100)
+        XCTAssertFalse(r.isDone(at: 100))
+        XCTAssertEqual(r.keyDown(.down, isRepeat: true, modifiers: .none, pointerOnIMac: true), .swallow)
+        XCTAssertFalse(r.isDone(at: 101))
+        XCTAssertEqual(r.keyUp(.down), .swallow)
+        XCTAssertTrue(r.isDone(at: 101))
+    }
+
+    func testStoppingWaitsAtMostThreeSeconds() {
+        var r = BrightnessKeyRouter()
+        _ = r.keyDown(.down, isRepeat: false, modifiers: .none, pointerOnIMac: true)
+        r.stop(at: 100)
+        // Stopping again doesn't start the time again.
+        r.stop(at: 102)
+        XCTAssertFalse(r.isDone(at: 102.9))
+        XCTAssertTrue(r.isDone(at: 103))
+    }
+
+    func testStoppingWithoutAHeldKeyIsDoneAtOnce() {
+        var r = BrightnessKeyRouter()
+        XCTAssertFalse(r.isDone(at: 100))
+        _ = r.keyDown(.down, isRepeat: false, modifiers: .none, pointerOnIMac: false)
+        r.stop(at: 100)
+        XCTAssertTrue(r.isDone(at: 100))
+        XCTAssertEqual(r.keyDown(.down, isRepeat: true, modifiers: .none, pointerOnIMac: false), .passFromMacBook)
+    }
+
+    func testANewPressWhileStoppingPasses() {
+        var r = BrightnessKeyRouter()
+        _ = r.keyDown(.down, isRepeat: false, modifiers: .none, pointerOnIMac: true)
+        r.stop(at: 100)
+        XCTAssertEqual(r.keyDown(.up, isRepeat: false, modifiers: .none, pointerOnIMac: true), .passFromMacBook)
+        XCTAssertEqual(r.keyUp(.up), .pass)
+        XCTAssertEqual(r.keyUp(.down), .swallow)
+        XCTAssertTrue(r.isDone(at: 100))
+    }
+
+    func testAConnectionThatComesBackGetsTheHeldKeyAgain() {
+        var r = BrightnessKeyRouter()
+        _ = r.keyDown(.down, isRepeat: false, modifiers: .none, pointerOnIMac: true)
+        r.stop(at: 100)
+        r.start()
+        XCTAssertFalse(r.isDone(at: 200))
+        XCTAssertEqual(r.keyDown(.down, isRepeat: true, modifiers: .none, pointerOnIMac: true), .step(count: -1, fine: false))
+        XCTAssertEqual(r.keyUp(.down), .swallow)
+    }
 }
