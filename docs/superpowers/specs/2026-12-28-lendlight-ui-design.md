@@ -168,6 +168,16 @@ An approved iMac that isn't found keeps its name in the window, with the "No dir
 
 **Forget…** asks: "Forget “{name}”? Lendlight disconnects and won't connect by itself again. Your display size for this iMac is forgotten too." Buttons: **Forget** and **Cancel**, with Cancel as the default.
 
+## If the app can't open
+
+Without the key in the login keychain, neither app can start. It then shows one alert and quits after the click:
+
+- **Title:** "Lendlight can't open"
+- **Text:** "macOS didn't let it read its key in your login keychain. With this key, this Mac proves to the iMac who it is." and, as a second paragraph, "Open Keychain Access and unlock the login keychain, then open Lendlight again. If macOS asks whether Lendlight may use the keychain, allow it."
+- **Button:** **Quit**
+
+On the iMac it says "Lendlight Display" instead, and "this iMac proves to your Mac who it is."
+
 ## Brightness setup sheet (on the Mac)
 
 ```

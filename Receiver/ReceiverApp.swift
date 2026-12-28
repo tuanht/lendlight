@@ -34,6 +34,7 @@ final class ReceiverDelegate: NSObject, NSApplicationDelegate {
             self.init(try .saved())
         } catch {
             log("cannot read this iMac's key: \(error)")
+            MissingKeyAlert.show(app: "Lendlight Display", here: "this iMac", there: "your Mac")
             // After any other code, launchd would start the app again and again.
             exit(HandOver.isNeeded ? 0 : 1)
         }

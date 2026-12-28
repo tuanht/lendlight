@@ -34,6 +34,7 @@ final class SenderDelegate: NSObject, NSApplicationDelegate {
             self.init(try .saved())
         } catch {
             log("cannot read this Mac's key: \(error)")
+            MissingKeyAlert.show(app: "Lendlight", here: "this Mac", there: "the iMac")
             exit(1)
         }
     }
