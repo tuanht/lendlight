@@ -63,8 +63,8 @@ It does not try to find the next message in the stream.
 | 12     | mode            | Changes the display mode                       |
 | 13     | input           | Carries an input event                         |
 
-The layouts of the first four, and of `frame`, `ack`, `status`, `brightness` and `mode`, are below. `heartbeat` and
-`goodbye` have no payload. The other payloads are not defined yet.
+The layouts of the first four, and of `frame`, `ack`, `status`, `brightness`, `mode` and `input`, are below. `heartbeat` and
+`goodbye` have no payload. The payload of `requestKeyframe` is not defined yet.
 
 ## Staying connected
 
@@ -147,7 +147,7 @@ as soon as it knows whether it has a picture.
 Both sides derive two 32-byte keys with HKDF-SHA256. The input is the X25519 shared secret of the two `exchange`
 keys, and the salt is the sender's nonce followed by the receiver's. The info is `lendlight-1 to receiver` for what the
 sender sends, and `lendlight-1 to sender` for the other direction. A shared secret of only zeros closes the
-connection. Nothing uses these keys yet.
+connection. Only [`input`](#input-payload) messages are encrypted with these keys.
 
 ## Frame payload
 
@@ -289,12 +289,14 @@ only the last part of a frame is bad.
 
 ## Mode payload
 
-A JSON object in UTF-8 with one key, `kind`. Readers ignore other keys.
+A JSON object in UTF-8 with the key `kind`. Only `state` has another one. Readers ignore keys they don't know.
 
 | `kind`        | From     | Meaning                                                                      |
 |---------------|----------|------------------------------------------------------------------------------|
 | `display`     | sender   | The picture follows, starting with a keyframe                                |
 | `idle`        | sender   | No picture. The receiver shows its own desktop, and the connection stays     |
+| `input`       | sender   | No picture. The sender's keyboard and trackpad want to control the receiver  |
+| `state`       | receiver | Its answer to `input`, in the key `input`. See [below](#input-mode)          |
 | `showDisplay` | receiver | Its user wants to see the picture. The sender does as if its own user had clicked to connect |
 | `hideDisplay` | receiver | Its user wants the receiver's own desktop. The sender does as if its own user had disconnected the display |
 
@@ -309,6 +311,26 @@ A JSON object in UTF-8 with one key, `kind`. Readers ignore other keys.
 - The sender may send `display` again without an `idle` in between. The picture then starts again.
 - Another `kind`, one that comes from the wrong side, a payload above 4096 bytes, a `frame` at the wrong time, or a
   `status` of the sender before its first `mode` closes the connection.
+
+### Input mode
+
+The sender sends `input` only to a receiver that has reported the [feature](#kind-3-features-of-the-receiver) `input`, and only
+after `idle`. For the picture, it is the same as `idle`. The sender leaves it with `idle` or `display`.
+
+The receiver answers with `{"input":"ready","kind":"state"}`, or with another value of `input`. It sends a new one when that changes:
+
+| `input`        | Meaning                                                                             |
+|----------------|-------------------------------------------------------------------------------------|
+| `ready`        | The sender may begin                                                                |
+| `asking`       | The receiver's user is being asked. Another `state` follows                         |
+| `refused`      | The receiver's user has not allowed control by this sender                          |
+| `stopped`      | The receiver's user ended control                                                   |
+| `noPermission` | The receiver's system doesn't let the app play input                                |
+
+- The approval of a sender for the display doesn't include control. The receiver keeps a yes for that apart, for each key.
+- After any answer but `ready`, the sender sends no input until the next `ready`.
+- A `state` can cross with another `mode` of the sender, which then ignores it. A `state` in a connection in which the sender
+  never sent `input`, or with another value, closes the connection.
 
 ## Order of frames
 
@@ -391,6 +413,7 @@ The receiver sends it right after `allowed`, and again when it changes. It says 
 
 - `brightness` is `true` when the receiver takes [`brightness`](#brightness-payload) messages now. It can become `true` later.
   A missing key means `false`, and readers ignore other keys.
+- `input` is `true` when the receiver knows the [`mode`](#input-mode) `input`. It says nothing about whether this sender may use it.
 - A receiver without this status is an older one. It closes the connection at a message whose payload it doesn't know, so the
   sender sends it none.
 - A sender that has none 2 seconds after `allowed` tells its user that the receiver needs an update.
@@ -420,3 +443,67 @@ the position of the system's own brightness slider, from 0 to 1.
   `step`, it changes nothing.
 - The receiver shows the picture again by itself when its automatic brightness goes off.
 - Another `kind`, a wrong value, a payload from the wrong side, or a message before the first `mode` closes the connection.
+
+## Input payload
+
+An `input` message carries one event of the sender's keyboard or trackpad, or an answer of the receiver. It is encrypted, because it
+holds what the user types.
+
+| Offset | Size | Field  | Value                                                                       |
+|--------|------|--------|-----------------------------------------------------------------------------|
+| 0      | 12   | nonce  | 4 zero bytes, then a `UInt64` that counts the packets of this side from 0   |
+| 12     | n    | packet | The packet below, encrypted with ChaCha20-Poly1305                          |
+| 12 + n | 16   | tag    | The tag of ChaCha20-Poly1305. No other data is authenticated                |
+
+Each direction has its own [key](#session-keys) and its own counter. The counters go on for the whole connection, also when the mode
+changes, because a nonce must never be used twice with the same key. A payload with any other nonce than the next one, or with a
+wrong tag, closes the connection.
+
+The packet has at most 256 bytes:
+
+| Offset | Size | Field    | Value                                                          |
+|--------|------|----------|----------------------------------------------------------------|
+| 0      | 1    | kind     | One of the kinds below                                         |
+| 1      | 4    | sequence | A `UInt32` that rises by 1 with each packet of this side       |
+| 5      | 8    | time     | Nanoseconds as a `UInt64`, on the clock of the side that sends |
+| 13     | n    | fields   | Depends on the kind, with no gaps                              |
+
+| Kind | Name         | From     | Fields                                                                                   |
+|------|--------------|----------|------------------------------------------------------------------------------------------|
+| 1    | `enter`      | sender   | edge (`UInt8`), position (`Float64`)                                                     |
+| 2    | `move`       | sender   | x, y (`Float64`)                                                                         |
+| 3    | `button`     | sender   | number (`UInt8`), down (`UInt8`), click count (`UInt8`)                                  |
+| 4    | `scroll`     | sender   | lines x, y (`Int32`), points x, y, fixed x, y (`Float64`), continuous, phase, momentum (`UInt8`) |
+| 5    | `key`        | sender   | usage (`UInt32`), down (`UInt8`), repeat (`UInt8`)                                       |
+| 6    | `releaseAll` | sender   | None                                                                                     |
+| 7    | `alive`      | both     | None                                                                                     |
+| 8    | `played`     | receiver | sequence (`UInt32`) of the sender's packet                                               |
+| 9    | `pushedBack` | receiver | position (`Float64`)                                                                     |
+| 10   | `stopped`    | receiver | None                                                                                     |
+| 11   | `gesture`    | sender   | gesture, phase (`UInt8`), amount, velocity x, y (`Float64`)                              |
+
+- **Values:** `Float64` is IEEE 754, little-endian. Down, repeat and continuous are 0 or 1. A distance, an amount or a velocity is
+  between -1000000 and 1000000, and a position between 0 and 1.
+- **Edge:** 0 left, 1 right, 2 top, 3 bottom. It is the edge of the sender's screen, so the pointer comes in at the opposite one.
+- **Position:** the place along the edge, from the top or the left.
+- **Movement:** in points, after the sender's own acceleration. The receiver must not accelerate it again.
+- **Button:** 0 left, 1 right, 2 middle, and so on.
+- **Scroll:** the fields of a macOS scroll event with the same names. The sender has applied its own setting for the direction.
+- **Phase and momentum:** 0 none, 1 may begin, 2 began, 3 changed, 4 ended, 5 cancelled.
+- **Usage:** a USB usage code, with the usage page in the upper 16 bits. The receiver ignores one that it doesn't know. Caps Lock is
+  a state: down means on.
+- **Gesture:** 0 magnify, 1 rotate, 2 smart magnify, 3 swipe sideways, 4 swipe up or down, 5 spread. No sender uses it yet.
+
+A packet that breaks a rule, or comes from the wrong side, closes the connection. So does an `input` message before the first `ready`
+of the connection.
+
+### Control
+
+1. The sender sends `enter`. Everything after it belongs to this time of control. Another `enter` begins again.
+2. The receiver plays each event at once and answers each packet with `played`. It answers nothing while nobody is in control.
+3. Meanwhile both sides send `alive` every 0.1 seconds. After 0.4 seconds without a packet from the other side, control is over.
+4. The receiver sends `pushedBack` when the pointer goes back through the edge. The sender then ends control.
+5. The sender ends control with `releaseAll`. Before that, it sends a scroll that isn't over once more, as cancelled.
+
+However control ends, the receiver lets go of every key and button that is still down: at `releaseAll`, `enter`, another `mode`,
+`goodbye`, a closed connection, silence, or when it sends another `state` than `ready`.
