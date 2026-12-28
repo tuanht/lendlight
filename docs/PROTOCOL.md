@@ -43,4 +43,60 @@ It does not try to find the next message in the stream.
 | 12     | mode            | Changes the display mode                       |
 | 13     | input           | Carries an input event                         |
 
-The layout of each payload is not defined yet.
+The layout of the `frame` payload is below. The other payloads are not defined yet.
+
+## Frame payload
+
+One `frame` message carries the tiles of a picture that changed since the frame before,
+or every tile. The receiver writes them over its own picture and keeps the rest.
+
+| Offset | Size      | Field        | Value                                                    |
+|--------|-----------|--------------|----------------------------------------------------------|
+| 0      | 4         | frame number | Unsigned 32-bit                                          |
+| 4      | 1         | pixel format | 0 = BGR24, 1 = NV12 full range, BT.709 matrix            |
+| 5      | 1         | keyframe     | 1 = keyframe, holding every tile; otherwise 0            |
+| 6      | 2         | tile size    | 64                                                       |
+| 8      | 4         | width        | Picture width in pixels, 1 to 16384                      |
+| 12     | 4         | height       | Picture height in pixels, 1 to 16384                     |
+| 16     | 4         | tile count   | Number of tiles in this frame, may be 0                  |
+| 20     | 8         | capture time | Nanoseconds, on the sender's own clock                   |
+| 28     | 8 each    | tile table   | Per tile: index (`UInt32`), then stored size (`UInt32`)  |
+| then   |           | tile bytes   | The tiles' stored bytes, in table order, with no gap     |
+
+The payload ends with the last tile byte.
+
+### Tile grid
+
+The picture is cut into 64 x 64 pixel tiles from the top left corner.
+There are `ceil(width / 64)` columns and `ceil(height / 64)` rows.
+A tile's index is `row * columns + column`, both counted from 0.
+Tiles in the last column or row are clipped to the picture, so they can be narrower or shorter.
+
+The table lists tiles in ascending index order, each index at most once.
+
+### Tile data
+
+The raw bytes of a tile hold only its own clipped `w` x `h` pixels, rows top to bottom, with no padding.
+
+- BGR24: each pixel is blue, green, red, left to right. The raw size is `w * h * 3`.
+  There is no alpha; the receiver treats every pixel as opaque.
+- NV12: `w * h` luma bytes, then `ceil(h / 2)` rows of `ceil(w / 2)` Cb, Cr byte pairs.
+  The raw size is `w * h + 2 * ceil(w / 2) * ceil(h / 2)`.
+
+Each tile is stored on its own, in one of two ways, told apart by its stored size:
+
+- Stored size equal to the raw size: the raw bytes.
+- Stored size below the raw size: one LZ4 block holding the raw bytes. This is the plain LZ4
+  block format (`LZ4_compress_default` in liblz4), with no frame header, size prefix or checksum.
+  It must decompress to exactly the raw size.
+
+A stored size of 0 or above the raw size is not allowed.
+A sender uses the LZ4 block only when it saves at least 10% of the raw size.
+
+### Rejected frames
+
+The receiver rejects a frame that breaks any rule above: a truncated payload or one with bytes left over,
+an unknown pixel format, a keyframe byte other than 0 or 1, a tile size other than 64,
+a width or height outside 1 to 16384, a tile count above the number of tiles in the grid,
+an index outside the grid, out of order or repeated, a stored size of 0 or above the raw size,
+a keyframe that does not hold every tile, or an LZ4 block that does not decompress to the raw size.
