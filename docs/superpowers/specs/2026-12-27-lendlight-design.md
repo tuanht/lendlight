@@ -82,26 +82,28 @@ The keys need the Accessibility permission for Lendlight on the Mac. Without it,
 
 “Follow the MacBook’s brightness” is in the menu of the Mac’s app, because the iMac’s own menu is hidden behind the picture.
 
-1. When you turn it on, a window on the Mac shows how to turn off “Automatically adjust brightness” on the iMac. Two light sensors would pull against each other.
-2. Its button **Show the iMac’s display settings** hides the picture and opens that page on the iMac. You make the change there with the iMac’s own mouse or keyboard.
-3. When the iMac’s automatic brightness goes off, the window closes, the picture returns and following starts.
+1. When you turn it on, the iMac’s app notes the iMac’s level and automatic setting on disk. Then it turns the iMac’s own automatic brightness off, because two light sensors would pull against each other.
+2. It checks that the change worked. The iMac then eases to the MacBook’s level over about a second, and does so again each time the MacBook’s level changes.
+3. When following ends, the iMac gets its earlier automatic setting back.
 
-From then on, the Mac’s app sends the level of the MacBook’s own screen each time it changes, and the iMac eases to it over about a second. A brightness key press on the iMac becomes your adjustment, which stays on top of later automatic changes and after reconnecting.
+If the app can’t turn it off, a window on the Mac shows how to turn off “Automatically adjust brightness” by hand. Its button **Show the iMac’s display settings** hides the picture and opens that page on the iMac. Following starts by itself once the setting is off.
+
+While following, a brightness key press on the iMac becomes your adjustment. It stays on top of later automatic changes and after reconnecting.
 
 | Situation | What happens |
 | --- | --- |
 | The setting is off | The iMac’s automatic brightness stays as you have it. Only you or macOS changes the iMac’s level |
-| The setting is on, but the iMac’s automatic brightness is still on | The iMac doesn’t follow yet. The menu says “Waiting: turn off automatic brightness on the iMac”. The keys still work |
-| You turn the iMac’s automatic brightness on again later | Following stops at once, and the menu shows the same line |
+| The app can’t turn the iMac’s automatic brightness off | The instructions open, and the iMac doesn’t follow yet. The keys still work |
+| You turn the iMac’s automatic brightness on yourself while following | Following pauses, and the menu says so. The app doesn’t turn it off again until you click that line |
 | Following, and the room gets darker or brighter | Both screens change |
 | Following, and you press a key with the pointer on the MacBook | Only the MacBook changes |
 | Following, and you drag the MacBook’s brightness slider | The iMac follows, because macOS doesn’t tell the app whether you or the light sensor moved it |
-| MacBook with its lid closed | The iMac keeps its level until the lid opens, and the keys still work |
+| MacBook with its lid closed | The iMac gets its automatic setting back until the lid opens, and the keys still work |
 | Mac mini | The setting is greyed out, because there is no level to follow. The keys still work |
-| Disconnect, or the cable is out for 10 seconds | After following, the iMac eases back to the level it had before. Otherwise it keeps the level you chose |
+| Disconnect, or the cable is out for 10 seconds | After following, the iMac gets back the level and automatic setting it had before. Otherwise it keeps the level you chose |
 | The iMac app crashes | It opens again by itself and does the same |
 
-- **Your iMac’s setting is yours:** Lendlight reads whether the iMac’s automatic brightness is on, but never changes it. When you turn following off, the menu reminds you that you can turn it on again.
+- **The iMac’s automatic setting:** the app changes it only while the iMac follows the MacBook. With following off, or with the mini, it never touches it.
 - **No fixed level:** the apps never send a level of their own. TargetBridge starts at 100% and sends that on each connection, which explains the jump to full brightness.
 - **Same level, same look:** Apple rates the iMac and every M1 MacBook Pro at 500 nits, so both start at the same slider position. If they don’t look alike, your first adjustment corrects it.
 - **Never black:** Lendlight keeps the iMac at least one step above its lowest level.
@@ -161,7 +163,7 @@ These targets are proposals to adjust after step 2. Version 1 is ready only when
 | Long run | 8 hours with no growing memory use or delay |
 | Brightness following, when on | The iMac settles within 2 seconds of a change on the MacBook, with no visible jump or flicker |
 | Brightness keys | The iMac reacts within 0.2 seconds, and the MacBook’s brightness doesn’t move |
-| Brightness afterwards | After following, the earlier level is back after a disconnect, a pulled cable and a crash |
+| Brightness afterwards | After following, the earlier level and automatic setting are back after a disconnect, a pulled cable and a crash |
 
 ## Phase 2: Linux sender
 
@@ -184,8 +186,8 @@ Buy neither until version 1 passes its step 2 test.
 ## Risks
 
 - **Private Apple feature:** virtual displays use an undocumented API. It rules out the App Store, and a macOS update could break it.
-- **Private brightness functions:** Apple offers no public way to read or set a built-in screen’s brightness. Lendlight uses the private ones that MonitorControl and Lunar use. If a macOS update removes them, only the brightness feature stops. The 2019 iMac gets no macOS after version 15, so its side should stay stable.
-- **Brightness is unproven on your Macs:** the test must show that macOS reports changes made by the light sensor, and that the iMac’s level can be set with its automatic brightness on and off.
+- **Private brightness functions:** Apple offers no public way to set a built-in screen’s brightness or switch its automatic brightness. Lendlight uses the private ones that MonitorControl and Lunar use. If a macOS update removes them, only the brightness feature stops. The 2019 iMac gets no macOS after version 15, so its side should stay stable.
+- **Brightness is unproven on your Macs:** the test must show that macOS reports changes made by the light sensor, that the iMac’s level can be set, and that the app can switch the iMac’s automatic brightness. I found no report of that switch on an Intel iMac.
 - **Brightness keys at the lock screen:** macOS may not let the app see them there. Following would not be affected.
 - **GPU may stay high:** drawing a 5K desktop costs the Mac something even without encoding. Step 2 measures this.
 - **P3 color is unproven:** I haven’t confirmed that a virtual display can be given the iMac’s full P3 range. If it can’t, version 1 falls back to standard color.
@@ -199,7 +201,7 @@ Buy neither until version 1 passes its step 2 test.
 2. Add Linux as phase 2, and prepare the message format and connection for it now.
 3. Release it free, in a public repository under GPL-3.0.
 4. Let the brightness keys change the screen the pointer is on.
-5. Offer following the MacBook’s automatic brightness as a setting that is off by default. Turning it on shows how to turn off the iMac’s own.
+5. Offer following the MacBook’s automatic brightness as a setting that is off by default. While it follows, the app turns the iMac’s own off, with instructions as the fallback.
 
 ## Sources
 
@@ -221,8 +223,10 @@ Buy neither until version 1 passes its step 2 test.
 - [Apple: MacBook Pro 13-inch M1 specifications](https://support.apple.com/en-vn/111893)
 
 * [MonitorControl](https://github.com/MonitorControl/MonitorControl): source code read, for reading and setting brightness and catching the keys
-* [Lunar](https://github.com/alin23/Lunar): source code read, for reading the automatic setting and the closed lid
+* [Lunar](https://github.com/alin23/Lunar): source code read, for switching automatic brightness and the closed lid
 * [DisplayDeck](https://github.com/Roadmvn/DisplayDeck): source code read, for brightness change messages. I found no licence, so its code can’t be reused
+* [macos-rdp-server](https://github.com/grio-co/macos-rdp-server): source code read, for putting the automatic setting back after a crash
+* [Apple’s symbol lists](https://github.com/alexey-lysiuk/macos-sdk): the switch is in the Intel version of macOS 13.3, 14.5 and 15.5
 * [TargetBridge](https://github.com/swellweb/targetBridge): source code read, for the jump to 100%
 * [Apple forum: input stops when Accessibility is taken away](https://developer.apple.com/forums/thread/844416)
 * [Apple: MacBook Pro 14-inch 2021 specifications](https://support.apple.com/en-mo/111902)
