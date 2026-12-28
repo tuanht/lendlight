@@ -51,6 +51,8 @@ final class SenderDelegate: NSObject, NSApplicationDelegate {
         // `terminate` waits in a run loop of its own, where nothing else on the main queue would run if it came from there.
         signals = onStopSignals { RunLoop.main.perform { NSApp.terminate(nil) } }
         answerSecondCopies { [weak self] in self?.mainWindow.show() }
+        mainWindow.onClose = { [model] in model.windowClosed() }
+        model.onHidingPicture = { [weak self] in self?.mainWindow.leave($0) }
         model.start()
         if !hasApproval { mainWindow.show() }
     }

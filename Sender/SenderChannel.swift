@@ -14,6 +14,10 @@ final class SenderChannel: @unchecked Sendable {
     // Set these before `start`. Called on `network`.
     /// The user of the iMac wants to see the picture, or not any more.
     var onRequest: ((ModeMessage) -> Void)?
+    /// The iMac takes `brightness` messages, and this Mac shows its picture there or not. Called again after each `mode`
+    /// that goes out, and never for an older iMac app, which would close the connection at the first such message.
+    var onBrightnessReady: ((_ isDisplayOn: Bool) -> Void)?
+    var onBrightness: ((BrightnessMessage) -> Void)?
     /// The connection ended, and why. Never after `close`.
     var onEnd: ((String) -> Void)?
 
@@ -31,8 +35,15 @@ final class SenderChannel: @unchecked Sendable {
     private let network = DispatchQueue(label: "dev.lendlight.sender.network", qos: .userInteractive)
     // Only used on `network`.
     private var decoder = MessageDecoder(limit: 4096)
-    private var unsent: [(part: Data, onSent: ((UInt64) -> Void)?)] = []
+    private var unsent: [(part: Data, endsMessage: Bool, onSent: ((UInt64) -> Void)?)] = []
     private var partsUnderWay = 0
+    /// The rest of a message is still in `unsent`.
+    private var isInMessage = false
+    private var knowsBrightness = false
+    /// What the iMac was told last. Before the first one, it takes no `brightness` messages.
+    private var mode: ModeMessage?
+    /// Said goodbye, and waits for the iMac to close the connection.
+    private var isLeaving = false
     private var silence = Silence(from: 0)
     private var timer: DispatchSourceTimer?
 
@@ -84,12 +95,14 @@ final class SenderChannel: @unchecked Sendable {
         if finish() { onEnd?(reason) }
     }
 
-    /// This Mac wants no connection any more.
+    /// This Mac wants no connection any more. The iMac hears of it, so that it doesn't wait for this Mac to come back.
     func close() {
-        _ = finish()
+        guard finish(isLeaving: true) else { return }
+        // It keeps `self` until then.
+        network.asyncAfter(deadline: .now() + .milliseconds(300)) { self.connection.cancel() }
     }
 
-    private func finish() -> Bool {
+    private func finish(isLeaving: Bool = false) -> Bool {
         let isFirst = state.withLockUnchecked { state in
             defer {
                 state.hasEnded = true
@@ -101,8 +114,16 @@ final class SenderChannel: @unchecked Sendable {
         network.async { [self] in
             timer?.cancel()
             timer = nil
-            unsent = []
-            connection.cancel()
+            guard isLeaving else {
+                unsent = []
+                return connection.cancel()
+            }
+            self.isLeaving = true
+            // The iMac would take a goodbye in the middle of a message for a part of it.
+            let rest = isInMessage ? (unsent.firstIndex(where: \.endsMessage) ?? -1) + 1 : 0
+            unsent.removeSubrange(rest...)
+            unsent.append((Message(type: .goodbye, payload: Data()).encoded(), true, nil))
+            sendParts()
         }
         return true
     }
@@ -123,12 +144,17 @@ final class SenderChannel: @unchecked Sendable {
         let header = message.encodedHeader, payload = message.payload
         network.async { [self] in
             guard !hasEnded else { return }
-            unsent.append((header, nil))
+            unsent.append((header, false, nil))
             for start in Swift.stride(from: payload.startIndex, to: payload.endIndex, by: Self.partSize) {
-                unsent.append((payload[start ..< min(start + Self.partSize, payload.endIndex)], nil))
+                unsent.append((payload[start ..< min(start + Self.partSize, payload.endIndex)], false, nil))
             }
             unsent[unsent.count - 1].onSent = onSent
+            unsent[unsent.count - 1].endsMessage = true
             sendParts()
+            if message.type == .mode, let mode = try? ModeMessage(decoding: payload) {
+                self.mode = mode
+                tellBrightnessReady()
+            }
         }
         return header.count + payload.count
     }
@@ -136,7 +162,8 @@ final class SenderChannel: @unchecked Sendable {
     private func sendParts() {
         while !unsent.isEmpty, partsUnderWay < Self.mostParts {
             partsUnderWay += 1
-            let (part, onSent) = unsent.removeFirst()
+            let (part, endsMessage, onSent) = unsent.removeFirst()
+            isInMessage = !endsMessage
             connection.send(content: part, completion: .contentProcessed { [weak self] error in
                 guard let self else { return }
                 if let error { return self.end("\(error)") }
@@ -152,8 +179,13 @@ final class SenderChannel: @unchecked Sendable {
     private func read() {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 4096) { [weak self] data, _, isComplete, error in
             let time = DispatchTime.now().uptimeNanoseconds
-            guard let self, !self.hasEnded else { return }
+            guard let self else { return }
             self.network.async {
+                if self.isLeaving {
+                    // Closing with unread data would reset the connection, and the iMac might then miss the goodbye.
+                    return isComplete || error != nil ? self.connection.cancel() : self.read()
+                }
+                guard !self.hasEnded else { return }
                 if data != nil { self.silence.heard(at: Self.seconds) }
                 do {
                     for message in try data.map({ try self.decoder.append($0) }) ?? [] { try self.handle(message, at: time) }
@@ -186,10 +218,24 @@ final class SenderChannel: @unchecked Sendable {
         case .status:
             // The screen that sleeps or is locked is the Mac's. Other kinds may come later.
             guard try ScreenStatus(decoding: message.payload) == nil else { throw WireError.malformed }
+            guard let features = try IMacFeatures(decoding: message.payload) else { return }
+            knowsBrightness = features.brightness
+            tellBrightnessReady()
+        case .brightness:
+            let brightness = try BrightnessMessage(decoding: message.payload)
+            switch brightness {
+            case .state, .hideSettings: onBrightness?(brightness)
+            // Only the Mac sends these.
+            case .source, .noSource, .step, .showSettings: throw WireError.malformed
+            }
         case .heartbeat:
             break
         default:
             throw WireError.malformed
         }
+    }
+
+    private func tellBrightnessReady() {
+        if knowsBrightness, let mode { onBrightnessReady?(mode == .display) }
     }
 }

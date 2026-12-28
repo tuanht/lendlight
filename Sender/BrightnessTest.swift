@@ -10,10 +10,11 @@ func brightnessTest() async -> Bool {
     defer { ProcessInfo.processInfo.endActivity(activity) }
 
     let result = BrightnessTestResult()
-    let source = BrightnessSource()
-    source.onChange = result.changed
-    let hasSource = source.start()
     let display = PanelBrightness.builtInDisplay()
+    let hasSource = display.flatMap(PanelBrightness.level) != nil
+    let source = BrightnessSource()
+    source.onReading = result.read
+    source.start()
     let isAutomatic = display.flatMap(PanelBrightness.isAutomatic)
     if hasSource, let level = display.flatMap(PanelBrightness.level) {
         log(String(format: "level %.4f, automatic brightness ", level) + (isAutomatic.map { $0 ? "on" : "off" } ?? "unreadable"))
@@ -51,13 +52,19 @@ private final class BrightnessTestResult {
     /// Seconds 5 to 30, when only the light sensor should change the level.
     var isSensorsTurn = false
 
+    private var changes = LevelChanges(level: nil)
     private var findings: [BrightnessSource.Finding: Int] = [:]
+    /// The level at the start is no change.
+    private var hasFirst = false
     private var sensorChanges = 0
     private var lastPress: ContinuousClock.Instant?
     private var wasWatching = false
     private var systemDefined: Set<BrightnessKeyRouter.Key> = [], ordinary: Set<BrightnessKeyRouter.Key> = []
 
-    func changed(_ level: Double, _ finding: BrightnessSource.Finding) {
+    func read(_ level: Double?, _ finding: BrightnessSource.Finding) {
+        guard let level else { return }
+        guard hasFirst else { return hasFirst = changes.isNew(level) }
+        guard changes.isNew(level) else { return }
         findings[finding, default: 0] += 1
         let isByKey = lastPress.map { .now - $0 < .seconds(1) } ?? false
         if isSensorsTurn, !isByKey { sensorChanges += 1 }

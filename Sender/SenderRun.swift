@@ -37,10 +37,23 @@ final class SenderRun: @unchecked Sendable {
         var size = DisplaySizes.standard
     }
 
+    /// For the brightness of the iMac, in the order in which it happens.
+    enum BrightnessEvent {
+        /// The iMac with this key takes `brightness` messages, and shows this Mac's picture or not. Again when that changed.
+        case ready(iMac: Data, isDisplayOn: Bool)
+        case received(BrightnessMessage)
+        /// The connection ended.
+        case ended
+        /// This Mac's displays went to sleep, or woke.
+        case asleep(Bool)
+    }
+
     private static let pausedKey = "isPaused"
 
     /// Called on a queue of its own whenever something changed.
     var onChange: ((Status) -> Void)?
+    /// Called on the same queue. Set it before `start`.
+    var onBrightness: ((BrightnessEvent) -> Void)?
 
     private let options: Options
     private let settings: UserDefaults?
@@ -61,6 +74,7 @@ final class SenderRun: @unchecked Sendable {
     private var isCaptureAllowed = true
     private var hasAsked = false
     private var isStopping = false
+    private var goodbyeTime = DispatchTime.now()
     private var timer: DispatchSourceTimer?
     private var wakeObserver: NSObjectProtocol?
     private var screen = MacScreen()
@@ -116,6 +130,15 @@ final class SenderRun: @unchecked Sendable {
         onQueue { $0.apply(event) }
     }
 
+    /// Only after `BrightnessEvent.ready`. A message for a connection that has ended meanwhile is dropped.
+    func send(_ message: BrightnessMessage) {
+        onQueue {
+            // The iMac heard that the screen sleeps, so a level can't be meant any more.
+            if case .source = message, $0.sleepCheck.isAsleep { return }
+            $0.channel?.transmit(Message(type: .brightness, payload: message.encoded()))
+        }
+    }
+
     /// `PowerState` reports these.
     func screenChanged(_ event: MacScreen.Event) {
         onQueue { $0.follow(event) }
@@ -134,6 +157,8 @@ final class SenderRun: @unchecked Sendable {
         queue.async { [self] in
             if !isStopping {
                 isStopping = true
+                // The process may end after `done`, and the iMac should still hear the goodbye.
+                if channel != nil { goodbyeTime = .now() + .milliseconds(100) }
                 timer?.cancel()
                 wakeObserver.map(NSWorkspace.shared.notificationCenter.removeObserver)
                 browser.stop()
@@ -141,7 +166,7 @@ final class SenderRun: @unchecked Sendable {
                 lockedDisplay.release()
                 disconnect()
             }
-            picture.end(done: done)
+            picture.end { self.queue.asyncAfter(deadline: self.goodbyeTime, execute: done) }
         }
     }
 
@@ -244,12 +269,14 @@ final class SenderRun: @unchecked Sendable {
             // No frame may follow the news.
             picture.displaySlept()
             reportScreen()
+            onBrightness?(.asleep(true))
         case .woke:
             sleepCheck.reported(isAsleep: false, at: time)
             // The iMac's screen needs a moment to wake, so tell it first.
             reportScreen()
             checkCapture()
             picture.displayWoke()
+            onBrightness?(.asleep(false))
             apply(.woke)
         case .unlocked:
             if sleepCheck.isWokenByUnlocking { follow(.woke) }
@@ -407,12 +434,25 @@ final class SenderRun: @unchecked Sendable {
                 $0.apply(request == .showDisplay ? .userConnect(id: id) : .userDisconnect)
             }
         }
+        channel.onBrightnessReady = { [weak self, weak channel] isDisplayOn in
+            self?.onQueue {
+                guard let channel, $0.channel === channel else { return }
+                $0.onBrightness?(.ready(iMac: channel.iMac.publicKey, isDisplayOn: isDisplayOn))
+            }
+        }
+        channel.onBrightness = { [weak self, weak channel] message in
+            self?.onQueue {
+                guard let channel, $0.channel === channel else { return }
+                $0.onBrightness?(.received(message))
+            }
+        }
         channel.onEnd = { [weak self, weak channel] reason in
             self?.onQueue {
                 guard let channel, $0.channel === channel else { return }
                 log("connection lost: \(reason)")
                 $0.channel = nil
                 $0.picture.connectionEnded()
+                $0.onBrightness?(.ended)
                 $0.lost()
             }
         }
@@ -434,6 +474,7 @@ final class SenderRun: @unchecked Sendable {
         if let channel {
             channel.close()
             picture.connectionEnded()
+            onBrightness?(.ended)
         }
         channel = nil
         progress.stopped()
@@ -482,6 +523,13 @@ func runSender(_ options: SenderRun.Options, credentials: Credentials) -> Never 
     }
     let app = NSApplication.shared
     app.setActivationPolicy(.accessory)
+    // The keys and the level are the Mac's real ones.
+    let brightness = options.loopback ? nil : MainActor.assumeIsolated {
+        SenderBrightness(settings: .standard, asksForPermission: false) { run.send($0) }
+    }
+    run.onBrightness = { event in
+        DispatchQueue.main.async { MainActor.assumeIsolated { brightness?.handle(event) } }
+    }
     run.start()
     withExtendedLifetime(signals) { app.run() }
     exit(1)

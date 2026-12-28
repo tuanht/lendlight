@@ -4,6 +4,7 @@ import SwiftUI
 /// The content of the main window.
 struct SenderView: View {
     @ObservedObject var model: SenderModel
+    @State private var explainsAccessibility = false
 
     var body: some View {
         Form {
@@ -14,11 +15,25 @@ struct SenderView: View {
                 Section { IMacRow(link: link) { model.perform($0, on: link.id) } forget: { model.forget(link.id) } }
             }
             Section {
+                FollowRow(isOn: Binding { model.isFollowing } set: { model.follow($0) }, situation: model.overview.following,
+                          resolve: model.resolveFollowing)
                 LoginRow(isOn: Binding { model.opensAtLogin } set: { model.openAtLogin($0) }, needsApproval: model.loginNeedsApproval)
             }
-            Section("Permissions") { screenRecordingRow }
+            Section("Permissions") {
+                screenRecordingRow
+                accessibilityRow
+            }
         }
         .formStyle(.grouped)
+        .sheet(isPresented: Binding { model.isSetupOpen } set: { if !$0 { model.dismissSetupSheet() } }) {
+            BrightnessSetupSheet(sheet: model.setupSheet, toggleSettings: model.toggleIMacSettings, dismiss: model.dismissSetupSheet)
+        }
+        .sheet(isPresented: $explainsAccessibility) {
+            AccessibilitySheet {
+                explainsAccessibility = false
+                model.allowAccessibility()
+            } dismiss: { explainsAccessibility = false }
+        }
         .onChange(of: model.overview) { before, now in
             for text in now.announcements(since: before) { AccessibilityNotification.Announcement(text).post() }
         }
@@ -44,6 +59,29 @@ struct SenderView: View {
             } else {
                 Button("Allow…") { model.allowScreenRecording() }
                     .accessibilityLabel(MacProblem.screenRecording.menuTitle)
+            }
+        }
+    }
+}
+
+// MARK: Accessibility
+
+extension SenderView {
+    private var accessibilityRow: some View {
+        HStack {
+            VStack(alignment: .leading) {
+                Text("Accessibility")
+                DetailText("For the brightness keys and sharing.")
+            }
+            .accessibilityElement(children: .combine)
+            Spacer()
+            if model.isAccessibilityAllowed {
+                Text("Allowed").foregroundStyle(.secondary)
+            } else {
+                Button("Allow…") {
+                    if AccessibilitySheet.isNeeded { explainsAccessibility = true } else { model.allowAccessibility() }
+                }
+                .accessibilityLabel("Allow Accessibility…")
             }
         }
     }

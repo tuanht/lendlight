@@ -8,6 +8,7 @@ final class MainWindowController: NSObject, NSWindowDelegate {
     private static let width: CGFloat = 460
 
     let window: NSWindow
+    var onClose: (() -> Void)?
 
     private let content: AnyView
     /// Only while the window is open, so that a closed one does no work.
@@ -50,6 +51,17 @@ final class MainWindowController: NSObject, NSWindowDelegate {
         window.contentViewController = nil
         hosting = nil
         NSApp.setActivationPolicy(.accessory)
+        onClose?()
+    }
+
+    /// Moves it to another screen if it is on this one, with its sheet.
+    func leave(_ display: CGDirectDisplayID) {
+        let number = NSDeviceDescriptionKey("NSScreenNumber")
+        guard window.isVisible, window.screen?.deviceDescription[number] as? CGDirectDisplayID == display,
+              let other = NSScreen.screens.first(where: { $0.deviceDescription[number] as? CGDirectDisplayID != display })
+        else { return }
+        window.setFrameOrigin(NSPoint(x: other.visibleFrame.midX - window.frame.width / 2,
+                                      y: other.visibleFrame.midY - window.frame.height / 2))
     }
 
     func windowDidChangeScreen(_ notification: Notification) {

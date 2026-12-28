@@ -9,12 +9,21 @@ final class SenderModel: ObservableObject {
     @Published private(set) var loginNeedsApproval = false
     /// Whether macOS has asked for Screen Recording before.
     @Published private(set) var askedForScreenRecording = false
+    @Published private(set) var isAccessibilityAllowed = false
+    @Published private(set) var isFollowing = false
+    /// The instructions for the iMac's automatic brightness.
+    @Published private(set) var isSetupOpen = false
+    /// The last one stays, because it is still seen while it closes.
+    @Published private(set) var setupSheet = BrightnessSetup.Sheet(isUnreadable: false, isShowingSettings: false)
+    /// The iMac is about to hide the picture of this display, so no window should stay there.
+    var onHidingPicture: ((CGDirectDisplayID) -> Void)?
 
     /// One for each approved or found iMac.
     var iMacs: [IMacLink] { overview.iMacs }
     var problems: Set<MacProblem> { overview.problems }
 
     private let run: SenderRun
+    private let brightness: SenderBrightness
     private let loginItem: LoginItem
     /// The first status only tells what was approved before.
     private var hasStatus = false
@@ -22,6 +31,8 @@ final class SenderModel: ObservableObject {
     init(_ run: SenderRun, loginItem: LoginItem) {
         self.run = run
         self.loginItem = loginItem
+        brightness = SenderBrightness(settings: .standard, asksForPermission: true) { run.send($0) }
+        brightness.onChange = { [weak self] in self?.refresh() }
         refresh()
     }
 
@@ -29,6 +40,9 @@ final class SenderModel: ObservableObject {
         run.onChange = { [weak self] status in
             // Not a task for each, because they have to arrive in order.
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.update(status) } }
+        }
+        run.onBrightness = { [brightness] event in
+            DispatchQueue.main.async { MainActor.assumeIsolated { brightness.handle(event) } }
         }
         run.start()
     }
@@ -60,12 +74,31 @@ final class SenderModel: ObservableObject {
     /// Disconnects from the iMac and removes its key.
     func forget(_ id: String) {
         run.forget(id)
+        brightness.forget(id)
     }
 
     func allowScreenRecording() {
         Permission.screenRecording.request()
         refresh()
     }
+
+    func allowAccessibility() {
+        Permission.accessibility.request()
+        refresh()
+    }
+
+    func follow(_ isOn: Bool) { brightness.follow(isOn) }
+
+    /// The button under the switch for following.
+    func resolveFollowing() { brightness.resolve() }
+
+    func toggleIMacSettings() {
+        if !setupSheet.isShowingSettings, let display = VirtualDisplay.presentID { onHidingPicture?(display) }
+        brightness.toggleSettings()
+    }
+
+    func dismissSetupSheet() { brightness.dismissSheet() }
+    func windowClosed() { brightness.windowClosed() }
 
     func openAtLogin(_ on: Bool) {
         loginItem.set(on)
@@ -79,6 +112,13 @@ final class SenderModel: ObservableObject {
         if overview.isCaptureAllowed != isAllowed { overview.isCaptureAllowed = isAllowed }
         let wasAsked = Permission.screenRecording.wasAsked
         if askedForScreenRecording != wasAsked { askedForScreenRecording = wasAsked }
+        let isAccessible = Permission.accessibility.isAllowed
+        if isAccessibilityAllowed != isAccessible { isAccessibilityAllowed = isAccessible }
+        let situation = brightness.situation
+        if overview.following != situation { overview.following = situation }
+        if isFollowing != brightness.isFollowing { isFollowing = brightness.isFollowing }
+        if let sheet = brightness.sheet, sheet != setupSheet { setupSheet = sheet }
+        if isSetupOpen != (brightness.sheet != nil) { isSetupOpen.toggle() }
         if opensAtLogin != loginItem.isOn { opensAtLogin = loginItem.isOn }
         if loginNeedsApproval != loginItem.needsApproval { loginNeedsApproval = loginItem.needsApproval }
     }

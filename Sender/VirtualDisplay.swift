@@ -30,9 +30,12 @@ final class VirtualDisplay {
                                    own: displays.filter(\.isOwn).map(\.isAsleep))
     }
 
-    /// The size of the virtual display that exists now.
+    /// The virtual display that exists now.
+    static var presentID: CGDirectDisplayID? { onlineDisplays().first(where: isOwn) }
+
+    /// Its size.
     static var presentSize: DisplaySize? {
-        onlineDisplays().first(where: isOwn).flatMap(CGDisplayCopyDisplayMode)
+        presentID.flatMap(CGDisplayCopyDisplayMode)
             .map { DisplaySize(width: $0.width, height: $0.height) }
     }
 
