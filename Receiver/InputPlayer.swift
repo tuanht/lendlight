@@ -17,6 +17,8 @@ struct PlayerSystem {
     var declareUse: () -> Void
     /// Saves whether a Mac is in control, for the next start of the app. See `InputPlayer.wasCutOff`.
     var saveControl: (Bool) -> Void
+    /// Shows macOS's question about that permission, or its page in System Settings.
+    var askForPermission: () -> Void
 }
 
 extension PlayerSystem {
@@ -37,7 +39,8 @@ extension PlayerSystem {
             declareUse: {
                 IOPMAssertionDeclareUserActivity("A Mac controls this iMac" as CFString, kIOPMUserActiveLocal, &use)
             },
-            saveControl: { InputPlayer.wasCutOff = $0 })
+            saveControl: { InputPlayer.wasCutOff = $0 },
+            askForPermission: { DispatchQueue.main.async { Permission.accessibility.request() } })
     }
 }
 
@@ -60,6 +63,9 @@ final class InputPlayer: @unchecked Sendable {
             }
         }
     }
+
+    /// A Mac took control, or it is over. Called on a thread of its own. Set it before the first call.
+    var onControlled: ((Bool) -> Void)?
 
     private let system: PlayerSystem
     private let recorder: InputRecorder?
@@ -91,6 +97,7 @@ final class InputPlayer: @unchecked Sendable {
     deinit { thread.stop() }
 
     var isAllowed: Bool { system.isAllowed() }
+    func askForPermission() { system.askForPermission() }
 
     /// A Mac may control this iMac from now on. `answer` gets the events for it, with their time.
     func start(answer: @escaping (InputEvent, UInt64) -> Void) {
@@ -180,6 +187,7 @@ final class InputPlayer: @unchecked Sendable {
         let isControlled = playback.isControlled
         guard isControlled != (timer != nil) else { return }
         queue.async { self.system.saveControl(isControlled) }
+        onControlled?(isControlled)
         if playback.isControlled {
             activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .latencyCritical],
                                                              reason: "A Mac controls this iMac")

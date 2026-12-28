@@ -91,6 +91,8 @@ struct ReceiverMenu: View {
                 Text(text)
             case .showDisplay(let title, let id):
                 Button(title) { model.showDisplay(id) }
+            case .stopControl(let title, let id):
+                Button(title) { model.allowControl(id, false) }
             case .problem(let title):
                 ProblemLine(title: title, open: open)
             }
@@ -105,6 +107,7 @@ private struct ReceiverIcon: View {
     @ObservedObject var model: ReceiverModel
 
     var body: some View {
-        MenuBarIcon(isPictureStopped: model.overview.isPictureStopped, description: model.overview.iconDescription)
+        MenuBarIcon(isPictureStopped: model.overview.isPictureStopped, isControlled: model.overview.isControlled,
+                    description: model.overview.iconDescription)
     }
 }

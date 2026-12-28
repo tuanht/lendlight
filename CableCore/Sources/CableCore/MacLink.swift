@@ -18,11 +18,14 @@ public struct MacLink: Equatable, Identifiable, Sendable {
     /// As the Mac sent it.
     public var name: String
     public var state: State
+    /// The user's answer whether it may control this iMac. Nil if it never asked.
+    public var mayControl: Bool?
 
-    public init(id: String, name: String, state: State) {
+    public init(id: String, name: String, state: State, mayControl: Bool? = nil) {
         self.id = id
         self.name = name
         self.state = state
+        self.mayControl = mayControl
     }
 
     /// The line in the menu.

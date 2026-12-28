@@ -1,6 +1,5 @@
 import CableCore
 import Foundation
-import IOKit.pwr_mgt
 
 /// The handshake of one connection, with the question to the user. Use it on `queue` only.
 final class ReceiverApproval: @unchecked Sendable {
@@ -21,9 +20,7 @@ final class ReceiverApproval: @unchecked Sendable {
     private let send: (Message) -> Void
     private let finished: (Outcome) -> Void
 
-    // Only used on the main thread.
-    private var window: ApprovalWindow?
-    private var isWithdrawn = false
+    private var question: UserQuestion?
 
     /// `finished` is called once, on `queue`, unless `receive` throws or `withdraw` comes first.
     /// The message for a refusal was sent then.
@@ -43,11 +40,8 @@ final class ReceiverApproval: @unchecked Sendable {
     /// The connection ended. Takes the question off the screen, and an answer no longer counts.
     func withdraw() {
         isAsking = false
-        DispatchQueue.main.async { [self] in
-            isWithdrawn = true
-            window?.withdraw()
-            window = nil
-        }
+        question?.withdraw()
+        question = nil
     }
 
     private func perform(_ actions: [Action]) {
@@ -62,7 +56,7 @@ final class ReceiverApproval: @unchecked Sendable {
                 }
                 isAsking = true
                 log("asking the user")
-                DispatchQueue.main.async { self.ask(.display(name: name)) }
+                ask(.display(name: name))
             case .start:
                 isAsking = false
                 // Always there after the proof.
@@ -75,26 +69,14 @@ final class ReceiverApproval: @unchecked Sendable {
         }
     }
 
-    @MainActor
     private func ask(_ question: ApprovalQuestion) {
-        guard !isWithdrawn else { return }
-        wakeScreen()
-        let window = ApprovalWindow(question) { [weak self] isAllowed in
+        self.question = UserQuestion(question) { [weak self] isAllowed in
             guard let self else { return }
-            self.window = nil
             self.queue.async {
                 // The connection may have ended since the click.
                 guard self.isAsking else { return }
                 self.perform(self.handshake.answer(allowed: isAllowed))
             }
         }
-        self.window = window
-        window.show()
-    }
-
-    private func wakeScreen() {
-        var id = IOPMAssertionID(0)
-        let result = IOPMAssertionDeclareUserActivity("A Mac asks to use this iMac" as CFString, kIOPMUserActiveLocal, &id)
-        if result != kIOReturnSuccess { log("cannot wake the screen (\(result))") }
     }
 }

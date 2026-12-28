@@ -16,6 +16,7 @@ enum SettingsPage {
         case .network: "com.apple.Network-Settings.extension"
         case .localNetwork: "com.apple.preference.security?Privacy_LocalNetwork"
         case .screenRecording: "com.apple.preference.security?Privacy_ScreenCapture"
+        // According to developers, it also opens System & App Protection Override on macOS 27.3. Apple doesn't document it.
         case .accessibility: "com.apple.preference.security?Privacy_Accessibility"
         case .displays: "com.apple.Displays-Settings.extension"
         case .loginItems: nil

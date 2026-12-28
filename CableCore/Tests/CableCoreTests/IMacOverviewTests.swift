@@ -167,4 +167,41 @@ final class IMacOverviewTests: XCTestCase {
         XCTAssertEqual(overview.notes, [.localNetwork, .automaticBrightness])
         XCTAssertEqual(overview.menu.filter { if case .problem = $0 { true } else { false } }, [.problem("Allow Local Network…")])
     }
+
+    // MARK: Control
+
+    private func controlled(_ answer: Bool?, isControlling: Bool = false, isAllowed: Bool = true) -> IMacOverview {
+        let mac = Peer(name: "MacBook Pro", publicKey: Data([7])), id = Identity.id(of: mac.publicKey)
+        var overview = IMacOverview()
+        overview.approved = [mac]
+        overview.connected = ConnectedMac(id: id, name: mac.name, display: .off, isControlling: isControlling)
+        overview.controlAnswers = answer.map { [id: $0] } ?? [:]
+        overview.isAccessibilityAllowed = isAllowed
+        return overview
+    }
+
+    func testTheSwitchShowsOnceTheMacAsked() {
+        XCTAssertNil(controlled(nil).macs[0].mayControl)
+        XCTAssertEqual(controlled(false).macs[0].mayControl, false)
+        XCTAssertEqual(controlled(true).macs[0].mayControl, true)
+    }
+
+    func testAccessibilityShowsOnceAMacMayControl() {
+        XCTAssertFalse(controlled(nil).showsAccessibility)
+        XCTAssertFalse(controlled(false).showsAccessibility)
+        XCTAssertTrue(controlled(true).showsAccessibility)
+        XCTAssertEqual(controlled(true, isAllowed: false).menu.last, .problem("Allow Accessibility…"))
+        XCTAssertFalse(controlled(false, isAllowed: false).menu.contains(.problem("Allow Accessibility…")))
+    }
+
+    func testWhileControlled() {
+        let overview = controlled(true, isControlling: true), id = overview.macs[0].id
+        XCTAssertTrue(overview.isControlled)
+        XCTAssertEqual(overview.macs[0].detail, "Controlling this iMac")
+        XCTAssertEqual(overview.menu, [.status("MacBook Pro: controlling this iMac"), .showDisplay("Show MacBook Pro's screen", id: id),
+                                       .stopControl("Stop MacBook Pro controlling this iMac", id: id)])
+        XCTAssertEqual(overview.iconDescription, "Lendlight, controlled by MacBook Pro")
+        XCTAssertFalse(controlled(true).isControlled)
+        XCTAssertEqual(controlled(true).menu.count, 2)
+    }
 }

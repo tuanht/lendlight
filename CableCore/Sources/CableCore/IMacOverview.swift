@@ -14,12 +14,15 @@ public struct ConnectedMac: Equatable, Sendable {
     public let display: Display
     /// The display is off because the Mac has no picture, and not because the user wanted that.
     public let cannotShow: Bool
+    /// Its keyboard and trackpad control this iMac now.
+    public let isControlling: Bool
 
-    public init(id: String, name: String, display: Display, cannotShow: Bool = false) {
+    public init(id: String, name: String, display: Display, cannotShow: Bool = false, isControlling: Bool = false) {
         self.id = id
         self.name = name
         self.display = display
         self.cannotShow = cannotShow
+        self.isControlling = isControlling
     }
 }
 
@@ -29,6 +32,7 @@ public struct IMacOverview: Equatable, Sendable {
     public enum MenuEntry: Hashable, Sendable {
         case status(String)
         case showDisplay(String, id: String)
+        case stopControl(String, id: String)
         case problem(String)
     }
 
@@ -41,6 +45,10 @@ public struct IMacOverview: Equatable, Sendable {
     public var screenSize: DisplaySize?
     /// Automatic brightness should be on again, but macOS didn't do it.
     public var needsAutomaticBrightness = false
+    /// By the `id` of each Mac that asked to control this iMac: whether it may.
+    public var controlAnswers: [String: Bool] = [:]
+    /// Whether macOS lets this app play the input of a Mac.
+    public var isAccessibilityAllowed = true
 
     public init() {}
 
@@ -48,8 +56,12 @@ public struct IMacOverview: Equatable, Sendable {
     public var macs: [MacLink] {
         approved.map { peer in
             let id = Identity.id(of: peer.publicKey)
-            guard let connected, connected.id == id else { return MacLink(id: id, name: peer.name, state: .notConnected) }
-            return MacLink(id: id, name: connected.name, state: connected.display == .off ? .displayOff : .displayOn)
+            let mayControl = controlAnswers[id]
+            guard let connected, connected.id == id else {
+                return MacLink(id: id, name: peer.name, state: .notConnected, mayControl: mayControl)
+            }
+            let state: MacLink.State = connected.isControlling ? .controlling : connected.display == .off ? .displayOff : .displayOn
+            return MacLink(id: id, name: connected.name, state: state, mayControl: mayControl)
         }
     }
 
@@ -63,11 +75,14 @@ public struct IMacOverview: Equatable, Sendable {
         let macs = macs, connected = macs.filter { $0.state != .notConnected }
         var entries = (connected.isEmpty ? macs : connected).flatMap { mac -> [MenuEntry] in
             let show = MenuEntry.showDisplay("Show \(PeerName.shown(mac.name))'s screen", id: mac.id)
-            return [.status(mac.menu)] + (mac.action == .showDisplay ? [show] : [])
+            let stop = MenuEntry.stopControl("Stop \(PeerName.shown(mac.name)) controlling this iMac", id: mac.id)
+            return [.status(mac.menu)] + (mac.action == .showDisplay ? [show] : []) + (mac.state == .controlling ? [stop] : [])
         }
         if macs.isEmpty { entries.append(.status(emptyText)) }
         if isLocalNetworkRefused {
             entries.append(.problem("Allow Local Network…"))
+        } else if showsAccessibility, !isAccessibilityAllowed {
+            entries.append(.problem("Allow Accessibility…"))
         } else if needsAutomaticBrightness {
             entries.append(.problem("Turn on automatic brightness in Display settings"))
         }
@@ -83,16 +98,19 @@ public struct IMacOverview: Equatable, Sendable {
         return notes
     }
 
+    public var isControlled: Bool { connected?.isControlling ?? false }
+
+    /// The permission matters only once a Mac may control this iMac.
+    public var showsAccessibility: Bool { macs.contains { $0.mayControl == true } }
+
     /// Something is in the way of the picture.
     public var isPictureStopped: Bool { connected?.cannotShow ?? isLocalNetworkRefused }
 
     /// Read by VoiceOver.
     public var iconDescription: String {
-        switch connected?.display {
-        case nil: "Lendlight, not connected"
-        case .off: "Lendlight, display off"
-        case .on, .unknown: "Lendlight, connected"
-        }
+        guard let connected else { return "Lendlight, not connected" }
+        if connected.isControlling { return "Lendlight, controlled by \(PeerName.shown(connected.name))" }
+        return connected.display == .off ? "Lendlight, display off" : "Lendlight, connected"
     }
 
     public var opensWindowAtLaunch: Bool { approved.isEmpty }

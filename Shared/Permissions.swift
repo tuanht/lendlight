@@ -15,9 +15,14 @@ enum Permission {
     /// Whether the user has seen macOS's question. macOS shows it only once.
     var wasAsked: Bool { UserDefaults.standard.bool(forKey: askedKey) }
 
+    /// From macOS 27.3 on, Accessibility is called System & App Protection Override, and macOS may show no question.
+    static var hasProtectionOverride: Bool {
+        ProcessInfo.processInfo.isOperatingSystemAtLeast(.init(majorVersion: 27, minorVersion: 3, patchVersion: 0))
+    }
+
     /// Shows macOS's question the first time, and the page in System Settings after that.
     func request() {
-        if !askOnce() { page.open() }
+        if !askOnce() || self == .accessibility && Self.hasProtectionOverride { page.open() }
     }
 
     /// Returns false, and does nothing, after the first time.

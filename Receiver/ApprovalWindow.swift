@@ -10,6 +10,7 @@ final class ApprovalWindow: NSPanel {
     /// Nil after the answer.
     private var answered: ((Bool) -> Void)?
     private var observer: NSObjectProtocol?
+    private var rule = AnswerRule(shownAt: .infinity)
 
     init(_ question: ApprovalQuestion, answered: @escaping (Bool) -> Void) {
         self.answered = answered
@@ -29,6 +30,16 @@ final class ApprovalWindow: NSPanel {
     /// Without it, Escape would never arrive. A click makes it the key window.
     override var canBecomeKey: Bool { true }
 
+    /// Every click and key for the window comes through here first.
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .leftMouseDown || event.type == .keyDown {
+            // What this app itself posts is the input of a Mac.
+            let isPlayed = event.cgEvent?.getIntegerValueField(.eventSourceUnixProcessID) == Int64(getpid())
+            guard rule.counts(at: event.timestamp, isPlayed: isPlayed) else { return }
+        }
+        super.sendEvent(event)
+    }
+
     /// Escape.
     override func cancelOperation(_ sender: Any?) {
         answer(false)
@@ -41,6 +52,7 @@ final class ApprovalWindow: NSPanel {
             }
         place()
         orderFrontRegardless()
+        rule = AnswerRule(shownAt: ProcessInfo.processInfo.systemUptime)
         PictureStage.shared.isAsking = true
         NSAccessibility.post(element: self, notification: .created)
     }

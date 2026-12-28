@@ -14,10 +14,14 @@ struct ReceiverView: View {
                 Section { Text(model.overview.emptyText) }
             }
             ForEach(model.macs) { link in
-                Section { MacRows(link: link) { model.perform($0, on: link.id) } forget: { model.forget(link.id) } }
+                Section {
+                    MacRows(link: link) { model.perform($0, on: link.id) } allowControl: { model.allowControl(link.id, $0) }
+                        forget: { model.forget(link.id) }
+                }
             }
             Section {
                 LoginRow(isOn: Binding { model.opensAtLogin } set: { model.openAtLogin($0) }, needsApproval: model.loginNeedsApproval)
+                if model.overview.showsAccessibility { accessibilityRow }
             }
         }
         .formStyle(.grouped)
@@ -32,6 +36,22 @@ struct ReceiverView: View {
         }
     }
 
+    private var accessibilityRow: some View {
+        HStack {
+            VStack(alignment: .leading) {
+                Text("Accessibility")
+                DetailText("Lets an allowed Mac type and click here.")
+            }
+            .accessibilityElement(children: .combine)
+            Spacer()
+            if model.overview.isAccessibilityAllowed {
+                Text("Allowed").foregroundStyle(.secondary)
+            } else {
+                Button("Allow…") { model.allowAccessibility() }.accessibilityLabel("Allow Accessibility…")
+            }
+        }
+    }
+
     /// For VoiceOver.
     private func announce(_ text: String) {
         NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
@@ -40,9 +60,12 @@ struct ReceiverView: View {
 }
 
 /// An approved Mac.
-private struct MacRows: View {
+struct MacRows: View {
+    private static let controlTitle = "Allow it to control this iMac", controlLine = "With its keyboard and trackpad."
+
     let link: MacLink
     let perform: (MacLink.Action) -> Void
+    let allowControl: (Bool) -> Void
     let forget: () -> Void
 
     private var name: String { PeerName.shown(link.name) }
@@ -59,6 +82,13 @@ private struct MacRows: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(name)
+        if let mayControl = link.mayControl {
+            VStack(alignment: .leading) {
+                Toggle(Self.controlTitle, isOn: Binding { mayControl } set: { allowControl($0) })
+                    .accessibilityLabel("\(Self.controlTitle). \(Self.controlLine)")
+                DetailText(Self.controlLine).accessibilityHidden(true)
+            }
+        }
         HStack {
             Spacer()
             ForgetButton(name: name, consequence: "It has to ask again before it can use this iMac.", forget: forget)

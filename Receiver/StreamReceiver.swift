@@ -13,6 +13,10 @@ final class StreamReceiver {
         var hasCable: Bool?
         /// Automatic brightness should be on again, but only the user can do that now.
         var needsAutomaticBrightness = false
+        /// The user's answer for each Mac that asked to control this iMac, by `Identity.id(of:)` of its key.
+        var controlAnswers: [String: Bool] = [:]
+        /// Whether macOS lets this app play input. Counts as allowed as long as no Mac may control this iMac.
+        var isInputAllowed = true
     }
 
     enum BrightnessUse {
@@ -55,6 +59,10 @@ final class StreamReceiver {
     private let inputUse: InputUse
     private var player: InputPlayer?
     private let makePlayer: (InputRecorder?) -> InputPlayer
+    fileprivate private(set) var isControlled = false
+    private var controlQuestion = ControlQuestion()
+    /// Shows `controlQuestion`.
+    private var userQuestion: UserQuestion?
     private var isListening = false, isStopping = false
     fileprivate private(set) var credentials: Credentials
 
@@ -81,6 +89,7 @@ final class StreamReceiver {
                 self?.status.hasCable = $0
                 self?.power.keepSystemAwake($0)
                 self?.follow(.tick)
+                self?.checkInputPermission()
                 self?.update()
             }
             if InputPlayer.wasCutOff { usePlayer()?.releaseLeftovers() }
@@ -155,6 +164,9 @@ final class StreamReceiver {
         listener.isBusy = sessions.contains(where: \.hasScreen)
         status.connected = sessions.lazy.compactMap(\.mac).first
         status.approved = credentials.trusted.all
+        status.controlAnswers = Dictionary(uniqueKeysWithValues: status.approved.compactMap { peer in
+            credentials.trusted.mayControl(peer.publicKey).map { (Identity.id(of: peer.publicKey), $0) }
+        })
         guard status != published else { return }
         published = status
         onChange?(status)
@@ -199,6 +211,12 @@ extension StreamReceiver {
             case .normal: player = makePlayer(nil)
             case .test(let recorder): player = makePlayer(recorder)
             }
+            player?.onControlled = { [weak self] isControlled in
+                self?.queue.async {
+                    self?.isControlled = isControlled
+                    self?.update()
+                }
+            }
         }
         return player
     }
@@ -207,13 +225,60 @@ extension StreamReceiver {
 
     /// The approval for the display says nothing about control: only a clear yes counts.
     fileprivate func readiness(for publicKey: Data) -> InputReadiness {
-        guard credentials.trusted.mayControl(publicKey) == true, let player = usePlayer() else { return .refused }
+        guard takesInput, let mayControl = credentials.trusted.mayControl(publicKey) else { return takesInput ? .asking : .refused }
+        guard mayControl, let player = usePlayer() else { return .refused }
         return player.isAllowed ? .ready : .noPermission
     }
 
-    /// Ends control for now. The Mac gets its keyboard and trackpad back, and may ask again.
-    func stopInput(_ id: String) {
-        queue.async { self.sessions(of: id).forEach { $0.stopInput() } }
+    /// The user's decision about a Mac that asked before. A no also ends control at once, and the Mac gets its keyboard and
+    /// trackpad back.
+    func allowControl(_ id: String, _ isAllowed: Bool) {
+        queue.async { [self] in
+            guard let peer = credentials.trusted.all.first(where: { Identity.id(of: $0.publicKey) == id }),
+                  credentials.trusted.mayControl(peer.publicKey) != nil else { return }
+            decide(isAllowed, about: peer.publicKey)
+        }
+    }
+
+    private func decide(_ isAllowed: Bool, about publicKey: Data) {
+        log("the user \(isAllowed ? "lets the Mac" : "doesn't let the Mac") control this iMac")
+        do { try credentials.setMayControl(isAllowed, publicKey) } catch { log("cannot save the approved Macs: \(error)") }
+        checkInputPermission()
+        sessions.filter { $0.publicKey == publicKey }.forEach { isAllowed ? $0.checkInput() : $0.stopInput() }
+        update()
+    }
+
+    private func checkInputPermission() {
+        guard credentials.trusted.all.contains(where: { credentials.trusted.mayControl($0.publicKey) == true }) else { return }
+        status.isInputAllowed = usePlayer()?.isAllowed ?? true
+    }
+
+    /// The answer reaches the Mac when there is one.
+    fileprivate func askForControl(_ publicKey: Data) {
+        guard let wait = controlQuestion.wants(publicKey, at: ReceiverSession.seconds) else { return }
+        queue.asyncAfter(deadline: .now() + wait) { [weak self] in self?.showControlQuestion() }
+    }
+
+    private func showControlQuestion() {
+        guard !isStopping, let shown = controlQuestion.show(at: ReceiverSession.seconds),
+              let peer = credentials.trusted.all.first(where: { $0.publicKey == shown.publicKey }) else { return }
+        log("asking the user about control")
+        userQuestion = UserQuestion(.control(name: peer.name)) { [weak self] isAllowed in
+            guard let self else { return }
+            self.queue.async {
+                // The Mac may have left since the click.
+                guard self.controlQuestion.answered(shown) else { return }
+                self.userQuestion = nil
+                self.decide(isAllowed, about: shown.publicKey)
+                if isAllowed, let player = self.player, !player.isAllowed { player.askForPermission() }
+            }
+        }
+    }
+
+    fileprivate func stopAsking(_ publicKey: Data) {
+        guard controlQuestion.withdraw(publicKey) else { return }
+        userQuestion?.withdraw()
+        userQuestion = nil
     }
 }
 
@@ -372,7 +437,8 @@ private final class ReceiverSession {
     var mac: ConnectedMac? {
         guard !hasEnded, let peer else { return nil }
         return .init(id: Identity.id(of: peer.publicKey), name: peer.name, display: display,
-                     cannotShow: display == .off && screen == .noPicture)
+                     cannotShow: display == .off && screen == .noPicture,
+                     isControlling: readiness == .ready && receiver?.isControlled == true)
     }
 
     var isAllowed: Bool { peer != nil }
@@ -505,6 +571,7 @@ private final class ReceiverSession {
                 let readiness = receiver.readiness(for: key)
                 if readiness == .ready { self.startPlayer(receiver) }
                 self.tell(readiness)
+                if readiness == .asking { receiver.askForControl(key) }
             }
         }
     }
@@ -527,14 +594,27 @@ private final class ReceiverSession {
     private func endInput() {
         modeCount += 1
         if readiness == .ready { receiver?.usePlayer()?.stop() }
+        if readiness == .asking, let peer { receiver?.stopAsking(peer.publicKey) }
         readiness = nil
     }
 
+    /// The user doesn't allow it, or not any more.
     func stopInput() {
-        guard readiness == .ready, publicKey != nil else { return }
+        guard let readiness, publicKey != nil else { return }
+        guard readiness == .ready else { return checkInput() }
         receiver?.usePlayer()?.stop()
         send(.stopped, DispatchTime.now().uptimeNanoseconds)
         tell(.stopped)
+    }
+
+    /// Tells the Mac when the answer is another one by now. macOS says nothing when the user gives or takes the permission.
+    func checkInput() {
+        guard let readiness, let key = publicKey, let receiver else { return }
+        let now = receiver.readiness(for: key)
+        guard now != readiness, now != .refused || readiness != .stopped else { return }
+        if readiness == .ready { receiver.usePlayer()?.stop() }
+        if now == .ready { startPlayer(receiver) }
+        tell(now)
     }
 
     private func take(_ message: Message, at time: UInt64) throws {
@@ -664,8 +744,13 @@ private final class ReceiverSession {
                 guard !hasEnded, leaving == nil else { return }
                 log("the Mac's display is \(mode == .display ? "on" : "off")")
                 display = mode == .display ? .on : .off
-                endInput()
-                if mode == .input { answerInput() }
+                // The question that the user is reading stays.
+                if mode == .input, readiness == .asking {
+                    tell(.asking)
+                } else {
+                    endInput()
+                    if mode == .input { answerInput() }
+                }
                 changeVisibility { $0.macUses(isOn: mode == .display) }
                 receiver?.follow(.display(isOn: visibility.isShown))
                 receiver?.update()
@@ -718,11 +803,7 @@ private final class ReceiverSession {
             if self.isReading, self.silence.isTooLong(at: Self.seconds) { return self.end("the Mac said nothing for 3 seconds") }
             guard self.leaving == nil else { return }
             self.send(Message(type: .heartbeat, payload: Data()))
-            // The user can take the permission away at any time.
-            if self.readiness == .ready, let key = self.publicKey, let now = self.receiver?.readiness(for: key), now != .ready {
-                self.receiver?.usePlayer()?.stop()
-                self.tell(now)
-            }
+            self.checkInput()
             if self.display == .on { self.picture.logStatistics() }
         }
         timer.resume()

@@ -55,6 +55,15 @@ final class ReceiverModel: ObservableObject {
         receiver.hideDisplay(id)
     }
 
+    /// Only for a Mac that asked before. A no also ends control.
+    func allowControl(_ id: String, _ isAllowed: Bool) {
+        receiver.allowControl(id, isAllowed)
+    }
+
+    func allowAccessibility() {
+        Permission.accessibility.request()
+    }
+
     /// Disconnects from the Mac and removes its key.
     func forget(_ id: String) {
         receiver.forget(id)
@@ -95,6 +104,8 @@ final class ReceiverModel: ObservableObject {
         next.isLocalNetworkRefused = status.problem == .localNetworkRefused
         next.hasCable = status.hasCable
         next.needsAutomaticBrightness = status.needsAutomaticBrightness
+        next.controlAnswers = status.controlAnswers
+        next.isAccessibilityAllowed = status.isInputAllowed
         let hasNewApproval = next.hasNewApproval(since: overview)
         if next != overview { overview = next }
         if hasNewApproval {

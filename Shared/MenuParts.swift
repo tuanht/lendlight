@@ -16,12 +16,18 @@ struct ProblemLine: View {
 /// The app's symbol in the menu bar.
 struct MenuBarIcon: View {
     let isPictureStopped: Bool
+    /// Another Mac's keyboard and trackpad control this one.
+    var isControlled = false
     let description: String
 
     var body: some View {
         // The menu bar ignores `accessibilityLabel`, and takes only the description of the image.
-        Image(nsImage: NSImage(systemSymbolName: isPictureStopped ? "display.trianglebadge.exclamationmark" : "display",
-                               accessibilityDescription: description) ?? NSImage())
+        Image(nsImage: NSImage(systemSymbolName: symbol, accessibilityDescription: description) ?? NSImage())
+    }
+
+    private var symbol: String {
+        if isControlled { return "keyboard" }
+        return isPictureStopped ? "display.trianglebadge.exclamationmark" : "display"
     }
 }
 

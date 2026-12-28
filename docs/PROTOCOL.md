@@ -324,10 +324,15 @@ The receiver answers with `{"input":"ready","kind":"state"}`, or with another va
 | `ready`        | The sender may begin                                                                |
 | `asking`       | The receiver's user is being asked. Another `state` follows                         |
 | `refused`      | The receiver's user has not allowed control by this sender                          |
-| `stopped`      | The receiver's user ended control                                                   |
+| `stopped`      | The receiver's user ended control, and no longer allows it                          |
 | `noPermission` | The receiver's system doesn't let the app play input                                |
 
-- The approval of a sender for the display doesn't include control. The receiver keeps a yes for that apart, for each key.
+- The approval of a sender for the display doesn't include control. The receiver keeps the answer for that apart, for each key.
+- The receiver asks its user once, at the first `input` of a sender. The question leaves the screen when the sender leaves `input`
+  or the connection ends, and then nothing is saved. This receiver waits 5 seconds from one question to the next. After a no,
+  and after `stopped`, it asks no more: only its user can allow it again, in the receiver's window.
+- `state` can change at any time without another `mode`, for example to `ready` when the user allows control or gives the
+  permission later.
 - After any answer but `ready`, the sender sends no input until the next `ready`.
 - A `state` can cross with another `mode` of the sender, which then ignores it. A `state` in a connection in which the sender
   never sent `input`, or with another value, closes the connection.
