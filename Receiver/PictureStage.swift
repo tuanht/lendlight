@@ -16,14 +16,6 @@ final class PictureStage {
     /// The app has to be a regular one, with its Dock icon, until this is false again.
     var isInUse: Bool { order.isInUse }
 
-    /// Lets macOS scale the picture instead of `PicturePainter`, to compare the two.
-    var scaling: ScreenScaling? {
-        didSet {
-            NotificationCenter.default.addObserver(self, selector: #selector(restoreScreen),
-                                                   name: NSApplication.didChangeScreenParametersNotification, object: nil)
-        }
-    }
-
     private var picture: PictureView?
     private var size = PictureView.panel
     private var macName = ""
@@ -31,7 +23,7 @@ final class PictureStage {
     private var order = FullScreenOrder()
     /// Stays after closing, because macOS still reports the end of full screen to it.
     private var window: PictureWindow?
-    /// Only while `order` waits, or the iMac doesn't have its own size back.
+    /// Only while `order` waits.
     private var timer: Timer?
 
     private init() {}
@@ -52,8 +44,6 @@ final class PictureStage {
     func resize(_ picture: PictureView, to size: PixelSize) {
         guard picture === self.picture else { return }
         self.size = size
-        fitScreen()
-        watch()
         window?.show(picture, size, of: macName)
     }
 
@@ -86,20 +76,7 @@ final class PictureStage {
         case .tellMac: onLeave()
         case nil: break
         }
-        fitScreen()
         if !isInUse { onEnd() }
-        watch()
-    }
-
-    /// Never during a transition, because macOS would have to do both at once. It is called again after that.
-    private func fitScreen() {
-        guard let scaling, !order.isWaiting else { return }
-        let isFitting = scaling.fit(isInUse && picture != nil ? size : nil)
-        picture?.draw(in: isFitting ? size : PictureView.panel)
-    }
-
-    @objc private func restoreScreen() {
-        if scaling?.isRestoreDue == true { fitScreen() }
         watch()
     }
 
@@ -121,7 +98,7 @@ final class PictureStage {
     }
 
     private func watch() {
-        guard order.isWaiting || scaling?.isRestoreDue == true else {
+        guard order.isWaiting else {
             timer?.invalidate()
             timer = nil
             return
@@ -130,7 +107,6 @@ final class PictureStage {
         let timer = Timer(timeInterval: Self.tickInterval, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
-                guard self.order.isWaiting else { return self.restoreScreen() }
                 self.handle(.tick(isFullScreen: self.window?.styleMask.contains(.fullScreen) == true))
             }
         }

@@ -71,7 +71,7 @@ final class PictureView: NSView {
         metalLayer.device = device
         metalLayer.pixelFormat = .bgra8Unorm
         metalLayer.colorspace = CGColorSpace(name: CGColorSpace.displayP3)
-        metalLayer.drawableSize = drawableSize
+        metalLayer.drawableSize = CGSize(width: Self.panel.width, height: Self.panel.height)
         metalLayer.isOpaque = true
         wantsLayer = true
     }
@@ -81,24 +81,7 @@ final class PictureView: NSView {
 
     override func makeBackingLayer() -> CALayer { metalLayer }
 
-    /// Only used on the main thread.
-    private(set) var drawableSize = CGSize(width: panel.width, height: panel.height)
-
-    /// Usually the panel's pixels. Another size makes sense only while macOS draws the whole screen in it. Call it on the main thread.
-    func draw(in size: PixelSize) {
-        let size = CGSize(width: size.width, height: size.height)
-        guard size != drawableSize else { return }
-        drawableSize = size
-        // Never while a frame waits for its drawable, which can take a second. So the main thread doesn't wait for it.
-        render.async { [self] in
-            // This thread has no run loop that would end a transaction.
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
-            metalLayer.drawableSize = size
-            CATransaction.commit()
-        }
-        redraw()
-    }
+    var drawableSize: CGSize { metalLayer.drawableSize }
 
     /// Off, so that the pointer doesn't cover the picture. Set it again when macOS may have changed the pointer meanwhile.
     var showsPointer = false {

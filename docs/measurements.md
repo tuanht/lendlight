@@ -283,5 +283,5 @@ iMac enlarges it with the bicubic shader. By eye, nothing was timed.
 | The other sizes Tuan tried | Fine |
 | Disconnect and connect at 2048 x 1152 | Good, and Lendlight had saved that size |
 
-Not checked yet: ten picks of each size, a pulled cable, sleep, a restart, a 4:3 size, `--verify`, GPU use and frame rate at
-each size, and the iMac's own scaling (`--macos-scaling`).
+Not checked yet: ten picks of each size, a pulled cable, sleep, a restart, a 4:3 size, `--verify`, GPU use, and
+the frame rate at each size.

@@ -49,7 +49,6 @@ final class ReceiverDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         // "Reopen windows when logging back in" would open the window at login. Only "Open at login" starts the app.
         NSApp.disableRelaunchOnLogin()
-        if CommandLine.arguments.contains("--macos-scaling") { PictureStage.shared.scaling = ScreenScaling() }
         PictureStage.shared.onEnd = { [keeper] in keeper.pictureEnded() }
         // `terminate` waits in a run loop of its own, where nothing else on the main queue would run if it came from there.
         signals = onStopSignals { RunLoop.main.perform { NSApp.terminate(nil) } }
