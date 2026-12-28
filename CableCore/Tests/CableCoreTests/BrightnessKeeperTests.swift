@@ -114,6 +114,12 @@ final class BrightnessKeeperTests: XCTestCase {
         now = end
     }
 
+    /// The level is known a second after a Mac has connected.
+    private func begin(_ keeper: BrightnessKeeper) {
+        keeper.begin(offset: 0, at: now)
+        run(keeper, for: 1)
+    }
+
     private func source(_ level: Double) -> BrightnessMessage { .source(level: level, byKey: false) }
 
     // MARK: Following
@@ -129,7 +135,7 @@ final class BrightnessKeeperTests: XCTestCase {
 
     func testWithoutFollowingNothingIsTouched() {
         let keeper = keeper(isAutomatic: true)
-        keeper.begin(offset: 0, at: now)
+        begin(keeper)
         keeper.receive(.noSource, at: now)
         run(keeper, for: 5)
         keeper.end(at: now)
@@ -141,7 +147,7 @@ final class BrightnessKeeperTests: XCTestCase {
 
     func testSavesOnDiskBeforeAnythingIsChanged() {
         let keeper = keeper(isAutomatic: true)
-        keeper.begin(offset: 0, at: now)
+        begin(keeper)
         keeper.receive(source(0.8), at: now)
         XCTAssertEqual(panel.calls, [.note(.init(saved: .init(level: 0.5, isAutomatic: true))), .automatic(false)])
         run(keeper, for: 1.1)
@@ -151,7 +157,7 @@ final class BrightnessKeeperTests: XCTestCase {
 
     func testDisconnectBringsBackLevelThenAutomaticThenForgets() {
         let keeper = keeper(isAutomatic: true)
-        keeper.begin(offset: 0, at: now)
+        begin(keeper)
         keeper.receive(source(0.8), at: now)
         run(keeper, for: 2)
         panel.calls = []
@@ -173,7 +179,7 @@ final class BrightnessKeeperTests: XCTestCase {
 
     func testAutomaticThatWasOffStaysOff() {
         let keeper = keeper(isAutomatic: false)
-        keeper.begin(offset: 0, at: now)
+        begin(keeper)
         keeper.receive(source(0.8), at: now)
         run(keeper, for: 2)
         keeper.end(at: now)
@@ -185,7 +191,7 @@ final class BrightnessKeeperTests: XCTestCase {
 
     func testUnreadableAutomaticIsNeverSwitched() {
         let keeper = keeper(isAutomatic: nil)
-        keeper.begin(offset: 0, at: now)
+        begin(keeper)
         XCTAssertEqual(states, [.state(automatic: .unknown, following: .none)])
         keeper.receive(source(0.8), at: now)
         run(keeper, for: 2)
@@ -198,10 +204,10 @@ final class BrightnessKeeperTests: XCTestCase {
 
     func testAnotherMacEndsTheFirst() {
         let keeper = keeper(isAutomatic: true)
-        keeper.begin(offset: 0, at: now)
+        begin(keeper)
         keeper.receive(source(0.8), at: now)
         run(keeper, for: 2)
-        keeper.begin(offset: 0, at: now)
+        begin(keeper)
         run(keeper, for: 2)
         XCTAssertEqual(panel.level, 0.5)
         XCTAssertEqual(panel.isAutomatic, true)
@@ -213,7 +219,7 @@ final class BrightnessKeeperTests: XCTestCase {
     func testSlowSwitchIsReadAgainAfterASecond() {
         let keeper = keeper(isAutomatic: true)
         panel.ignoresSwitch = true
-        keeper.begin(offset: 0, at: now)
+        begin(keeper)
         keeper.receive(source(0.8), at: now)
         run(keeper, for: 0.5)
         XCTAssertFalse(panel.setsLevel)
@@ -226,7 +232,7 @@ final class BrightnessKeeperTests: XCTestCase {
     func testSwitchThatStaysOnFailsAndIsTurnedOnAgain() {
         let keeper = keeper(isAutomatic: true)
         panel.ignoresSwitch = true
-        keeper.begin(offset: 0, at: now)
+        begin(keeper)
         keeper.receive(source(0.8), at: now)
         run(keeper, for: 3)
         XCTAssertEqual(panel.switches, [false, true])
@@ -238,7 +244,7 @@ final class BrightnessKeeperTests: XCTestCase {
     func testRefusedSwitchFailsAtOnce() {
         let keeper = keeper(isAutomatic: true)
         panel.refusesSwitch = true
-        keeper.begin(offset: 0, at: now)
+        begin(keeper)
         keeper.receive(source(0.8), at: now)
         XCTAssertEqual(states.last, .state(automatic: .on, following: .failed))
         XCTAssertEqual(panel.switches, [false, true])
@@ -247,7 +253,7 @@ final class BrightnessKeeperTests: XCTestCase {
     func testTurnedOffByHandAfterAFailureStartsFollowing() {
         let keeper = keeper(isAutomatic: true)
         panel.refusesSwitch = true
-        keeper.begin(offset: 0, at: now)
+        begin(keeper)
         keeper.receive(source(0.8), at: now)
         run(keeper, for: 3)
         panel.isAutomatic = false
@@ -264,7 +270,7 @@ final class BrightnessKeeperTests: XCTestCase {
     func testLateSwitchAfterAFailureDoesNotStartFollowing() {
         let keeper = keeper(isAutomatic: true)
         panel.ignoresSwitch = true
-        keeper.begin(offset: 0, at: now)
+        begin(keeper)
         keeper.receive(source(0.8), at: now)
         run(keeper, for: 1.01)
         XCTAssertEqual(states.last, .state(automatic: .on, following: .failed))
@@ -280,7 +286,7 @@ final class BrightnessKeeperTests: XCTestCase {
         for isDisconnect in [false, true] {
             let keeper = keeper(isAutomatic: true)
             panel.ignoresSwitch = true
-            keeper.begin(offset: 0, at: now)
+            begin(keeper)
             keeper.receive(source(0.8), at: now)
             isDisconnect ? keeper.end(at: now) : keeper.receive(.noSource, at: now)
             panel.isAutomatic = false
@@ -296,7 +302,7 @@ final class BrightnessKeeperTests: XCTestCase {
 
     func testNoteStaysUntilAutomaticReadsOn() {
         let keeper = keeper(isAutomatic: true)
-        keeper.begin(offset: 0, at: now)
+        begin(keeper)
         keeper.receive(source(0.8), at: now)
         run(keeper, for: 2)
         panel.ignoresSwitch = true
@@ -322,7 +328,7 @@ final class BrightnessKeeperTests: XCTestCase {
 
     func testNextStartAfterACrashBringsBothBack() {
         let first = keeper(isAutomatic: true)
-        first.begin(offset: 0, at: now)
+        begin(first)
         first.receive(source(0.8), at: now)
         run(first, for: 2)
         let second = restarted(with: disk)
@@ -339,7 +345,7 @@ final class BrightnessKeeperTests: XCTestCase {
     func testCrashWhileGivingBack() {
         for moment in stride(from: 0.0, through: 1.2, by: 0.1) {
             let first = keeper(isAutomatic: true)
-            first.begin(offset: 0, at: now)
+            begin(first)
             first.receive(source(0.8), at: now)
             run(first, for: 2)
             first.end(at: now)
@@ -376,7 +382,7 @@ final class BrightnessKeeperTests: XCTestCase {
     /// Automatic brightness still reads off then, but it was on before the app came.
     func testFollowingAgainWhileAutomaticIsOwedSavesItAsOn() {
         let keeper = keeper(isAutomatic: true)
-        keeper.begin(offset: 0, at: now)
+        begin(keeper)
         keeper.receive(source(0.8), at: now)
         run(keeper, for: 2)
         panel.ignoresSwitch = true
@@ -395,12 +401,12 @@ final class BrightnessKeeperTests: XCTestCase {
     /// The key's level stays, and automatic brightness still comes back.
     func testKeyWhileGivingBack() {
         let keeper = keeper(isAutomatic: true)
-        keeper.begin(offset: 0, at: now)
+        begin(keeper)
         keeper.receive(source(0.8), at: now)
         run(keeper, for: 2)
         keeper.end(at: now)
         run(keeper, for: 0.2)
-        keeper.begin(offset: 0, at: now)
+        begin(keeper)
         keeper.receive(.step(count: 1, fine: false), at: now)
         run(keeper, for: 2)
         XCTAssertEqual(panel.level, 0.5625)
@@ -411,7 +417,7 @@ final class BrightnessKeeperTests: XCTestCase {
     func testQuittingBringsBothBackAtOnce() {
         for delay in [0, 0.5, 2] {
             let keeper = keeper(isAutomatic: true)
-            keeper.begin(offset: 0, at: now)
+            begin(keeper)
             keeper.receive(source(0.8), at: now)
             run(keeper, for: delay)
             keeper.giveBackNow {}
@@ -424,7 +430,7 @@ final class BrightnessKeeperTests: XCTestCase {
 
     func testQuittingWhileGivingBackFinishesIt() {
         let keeper = keeper(isAutomatic: true)
-        keeper.begin(offset: 0, at: now)
+        begin(keeper)
         keeper.receive(source(0.8), at: now)
         run(keeper, for: 2)
         keeper.end(at: now)
@@ -437,7 +443,7 @@ final class BrightnessKeeperTests: XCTestCase {
 
     func testQuittingLeavesTheNoteWhenAutomaticStaysOff() {
         let keeper = keeper(isAutomatic: true)
-        keeper.begin(offset: 0, at: now)
+        begin(keeper)
         keeper.receive(source(0.8), at: now)
         run(keeper, for: 2)
         panel.ignoresSwitch = true
@@ -449,7 +455,7 @@ final class BrightnessKeeperTests: XCTestCase {
 
     func testTurnedOnByHandPauses() {
         let keeper = keeper(isAutomatic: true)
-        keeper.begin(offset: 0, at: now)
+        begin(keeper)
         keeper.receive(source(0.8), at: now)
         run(keeper, for: 2)
         panel.isAutomatic = true
@@ -464,7 +470,7 @@ final class BrightnessKeeperTests: XCTestCase {
 
     func testLevelSetOnTheIMacBecomesTheOffset() {
         let keeper = keeper(isAutomatic: false)
-        keeper.begin(offset: 0, at: now)
+        begin(keeper)
         keeper.receive(source(0.5), at: now)
         run(keeper, for: 3)
         XCTAssertEqual(keeper.offset, 0)
@@ -482,7 +488,7 @@ final class BrightnessKeeperTests: XCTestCase {
     /// What a sleeping screen says isn't what the user wants.
     func testLevelOfASleepingScreenIsIgnored() {
         let keeper = keeper(isAutomatic: false)
-        keeper.begin(offset: 0, at: now)
+        begin(keeper)
         keeper.receive(source(0.5), at: now)
         run(keeper, for: 3)
         panel.isAsleep = true
@@ -495,7 +501,7 @@ final class BrightnessKeeperTests: XCTestCase {
 
     func testNewTargetStartsFromThePresentLevel() {
         let keeper = keeper(isAutomatic: false)
-        keeper.begin(offset: 0, at: now)
+        begin(keeper)
         keeper.receive(source(0.9), at: now)
         run(keeper, for: 0.5)
         let middle = panel.level!
@@ -511,7 +517,7 @@ final class BrightnessKeeperTests: XCTestCase {
 
     func testFastKeysMoveAWholeStepEach() {
         let keeper = keeper(isAutomatic: true)
-        keeper.begin(offset: 0, at: now)
+        begin(keeper)
         for _ in 0 ..< 4 {
             keeper.receive(.step(count: 1, fine: false), at: now)
             run(keeper, for: 0.03)
@@ -525,7 +531,7 @@ final class BrightnessKeeperTests: XCTestCase {
     /// The level to come back to is where a key was moving it.
     func testSaveDuringAKeysEaseTakesItsEnd() {
         let keeper = keeper(isAutomatic: false)
-        keeper.begin(offset: 0, at: now)
+        begin(keeper)
         keeper.receive(.step(count: 1, fine: false), at: now)
         run(keeper, for: 0.03)
         keeper.receive(source(0.8), at: now)
@@ -535,7 +541,7 @@ final class BrightnessKeeperTests: XCTestCase {
     func testNothingIsTouchedWhileTheLevelIsUnreadable() {
         let keeper = keeper(isAutomatic: true)
         panel.level = nil
-        keeper.begin(offset: 0, at: now)
+        begin(keeper)
         keeper.receive(.step(count: 1, fine: false), at: now)
         keeper.receive(source(0.8), at: now)
         run(keeper, for: 5)
@@ -549,7 +555,7 @@ final class BrightnessKeeperTests: XCTestCase {
     func testARefusedLevelIsNotTheUsersChange() {
         let keeper = keeper(isAutomatic: false)
         panel.refusesLevel = true
-        keeper.begin(offset: 0, at: now)
+        begin(keeper)
         keeper.receive(source(0.8), at: now)
         run(keeper, for: 4)
         XCTAssertTrue(keeper.wasLevelRefused)
@@ -561,7 +567,7 @@ final class BrightnessKeeperTests: XCTestCase {
     /// Followed to 0.9, with 0.5 and `isAutomatic` saved, and then crashed.
     private func crashed(isAutomatic: Bool = true) -> BrightnessNote {
         let keeper = keeper(isAutomatic: isAutomatic)
-        keeper.begin(offset: 0, at: now)
+        begin(keeper)
         keeper.receive(source(0.9), at: now)
         run(keeper, for: 2)
         return disk
@@ -605,7 +611,7 @@ final class BrightnessKeeperTests: XCTestCase {
 
     func testQuittingWithARefusedLevelKeepsItForTheNextStart() {
         let first = keeper(isAutomatic: true)
-        first.begin(offset: 0, at: now)
+        begin(first)
         first.receive(source(0.9), at: now)
         run(first, for: 2)
         panel.refusesLevel = true
@@ -623,7 +629,7 @@ final class BrightnessKeeperTests: XCTestCase {
 
     func testQuittingWaitsForALevelThatArrivesLate() {
         let keeper = keeper(isAutomatic: true)
-        keeper.begin(offset: 0, at: now)
+        begin(keeper)
         keeper.receive(source(0.9), at: now)
         run(keeper, for: 2)
         panel.refusesLevel = true
@@ -639,7 +645,7 @@ final class BrightnessKeeperTests: XCTestCase {
 
     func testRefusedLevelIsTriedAgain() {
         let keeper = keeper(isAutomatic: true)
-        keeper.begin(offset: 0, at: now)
+        begin(keeper)
         keeper.receive(source(0.9), at: now)
         run(keeper, for: 2)
         panel.refusesLevel = true
@@ -658,7 +664,7 @@ final class BrightnessKeeperTests: XCTestCase {
     func testALevelThatMovedIsNotGivenBackAnymore() {
         for isAutomatic in [true, false] {
             let keeper = keeper(isAutomatic: isAutomatic)
-            keeper.begin(offset: 0, at: now)
+            begin(keeper)
             keeper.receive(source(0.9), at: now)
             run(keeper, for: 2)
             panel.refusesLevel = true
@@ -674,7 +680,7 @@ final class BrightnessKeeperTests: XCTestCase {
 
     func testALevelThatMovedWhileTheAppWasClosedStays() {
         let first = keeper(isAutomatic: true)
-        first.begin(offset: 0, at: now)
+        begin(first)
         first.receive(source(0.9), at: now)
         run(first, for: 2)
         panel.refusesLevel = true
@@ -691,7 +697,7 @@ final class BrightnessKeeperTests: XCTestCase {
 
     func testAKeyEndsTheTries() {
         let keeper = keeper(isAutomatic: true)
-        keeper.begin(offset: 0, at: now)
+        begin(keeper)
         keeper.receive(source(0.9), at: now)
         run(keeper, for: 2)
         panel.refusesLevel = true
@@ -707,7 +713,7 @@ final class BrightnessKeeperTests: XCTestCase {
 
     func testALevelRefusedForGoodIsDropped() {
         let keeper = keeper(isAutomatic: true)
-        keeper.begin(offset: 0, at: now)
+        begin(keeper)
         keeper.receive(source(0.9), at: now)
         run(keeper, for: 2)
         panel.refusesLevel = true
@@ -719,14 +725,14 @@ final class BrightnessKeeperTests: XCTestCase {
 
     func testFollowingAgainKeepsALevelThatIsStillOwed() {
         let keeper = keeper(isAutomatic: true)
-        keeper.begin(offset: 0, at: now)
+        begin(keeper)
         keeper.receive(source(0.9), at: now)
         run(keeper, for: 2)
         panel.refusesLevel = true
         keeper.end(at: now)
         run(keeper, for: 3)
         panel.refusesLevel = false
-        keeper.begin(offset: 0, at: now)
+        begin(keeper)
         keeper.receive(source(0.8), at: now)
         XCTAssertEqual(disk, .init(saved: .init(level: 0.5, isAutomatic: true)))
         run(keeper, for: 3)
@@ -759,7 +765,7 @@ final class BrightnessKeeperTests: XCTestCase {
     /// Every second at first, then once a minute and when the screen wakes.
     func testAutomaticIsTriedAgainMoreAndMoreSlowly() {
         let keeper = keeper(isAutomatic: true)
-        keeper.begin(offset: 0, at: now)
+        begin(keeper)
         keeper.receive(source(0.9), at: now)
         run(keeper, for: 2)
         panel.ignoresSwitch = true
@@ -789,7 +795,7 @@ final class BrightnessKeeperTests: XCTestCase {
 
     func testQuittingDuringSleepKeepsWhereTheLevelWasLeft() {
         let first = keeper(isAutomatic: true)
-        first.begin(offset: 0, at: now)
+        begin(first)
         first.receive(source(0.9), at: now)
         run(first, for: 2)
         panel.refusesLevel = true
@@ -809,7 +815,7 @@ final class BrightnessKeeperTests: XCTestCase {
     /// macOS adapts in steps that are too small to see one by one.
     func testASlowDriftEndsTheTries() {
         let keeper = keeper(isAutomatic: true)
-        keeper.begin(offset: 0, at: now)
+        begin(keeper)
         keeper.receive(source(0.9), at: now)
         run(keeper, for: 2)
         panel.refusesLevel = true
@@ -826,7 +832,7 @@ final class BrightnessKeeperTests: XCTestCase {
 
     func testALevelThatMovedDuringSleepStays() {
         let keeper = keeper(isAutomatic: true)
-        keeper.begin(offset: 0, at: now)
+        begin(keeper)
         keeper.receive(source(0.9), at: now)
         run(keeper, for: 3)
         panel.isAsleep = true
@@ -843,13 +849,13 @@ final class BrightnessKeeperTests: XCTestCase {
     func testAnOlderLevelSurvivesASwitchThatFailsOrIsCalledOff() {
         for isCalledOff in [false, true] {
             let keeper = keeper(isAutomatic: true)
-            keeper.begin(offset: 0, at: now)
+            begin(keeper)
             keeper.receive(source(0.9), at: now)
             run(keeper, for: 2)
             panel.refusesLevel = true
             keeper.end(at: now)
             run(keeper, for: 3)
-            keeper.begin(offset: 0, at: now)
+            begin(keeper)
             panel.ignoresSwitch = true
             keeper.receive(source(0.8), at: now)
             if isCalledOff { keeper.receive(.noSource, at: now) }
@@ -921,7 +927,7 @@ final class BrightnessKeeperTests: XCTestCase {
 
     func testAutomaticThatCannotBeReadWhileSavingWasOn() {
         let keeper = keeper(isAutomatic: true)
-        keeper.begin(offset: 0, at: now)
+        begin(keeper)
         panel.isAutomatic = nil
         keeper.receive(source(0.8), at: now)
         XCTAssertEqual(disk.saved, .init(level: 0.5, isAutomatic: true))
@@ -936,7 +942,7 @@ final class BrightnessKeeperTests: XCTestCase {
         for isGone in [false, true] {
             let keeper = keeper(isAutomatic: true)
             if isGone { panel.isGone = true } else { (panel.isAsleep, panel.level) = (true, 0) }
-            keeper.begin(offset: 0, at: now)
+            begin(keeper)
             keeper.receive(source(0.7), at: now)
             keeper.receive(source(0.8), at: now)
             run(keeper, for: 5)
@@ -957,7 +963,7 @@ final class BrightnessKeeperTests: XCTestCase {
         for isDisconnect in [false, true] {
             let keeper = keeper(isAutomatic: true)
             panel.isAsleep = true
-            keeper.begin(offset: 0, at: now)
+            begin(keeper)
             keeper.receive(source(0.8), at: now)
             isDisconnect ? keeper.end(at: now) : keeper.receive(.noSource, at: now)
             panel.isAsleep = false
@@ -970,7 +976,7 @@ final class BrightnessKeeperTests: XCTestCase {
     func testFollowingByHandWaitsForTheScreen() {
         let keeper = keeper(isAutomatic: true)
         panel.refusesSwitch = true
-        keeper.begin(offset: 0, at: now)
+        begin(keeper)
         keeper.receive(source(0.8), at: now)
         run(keeper, for: 3)
         (panel.isAsleep, panel.level, panel.isAutomatic) = (true, 0, false)
@@ -985,7 +991,7 @@ final class BrightnessKeeperTests: XCTestCase {
     /// An ease from what a sleeping screen reads could begin at 0.
     func testEasesWaitForASleepingScreen() {
         let keeper = keeper(isAutomatic: false)
-        keeper.begin(offset: 0, at: now)
+        begin(keeper)
         keeper.receive(source(0.8), at: now)
         run(keeper, for: 3)
         (panel.isAsleep, panel.level) = (true, 0)
@@ -1002,7 +1008,7 @@ final class BrightnessKeeperTests: XCTestCase {
     func testAWaitingEaseIsDroppedWhenFollowingStops() {
         for isByHand in [false, true] {
             let keeper = keeper(isAutomatic: true)
-            keeper.begin(offset: 0, at: now)
+            begin(keeper)
             keeper.receive(source(0.8), at: now)
             run(keeper, for: 3)
             (panel.isAsleep, panel.level) = (true, 0)
@@ -1020,7 +1026,7 @@ final class BrightnessKeeperTests: XCTestCase {
     /// Right after waking, the level may still be on its way up.
     func testALevelRightAfterWakingIsNotBelieved() {
         let keeper = keeper(isAutomatic: false)
-        keeper.begin(offset: 0, at: now)
+        begin(keeper)
         keeper.receive(source(0.8), at: now)
         run(keeper, for: 3)
         (panel.isAsleep, panel.level) = (true, 0)
@@ -1035,7 +1041,7 @@ final class BrightnessKeeperTests: XCTestCase {
     /// What it reads while asleep doesn't prove that the level arrived.
     func testALevelGivenBackDuringSleepIsCheckedAfterwards() {
         let keeper = keeper(isAutomatic: false)
-        keeper.begin(offset: 0, at: now)
+        begin(keeper)
         keeper.receive(source(0.8), at: now)
         run(keeper, for: 2)
         panel.isAsleep = true
@@ -1055,5 +1061,84 @@ final class BrightnessKeeperTests: XCTestCase {
         XCTAssertEqual(BrightnessNote(stored: nil), .init())
         XCTAssertEqual(BrightnessNote(stored: Data("text".utf8)), .init())
         XCTAssertNil(BrightnessNote().stored)
+    }
+
+    // MARK: Found while wiring it in
+
+    /// Automatic brightness decides again from then on.
+    func testAnEaseEndsWithFollowing() {
+        let keeper = keeper(isAutomatic: true)
+        begin(keeper)
+        keeper.receive(source(0.9), at: now)
+        run(keeper, for: 0.3)
+        keeper.receive(.noSource, at: now)
+        let level = panel.level!
+        (panel.isAsleep, panel.level) = (true, 0)
+        run(keeper, for: 5)
+        (panel.isAsleep, panel.level) = (false, level)
+        panel.calls = []
+        run(keeper, for: 5)
+        XCTAssertFalse(panel.setsLevel)
+        XCTAssertEqual(panel.level, level)
+        XCTAssertEqual(panel.isAutomatic, true)
+    }
+
+    /// A press from before the sleep must not move the level hours later.
+    func testAnInterruptedKeyIsForgotten() {
+        let keeper = keeper(isAutomatic: true)
+        begin(keeper)
+        keeper.receive(.step(count: 1, fine: false), at: now)
+        run(keeper, for: 0.05)
+        (panel.isAsleep, panel.level) = (true, 0)
+        run(keeper, for: 5)
+        (panel.isAsleep, panel.level) = (false, 0.5)
+        panel.calls = []
+        run(keeper, for: 5)
+        XCTAssertFalse(panel.setsLevel)
+    }
+
+    func testQuittingRightAfterWakingKeepsALevelJustChosen() {
+        let keeper = keeper(isAutomatic: false)
+        begin(keeper)
+        keeper.receive(source(0.8), at: now)
+        run(keeper, for: 2)
+        panel.refusesLevel = true
+        keeper.end(at: now)
+        run(keeper, for: 2)
+        XCTAssertEqual(disk.saved?.leftAt, 0.8)
+        panel.refusesLevel = false
+        panel.isAsleep = true
+        run(keeper, for: 3)
+        (panel.isAsleep, panel.level) = (false, 0.3)
+        keeper.giveBackNow {}
+        XCTAssertEqual(panel.level, 0.3)
+        XCTAssertEqual(disk, .init())
+    }
+
+    /// A Mac that connects wakes the screen, whose level then still rises.
+    func testARisingLevelIsNotSaved() {
+        let keeper = keeper(isAutomatic: true)
+        panel.level = 0.02
+        keeper.begin(offset: 0, at: now)
+        keeper.receive(source(0.8), at: now)
+        for level in [0.02, 0.1, 0.3, 0.5] {
+            panel.level = level
+            XCTAssertEqual(panel.calls, [])
+            run(keeper, for: 0.9)
+        }
+        run(keeper, for: 5)
+        XCTAssertEqual(disk.saved, .init(level: 0.5, isAutomatic: true))
+        XCTAssertEqual(panel.level, 0.8)
+        XCTAssertEqual(keeper.offset, 0)
+    }
+
+    func testAKeyDoesNotStartFromARisingLevel() {
+        let keeper = keeper(isAutomatic: true)
+        panel.level = 0.02
+        keeper.begin(offset: 0, at: now)
+        keeper.receive(.step(count: 1, fine: false), at: now)
+        panel.level = 0.5
+        run(keeper, for: 5)
+        XCTAssertEqual(panel.level, 0.5)
     }
 }

@@ -60,9 +60,10 @@ public final class BrightnessKeeper {
     /// Wait until the screen can be read.
     private var waitingSource: BrightnessMessage?
     private var waitingEase: (level: Double, time: TimeInterval)?
-    /// The screen can be read now, and at the poll before. Right after waking, the level may still be on its way.
+    /// Two polls in a row read about the same level, and none has failed since. Right after waking, it may still be on its way.
     private var isReadable = false
-    private var couldRead = false
+    /// What the last poll read.
+    private var lastReading: Double?
     /// When to read whether automatic brightness is off or on, after the app switched it.
     private var offCheck, onCheck: TimeInterval?
     /// What automatic brightness is if only the app touched it. Another reading was the user.
@@ -85,7 +86,8 @@ public final class BrightnessKeeper {
 
     /// Gives back what the last run left behind. Don't let a Mac in before `isReady`.
     public func start(at now: TimeInterval) {
-        noteReadable()
+        lastReading = awakeLevel
+        isReadable = lastReading != nil
         if note.saved != nil { restore(at: now) } else if note.owesAutomatic { turnAutomaticOn(at: now) }
     }
 
@@ -104,13 +106,17 @@ public final class BrightnessKeeper {
     /// A Mac is connected, for which the user chose `offset`.
     public func begin(offset: Double, at now: TimeInterval) {
         if policy != nil { end(at: now) }
-        if !isPolling { noteReadable() }
+        // The Mac may just have woken the screen, so this reading alone isn't believed.
+        if !isPolling, ease == nil {
+            lastReading = awakeLevel
+            isReadable = false
+        }
         automaticReading = panel.isAutomatic
         // While it is being given back, the reading is still the old one.
         expectedAutomatic = note.owesAutomatic ? true : isGivingBack ? note.saved?.isAutomatic ?? automaticReading : automaticReading
         policy = BrightnessPolicy(offset: offset, automaticIsOn: expectedAutomatic ?? false)
         // The one known before a sleep could be from long ago.
-        knownLevel = ease?.target ?? awakeLevel
+        knownLevel = ease?.target ?? steadyLevel
         nextPoll = now + Self.second
         reported = nil
         report()
@@ -134,6 +140,10 @@ public final class BrightnessKeeper {
         case .noSource:
             waitingSource = nil
             waitingEase = nil
+            if policy?.following == .following, ease != nil {
+                ease = nil
+                levelCheckStart = now + Self.settling
+            }
             handle(.noSource, at: now)
         case .step(let count, let isFine):
             // From the middle of an ease, fast presses would move less than a step each.
@@ -154,7 +164,8 @@ public final class BrightnessKeeper {
         waitingSource = nil
         waitingEase = nil
         isRestoring = false
-        if let level = note.saved?.level, !dropLevelIfMoved() {
+        // No time to wait for a second reading.
+        if let level = note.saved?.level, !dropLevelIfMoved(from: awakeLevel) {
             let before = awakeLevel ?? note.saved?.leftAt ?? knownLevel
             let hasArrived = waitUntil({ awakeLevel.map { Self.isNear($0, level) } ?? false }, trying: { set(level) }, pause)
             hasArrived ? dropLevel() : (note.saved?.leftAt = awakeLevel ?? before)
@@ -220,8 +231,9 @@ public final class BrightnessKeeper {
     /// Finds what the user did on the iMac.
     private func poll(at now: TimeInterval) {
         let wasReadable = isReadable
-        isReadable = awakeLevel != nil && couldRead
-        couldRead = awakeLevel != nil
+        let reading = awakeLevel
+        isReadable = reading.map { level in wasReadable || lastReading.map { Self.isNear(level, $0) } == true } ?? false
+        lastReading = reading
         if isReadable, !wasReadable { nextSlowTry = now }
         automaticReading = panel.isAutomatic
         // While it is being given back, another reading is still the app's doing, so the policy must not hear of it.
@@ -311,7 +323,7 @@ public final class BrightnessKeeper {
         isGivingBack = true
         levelTries = 0
         automaticTries = 0
-        if note.saved?.level != nil, !dropLevelIfMoved() { startGivingLevelBack(at: now) }
+        if note.saved?.level != nil, !dropLevelIfMoved(from: steadyLevel) { startGivingLevelBack(at: now) }
         isRestoring = ease != nil
         if !isRestoring { finishRestoring(at: now) }
     }
@@ -359,7 +371,7 @@ public final class BrightnessKeeper {
         guard isGivingBack, ease == nil, canSet, let level = note.saved?.level, let present = awakeLevel else { return false }
         if Self.isNear(present, level) || levelTries >= Self.mostTries {
             dropLevel()
-        } else if !dropLevelIfMoved() {
+        } else if !dropLevelIfMoved(from: present) {
             startGivingLevelBack(at: now)
             if ease == nil { checkLevel() }
         }
@@ -367,8 +379,8 @@ public final class BrightnessKeeper {
     }
 
     /// The user, or macOS once automatic brightness is on again, has moved it since. Then it is no longer the app's to set.
-    private func dropLevelIfMoved() -> Bool {
-        guard canSet, let leftAt = note.saved?.leftAt, let present = awakeLevel, !Self.isNear(present, leftAt) else { return false }
+    private func dropLevelIfMoved(from present: Double?) -> Bool {
+        guard let leftAt = note.saved?.leftAt, let present, !Self.isNear(present, leftAt) else { return false }
         dropLevel()
         return true
     }
@@ -467,14 +479,12 @@ public final class BrightnessKeeper {
     // MARK: The level
 
     /// Where the level is, or will be after the running or waiting ease. Without a reading, it is the last one known before.
-    private var restingLevel: Double? { ease?.target ?? waitingEase?.level ?? awakeLevel ?? knownLevel }
+    private var restingLevel: Double? { ease?.target ?? waitingEase?.level ?? steadyLevel ?? knownLevel }
 
-    private var canSet: Bool { isReadable && awakeLevel != nil }
+    private var canSet: Bool { steadyLevel != nil }
 
-    private func noteReadable() {
-        couldRead = awakeLevel != nil
-        isReadable = couldRead
-    }
+    /// Nil while the level may still be on its way.
+    private var steadyLevel: Double? { isReadable ? awakeLevel : nil }
 
     /// What a sleeping screen reads says nothing.
     private var awakeLevel: Double? { panel.isAsleep ? nil : panel.level }
@@ -492,7 +502,11 @@ public final class BrightnessKeeper {
     /// The screen fell asleep or is gone.
     private func interrupt(_ running: BrightnessEase, at now: TimeInterval) {
         ease = nil
-        guard isGivingBack else { return waitingEase = (running.target, running.duration) }
+        guard isGivingBack else {
+            // After following or a key, nobody waits for the rest of it any more.
+            if policy?.following == .following { waitingEase = (running.target, running.duration) }
+            return
+        }
         // Until here, the app moved it.
         levelBeforeTry = knownLevel
         if isRestoring { finishRestoring(at: now) } else { checkLevel() }
