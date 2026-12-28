@@ -182,7 +182,7 @@ The stages overlap now, because a frame goes out in parts.
 
 ## Full-screen motion, comparing only a sample
 
-Measured on December 28, 2026 with `746810c`, set up as in the section above. In full motion the sender now compares about 6% of the tiles, and sends the others without comparing or copying them.
+The next section has newer numbers. Measured on December 28, 2026 with `746810c`, set up as in the section above. In full motion the sender now compares about 6% of the tiles, and sends the others without comparing or copying them.
 
 | Content | Sent | Shown | Delay | Since delivery | CPU sender / receiver |
 |---|---|---|---|---|---|
@@ -220,3 +220,38 @@ The confirmation takes 50 to 66 ms, but the picture is on the screen about 50 ms
 | 3 | 12.2 ms | 62.6 ms |
 | 4 | 6.2 ms | 56.8 ms |
 | 5 | 6.1 ms | 56.2 ms |
+
+## Full-screen motion, no draws right before a refresh
+
+Measured on December 28, 2026 with `98f8204`, set up as above. One run each.
+
+| Content | Sent | Shown | Seconds below 55 shown | Delay | Seconds with a median above 30 ms | Worst frame | Since delivery | CPU sender / receiver |
+|---|---|---|---|---|---|---|---|---|
+| Clip that changes every pixel, 60 s | 58 to 62 fps | 55 to 61 fps, mean 58.4 | 0 of 58 | 11 to 31 ms, median 20 | 1 of 58 (30.9 ms) | 52 ms | 26 to 43 ms | 75% / 121% |
+| Scrolling the full screen, 24 s | 59 to 61 fps | 56 to 60 fps, mean 58.5 | 0 of 20 | 10 to 25 ms, median 15 | 0 of 20 | 50 ms | 26 to 40 ms | 100% / 106% |
+| Part of the screen moves, 12 s | 59 to 60 fps | 58 to 61 fps, mean 59.8 | 0 of 8 | 14 to 16 ms, median 16 | 0 of 8 | 31 ms | 30 to 32 ms | 132% / 71% |
+
+- **The 60 seconds:** one switch to NV12, none back until the pause. In 44 of 58 seconds at least one frame took longer than 30 ms. Since delivery, the median was above 30 ms in 44 of 58 seconds.
+- **The pause:** first full-color frame after 0.28 seconds, and after 0.24 seconds in a run with `--verify`. There the paused picture was a `match`: 10 `match`, 0 `MISMATCH`.
+- **GPU in use** during the clip: 53% on the MacBook, 8% on the iMac.
+
+### Why frames were lost on the iMac
+
+A trace of every frame on the iMac showed it, in a run of 40 seconds:
+
+- **A draw 0.5 to 2 ms before a refresh often misses the next refresh too.** It is too late for the one that is coming, but it should be in time for the one after. In three runs, 139 of 294 such draws missed that as well. Draws at other times rarely did.
+- **Then a frame is dropped to catch up.** The frames after it wait one refresh longer, until `DrawSchedule` lets one be replaced. That was so for 95 of the 96 lost frames.
+- **The clocks of the two Macs drift.** The iMac refreshes every 16.671 ms, and frames came every 16.658 to 16.667 ms. So the time between arrival and refresh moves by 0.3 to 0.8 ms a second, and goes once around in 21 to 63 seconds. That is why whole seconds were good or bad, and runs differed.
+- **Now such a frame is drawn 0.5 ms after the refresh.** It couldn't have made that refresh anyway.
+
+Old and new receiver in turns, the clip for 25 seconds, 20 of them counted:
+
+| Receiver | Never drawn | Shown, mean | Seconds below 55 | Seconds with a median above 30 ms |
+|---|---|---|---|---|
+| Old | 63 and 56 | 56.4 and 56.6 fps | 4 and 4 | 3 and 2 |
+| New | 38 and 10 | 57.6 and 59.1 fps | 1 and 0 | 1 and 1 |
+
+In the new receiver's one second below 55, the sender itself paused for 0.18 seconds.
+
+**Not done:** frames are still dropped when they arrive 4 to 9 ms before a refresh. Not catching up there would save most of them, 35 down to 3 in a replay of the worst run, for up to 1.4 ms more delay in the median. The delay has no room for that.
+
