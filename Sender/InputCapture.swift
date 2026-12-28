@@ -331,9 +331,15 @@ final class InputCapture: @unchecked Sendable {
 
     private func perform(_ commands: [InputControl.Command], nanos: UInt64 = DispatchTime.now().uptimeNanoseconds) {
         for command in commands {
-            if case .send(let event) = command {
+            switch command {
+            case .send(let event):
                 channel?.send(event, nanos: nanos, onSent: onSent)
-            } else {
+            case .wait(let time):
+                thread.after(time) { [weak self] in
+                    guard let self else { return }
+                    self.perform(self.control.goOn(at: LoopThread.seconds))
+                }
+            case .ended, .removeTap:
                 if later.isEmpty { thread.perform { [weak self] in self?.doLater() } }
                 later.append(command)
             }
@@ -347,7 +353,7 @@ final class InputCapture: @unchecked Sendable {
             switch command {
             case .ended(let reason): ended(reason)
             case .removeTap: removeTap()
-            case .send: break
+            case .send, .wait: break
             }
         }
     }

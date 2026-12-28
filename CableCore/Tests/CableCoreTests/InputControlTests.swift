@@ -352,6 +352,18 @@ final class InputControlTests: XCTestCase {
 
     // MARK: Swipes as shortcuts
 
+    /// What goes over from now until the shortcut is over, and how long that takes.
+    private func rest(_ c: inout InputControl, _ first: [InputControl.Command], at time: TimeInterval) -> ([InputControl.Command], TimeInterval) {
+        var sent = first, now = time
+        while case .wait(let pause)? = sent.last {
+            sent.removeLast()
+            XCTAssertEqual(c.goOn(at: now + pause / 2), [], "too early")
+            now += pause
+            sent += c.goOn(at: now)
+        }
+        return (sent, now - time)
+    }
+
     func testASwipeBecomesOneShortcutAtItsEnd() {
         for (kind, amount, arrow) in [(GestureKind.swipeSideways, 0.3, Self.right), (.swipeSideways, -0.3, Self.left),
                                       (.swipeUpDown, 0.3, Self.up), (.swipeUpDown, -0.3, Self.down)] {
@@ -361,17 +373,59 @@ final class InputControlTests: XCTestCase {
                 XCTAssertFalse(answer.passes)
                 XCTAssertEqual(answer.commands, [])
             }
-            let expected = strokes([(Self.control, true), (arrow, true), (arrow, false), (Self.control, false)])
-            XCTAssertEqual(catchIt(&c, gesture(kind, .ended, amount)).commands, expected)
+            let first = catchIt(&c, gesture(kind, .ended, amount)).commands
+            XCTAssertEqual(first, strokes([(Self.control, true)]) + [.wait(0.01)], "macOS can miss keys that are not held")
+            let (sent, seconds) = rest(&c, first, at: 0.1)
+            XCTAssertEqual(sent, strokes([(Self.control, true), (arrow, true), (arrow, false), (Self.control, false)]))
+            XCTAssertEqual(seconds, 0.04, accuracy: 0.001)
+            XCTAssertEqual(c.goOn(at: 0.3), [])
             XCTAssertEqual(c.end(.app, at: 0.2), [.ended(.app), .send(.releaseAll), .removeTap])
         }
+    }
+
+    /// The iMac lets go of what is down then.
+    func testControlThatEndsDuringAShortcutSendsNoMoreOfIt() {
+        for steps in 0 ... 2 {
+            var c = sharing([], [.swipeSideways])
+            _ = catchIt(&c, gesture(.swipeSideways, .began))
+            _ = catchIt(&c, gesture(.swipeSideways, .ended, 0.5))
+            for step in 0 ..< steps { XCTAssertFalse(c.goOn(at: 0.13 + Double(step) * 0.03).isEmpty) }
+            XCTAssertEqual(c.end(.app, at: 0.2), [.ended(.app), .send(.releaseAll), .removeTap])
+            XCTAssertEqual(c.goOn(at: 0.3), [])
+        }
+    }
+
+    /// Otherwise the iMac would take it together with Control.
+    func testTheNextKeyOrClickWaitsForTheWholeShortcut() {
+        let keys = strokes([(Self.right, true), (Self.right, false), (Self.control, false)])
+        for (captured, event) in [key(true), (.button(0, isDown: true), .button(number: 0, isDown: true, clickCount: 1)), scroll(.began)] {
+            var c = sharing([], [.swipeSideways])
+            _ = catchIt(&c, gesture(.swipeSideways, .began))
+            _ = catchIt(&c, gesture(.swipeSideways, .ended, 0.5))
+            XCTAssertEqual(c.captured(captured, event, at: 0.101).commands, keys + [.send(event)])
+            XCTAssertEqual(c.goOn(at: 0.2), [])
+        }
+        var c = sharing([], [.swipeSideways])
+        _ = catchIt(&c, gesture(.swipeSideways, .began))
+        _ = catchIt(&c, gesture(.swipeSideways, .ended, 0.5))
+        XCTAssertEqual(c.captured(.move, .move(dx: 1, dy: 0), at: 0.101).commands, [.send(.move(dx: 1, dy: 0))])
+        XCTAssertEqual(c.capsLock(isOn: true, at: 0.102).commands.dropLast(), keys[...])
+    }
+
+    /// In case the app is not called in time.
+    func testATickGoesOnWithAShortcut() {
+        var c = sharing([], [.swipeSideways])
+        _ = catchIt(&c, gesture(.swipeSideways, .began))
+        _ = catchIt(&c, gesture(.swipeSideways, .ended, 0.5))
+        XCTAssertTrue(c.tick(at: 0.15).contains(strokes([(Self.right, true)])[0]))
     }
 
     func testTheEndMayCarryNoAmount() {
         var c = sharing([], [.swipeSideways])
         _ = catchIt(&c, gesture(.swipeSideways, .began))
         _ = catchIt(&c, gesture(.swipeSideways, .changed, -0.3))
-        XCTAssertEqual(catchIt(&c, gesture(.swipeSideways, .ended)).commands[1], strokes([(Self.left, true)])[0])
+        let first = catchIt(&c, gesture(.swipeSideways, .ended)).commands
+        XCTAssertEqual(rest(&c, first, at: 0.1).0[1], strokes([(Self.left, true)])[0])
         _ = catchIt(&c, gesture(.swipeSideways, .began))
         XCTAssertEqual(catchIt(&c, gesture(.swipeSideways, .ended)).commands, [], "no direction, and not that of the one before")
     }
@@ -392,7 +446,8 @@ final class InputControlTests: XCTestCase {
         var c = sharing([], [.swipeSideways])
         _ = c.captured(.key(Self.control, isDown: true), .key(usage: Self.control, isDown: true, isRepeat: false), at: 0.1)
         _ = catchIt(&c, gesture(.swipeSideways, .began))
-        XCTAssertEqual(catchIt(&c, gesture(.swipeSideways, .ended, 0.5)).commands, strokes([(Self.right, true), (Self.right, false)]))
+        let first = catchIt(&c, gesture(.swipeSideways, .ended, 0.5)).commands
+        XCTAssertEqual(rest(&c, first, at: 0.1).0, strokes([(Self.right, true), (Self.right, false)]))
     }
 }
 

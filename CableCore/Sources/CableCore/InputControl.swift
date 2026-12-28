@@ -30,6 +30,8 @@ public struct InputControl: Sendable {
         /// Give this Mac its pointer back. It comes before everything else that belongs to the end.
         case ended(End)
         case send(InputEvent)
+        /// Call `goOn` after this time.
+        case wait(TimeInterval)
         /// Nothing has to be kept from this Mac any more.
         case removeTap
     }
@@ -50,6 +52,9 @@ public struct InputControl: Sendable {
     private static let controlKeys: [UInt32] = [0x0700E0, 0x0700E4]
     private static let rightArrow: UInt32 = 0x07004F, leftArrow: UInt32 = 0x070050
     private static let downArrow: UInt32 = 0x070051, upArrow: UInt32 = 0x070052
+    /// How long Control and the arrow key are down before the next step of a shortcut. macOS can miss keys that nobody holds.
+    /// GlassPad holds them for 6 and 16 ms, but its keys don't come over a network, where two can arrive closer together.
+    private static let controlHold: TimeInterval = 0.01, arrowHold: TimeInterval = 0.02
 
     public var isControlling: Bool { router.isControlling }
     /// From `begin` to `removeTap`.
@@ -63,6 +68,9 @@ public struct InputControl: Sendable {
     /// Of the swipe that becomes a shortcut, as far as it is known.
     private var swipe: (kind: GestureKind, amount: Double)?
     private var controlHeld: Set<UInt32> = []
+    /// The rest of a shortcut, each with the time since the one before it.
+    private var strokes: [(event: InputEvent, pause: TimeInterval)] = []
+    private var strokeTime: TimeInterval = 0
     private var heardTime: TimeInterval = 0, aliveTime: TimeInterval = 0, endTime: TimeInterval = 0
     /// After the end, the last sign that a held key is still down.
     private var keyTime: TimeInterval = 0
@@ -85,6 +93,7 @@ public struct InputControl: Sendable {
         phases = GesturePhases()
         swipe = nil
         controlHeld = []
+        strokes = []
         heardTime = time
         aliveTime = time
         limitTime = limit.map { time + $0 }
@@ -99,7 +108,11 @@ public struct InputControl: Sendable {
         switch decision {
         case .toIMac:
             switch event {
-            case .gesture(let step): commands += gestured(step).map { .send($0) }
+            case .key, .button, .scroll: commands += finishStrokes()
+            default: break
+            }
+            switch event {
+            case .gesture(let step): commands += gestured(step, at: time)
             case .scroll(let step):
                 scroll.note(step)
                 commands.append(.send(.scroll(step)))
@@ -125,7 +138,22 @@ public struct InputControl: Sendable {
     public mutating func capsLock(isOn: Bool, at time: TimeInterval) -> Answer {
         let commands = checkTimes(at: time)
         guard isControlling else { return (true, commands) }
-        return (false, commands + [.send(Self.capsLock(isOn: isOn))])
+        return (false, commands + finishStrokes() + [.send(Self.capsLock(isOn: isOn))])
+    }
+
+    /// The next part of a shortcut that a swipe became.
+    public mutating func goOn(at time: TimeInterval) -> [Command] {
+        // A timer can be a little early.
+        guard let next = strokes.first, time - strokeTime >= next.pause - 0.001 else { return [] }
+        strokes.removeFirst()
+        strokeTime = time
+        return [.send(next.event)] + (strokes.first.map { [.wait($0.pause)] } ?? [])
+    }
+
+    /// The next key or click isn't meant to go with Control.
+    private mutating func finishStrokes() -> [Command] {
+        defer { strokes = [] }
+        return strokes.map { .send($0.event) }
     }
 
     /// Anything came from the iMac.
@@ -141,6 +169,7 @@ public struct InputControl: Sendable {
             aliveTime = time
             commands.append(.send(.alive))
         }
+        commands += goOn(at: time)
         return commands + removeTapIfDone(at: time)
     }
 
@@ -179,20 +208,22 @@ public struct InputControl: Sendable {
         endTime = time
         keyTime = time
         gestureTime = time
+        // The iMac lets go of what is down.
+        strokes = []
         let last = phases.cancelOpen().map(InputEvent.gesture) + (scroll.cancel().map { [.scroll($0)] } ?? [])
         return [.ended(reason)] + (last + [.releaseAll]).map { .send($0) }
     }
 
     /// What the iMac gets for one step. A step that belongs to no whole gesture is for nobody.
-    private mutating func gestured(_ step: GestureStep) -> [InputEvent] {
+    private mutating func gestured(_ step: GestureStep, at time: TimeInterval) -> [Command] {
         switch gestures.way(of: step.kind) {
-        case .steps: return phases.accept(step).map(InputEvent.gesture)
-        case .shortcut: return shortcut(step)
+        case .steps: return phases.accept(step).map { .send(.gesture($0)) }
+        case .shortcut: return shortcut(step, at: time)
         case nil: return []
         }
     }
 
-    private mutating func shortcut(_ step: GestureStep) -> [InputEvent] {
+    private mutating func shortcut(_ step: GestureStep, at time: TimeInterval) -> [Command] {
         if step.phase == .began { swipe = (step.kind, 0) }
         guard let begun = swipe, begun.kind == step.kind else { return [] }
         // The last step may carry nothing.
@@ -202,10 +233,13 @@ public struct InputControl: Sendable {
         let isSideways = step.kind == .swipeSideways
         let arrow = amount > 0 ? (isSideways ? Self.rightArrow : Self.upArrow) : (isSideways ? Self.leftArrow : Self.downArrow)
         func key(_ usage: UInt32, _ isDown: Bool) -> InputEvent { .key(usage: usage, isDown: isDown, isRepeat: false) }
-        let press = [key(arrow, true), key(arrow, false)]
+        let before = finishStrokes(), control = Self.controlKeys[0]
+        strokes = [(key(arrow, true), Self.controlHold), (key(arrow, false), Self.arrowHold)]
+        strokeTime = time
         // The user's own stays down until they let it go.
-        guard controlHeld.isEmpty else { return press }
-        return [key(Self.controlKeys[0], true)] + press + [key(Self.controlKeys[0], false)]
+        guard controlHeld.isEmpty else { return before + [.send(strokes.removeFirst().event), .wait(Self.arrowHold)] }
+        strokes.append((key(control, false), Self.controlHold))
+        return before + [.send(key(control, true)), .wait(Self.controlHold)]
     }
 
     private mutating func removeTapIfDone(at time: TimeInterval) -> [Command] {

@@ -38,6 +38,13 @@ final class LoopThread: @unchecked Sendable {
         return timer
     }
 
+    /// Calls `action` there once, after `delay` seconds. Call it on this thread.
+    func after(_ delay: TimeInterval, _ action: @escaping () -> Void) {
+        let timer = Timer(timeInterval: delay, repeats: false) { _ in action() }
+        timer.tolerance = 0
+        RunLoop.current.add(timer, forMode: .common)
+    }
+
     /// Ends the thread after everything that was given before.
     func stop() {
         perform { CFRunLoopStop(CFRunLoopGetCurrent()) }
