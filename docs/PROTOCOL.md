@@ -157,7 +157,7 @@ A frame may also be split into several messages, see [Frames in parts](#frames-i
 
 | Offset | Size      | Field        | Value                                                    |
 |--------|-----------|--------------|----------------------------------------------------------|
-| 0      | 4         | frame number | Unsigned 32-bit                                          |
+| 0      | 4         | frame number | Unsigned 32-bit, above the one of the frame before       |
 | 4      | 1         | pixel format | 0 = BGR24, 1 = NV12 full range, BT.709 matrix            |
 | 5      | 1         | flags        | 1 = keyframe, 2 = more parts follow, 3 = both; otherwise 0 |
 | 6      | 2         | tile size    | 64                                                       |
@@ -171,6 +171,8 @@ A frame may also be split into several messages, see [Frames in parts](#frames-i
 The payload ends with the last tile byte.
 
 A keyframe holds every tile of the picture, so it needs no earlier frame.
+
+Frame numbers only have to rise. The receiver accepts gaps between them, and a gap doesn't mean that a frame is missing.
 
 ### Size of the picture
 
@@ -445,7 +447,8 @@ the position of the system's own brightness slider, from 0 to 1.
 - After each `display`, the sender sends its present `source` or a `noSource`. While following, it sends each new level, at most 20
   a second and always the newest, but none while its screen sleeps. After waking it sends the present one again.
 - `paused` ends with a `noSource` and a new `source`. The sender answers `paused` with a `noSource`, and sends no `source`, also not
-  in later connections, until its user wants to follow again or the receiver's `automatic` is `off`. `failed` ends when the user turns automatic brightness off.
+  in later connections, until its user wants to follow again or the receiver's `automatic` is `off`. `failed` ends when the user
+  turns automatic brightness off.
 - The receiver turns its automatic brightness off only for a `source`, and gives everything back after `idle`, after `hideDisplay`,
   after `goodbye`, and 10 seconds after a lost connection unless the same sender is back by then. Without a `source` or a
   `step`, it changes nothing.
