@@ -31,6 +31,9 @@ final class SenderChannel: @unchecked Sendable {
 
     private struct State {
         var hasEnded = false
+        /// Says goodbye, and waits for the iMac to close the connection. Set together with `hasEnded`, because `read` would
+        /// otherwise stop in between.
+        var isLeaving = false
         var lastFrame: UInt32 = 0
         var onAck: ((UInt32, UInt64) -> Void)?
         var isForInput = false
@@ -59,10 +62,11 @@ final class SenderChannel: @unchecked Sendable {
     private var readiness: InputReadiness?
     /// The iMac heard of the mode `input` in this connection, so it may answer.
     private var hasAskedForInput = false
-    /// Said goodbye, and waits for the iMac to close the connection.
-    private var isLeaving = false
     private var silence = Silence(from: 0)
     private var timer: DispatchSourceTimer?
+    /// Without a window, macOS would slow the timer down, and the iMac would hear nothing for too long. The Mac still sleeps by
+    /// itself.
+    private var activity: NSObjectProtocol?
 
     /// `connection` is ready.
     init(_ connection: NWConnection, to iMac: Peer, panel: PixelSize, keys: SessionKeys) {
@@ -98,6 +102,7 @@ final class SenderChannel: @unchecked Sendable {
         }
         network.async { [self] in
             guard !hasEnded else { return }
+            activity = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep, reason: "Connected to the iMac")
             silence = Silence(from: Self.seconds)
             let timer = DispatchSource.makeTimerSource(queue: network)
             timer.schedule(deadline: .now(), repeating: Silence.heartbeatInterval, leeway: .milliseconds(50))
@@ -129,6 +134,7 @@ final class SenderChannel: @unchecked Sendable {
     private func finish(isLeaving: Bool = false) -> Bool {
         let isFirst = state.withLockUnchecked { state in
             defer {
+                if !state.hasEnded { state.isLeaving = isLeaving }
                 state.hasEnded = true
                 state.onAck = nil
                 state.onInput = nil
@@ -139,11 +145,12 @@ final class SenderChannel: @unchecked Sendable {
         network.async { [self] in
             timer?.cancel()
             timer = nil
+            activity.map(ProcessInfo.processInfo.endActivity)
+            activity = nil
             guard isLeaving else {
                 unsent = []
                 return connection.cancel()
             }
-            self.isLeaving = true
             // The iMac would take a goodbye in the middle of a message for a part of it.
             let rest = isInMessage ? (unsent.firstIndex(where: \.endsMessage) ?? -1) + 1 : 0
             unsent.removeSubrange(rest...)
@@ -214,7 +221,7 @@ final class SenderChannel: @unchecked Sendable {
             let time = DispatchTime.now().uptimeNanoseconds
             guard let self else { return }
             self.network.async {
-                if self.isLeaving {
+                if self.state.withLockUnchecked({ $0.isLeaving }) {
                     // Closing with unread data would reset the connection, and the iMac might then miss the goodbye.
                     return isComplete || error != nil ? self.connection.cancel() : self.read()
                 }
