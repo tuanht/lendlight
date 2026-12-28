@@ -634,7 +634,7 @@ Rules of `DisplaySizePolicy`. macOS doesn't say who changed a size, so the time 
 
 `toSend` returns the drawn size when it fits the panel. Otherwise it shrinks it to fit, keeping the shape, rounded to even numbers. `place` centers the picture on the panel as large as it fits.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```swift
 func testDefaultIsChosenWhenMacOSStartsIn1x() {
@@ -667,7 +667,7 @@ func testGridForLargerText()                    // 3200 x 1800: 50 x 29 tiles, a
 
 `retina(w, h)` is a `ShownSize` with twice as many pixels as points, `plain` one with the same number, and `settledAtDefault()` the policy after the first test.
 
-- [ ] **Step 2:** Run `swift test --package-path CableCore --filter "DisplaySizePolicyTests|StreamSizeTests"`, expected to fail to compile. Implement, then run again, expected to pass.
+- [x] **Step 2:** Run `swift test --package-path CableCore --filter "DisplaySizePolicyTests|StreamSizeTests"`, expected to fail to compile. Implement, then run again, expected to pass.
 - [x] **Step 3:** `DisplaySizeWatcher`: on `CGDisplayRegisterReconfigurationCallback`, and once a second during the 5 seconds after a disturbance, read `CGDisplayCopyDisplayMode` of the virtual display and pass it to the policy. Pass `disturbed` when the display is created, on `screensDidWake`, and when the set of screens or their mirroring changes. Carry out `select` with `VirtualDisplay.select`, and keep `save` in `UserDefaults` under the iMac's public key.
 - [x] **Step 4:** On `capture`, `ScreenCapture.setSize` updates the running stream with `updateConfiguration`. It drops every frame until one arrives with the new size, and treats that one as changed everywhere, because WebRTC's authors found that the change list is wrong right after a new configuration. `StreamSender` then makes a new `TileGrid` and `TileComparer`, calls `FramePacer.reset(all:)` and sends a keyframe. If no frame comes within half a second, as on a still screen, restart the stream.
 - [x] **Step 5:** While macOS shrinks the picture, map the changed areas to the sent size and grow each by 2 pixels, because shrinking spreads a change to its neighbors. Extend `--capture-test` to all five sizes and print the raw rectangles next to `contentRect` and `contentScale`, since it isn't clear which size they refer to.
@@ -675,7 +675,7 @@ func testGridForLargerText()                    // 3200 x 1800: 50 x 29 tiles, a
 - [x] **Step 6b (Tuan compares):** In the first test on December 28, Tuan found 2048 x 1152 a bit blurry in Lendlight, but sharp as the iMac's own setting. At that point macOS still enlarged the picture on the MacBook. Build two ways behind a hidden flag, show Tuan the same small text in both and next to the iMac's own desktop, and keep the better one:
   - **Shader:** the bicubic drawing from step 6.
   - **The iMac's own scaling:** while the picture shows, set the iMac's screen to the same size in points with a `CGDisplayConfigRef` completed as `kCGConfigureForAppOnly`, so macOS undoes it when the app ends, also after a crash. Draw the 4096 x 2304 pixels 1:1. This should take the same path as the iMac's own setting. Put the iMac's size back when the picture hides or the connection ends. Check that windows on the iMac's desktop are where they were.
-  - **Decided on December 28, 2026:** By eye, Tuan found 2048 x 1152 with the bicubic shader about 98 percent as sharp as the iMac's own setting. So the shader stays, and the second way is removed.
+  - **Decided on December 28, 2026:** By eye, Tuan found 2048 x 1152 with the bicubic shader about 98 percent as sharp as the iMac's own setting. So the shader stays, and the second way is removed. The second way was not compared by eye.
 - [ ] **Step 7:** Check each on the real Macs and record it in `docs/measurements.md`:
   - System Settings on the sending Mac shows the sizes for iMac. Write down whether as a row or a list, and which one it calls Default. Pick each one ten times, in any order. Expected: the new picture is complete within 1 second, with no black screen and no reconnect. Lendlight never changes the pick back.
   - The MacBook's own size and the windows on it don't change. Windows on the iMac may move, as with any monitor.
