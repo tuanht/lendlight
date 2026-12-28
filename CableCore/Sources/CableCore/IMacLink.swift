@@ -33,7 +33,8 @@ public struct IMacLink: Equatable, Identifiable, Sendable {
         switch search {
         case .localNetworkRefused:
             return LinkStatus(menu: "Local network not allowed",
-                              detail: "Lendlight can't look for the iMac. Allow it under Local Network.", action: .openLocalNetwork)
+                              detail: "Lendlight can't look for the iMac. Allow it under Local Network.", action: .openLocalNetwork,
+                              isProblem: true)
         case .noCable:
             return LinkStatus(menu: "No cable connection",
                               detail: "Connect the Thunderbolt cable. If it's already in, check Thunderbolt Bridge in Network settings.",
@@ -70,10 +71,10 @@ public struct IMacLink: Equatable, Identifiable, Sendable {
         case .refused(.declined):
             return status("declined", "The iMac didn't allow this Mac.", .connect)
         case .refused(.version):
-            return status("update needed", "Install the same version of Lendlight on both Macs.", .connect)
+            return status("update needed", "Install the same version of Lendlight on both Macs.", .connect, isProblem: true)
         case .refused(.badSignature):
             return status("couldn't be verified",
-                          "The iMac couldn't be verified. Try again, or forget it and connect once more.", .connect)
+                          "The iMac couldn't be verified. Try again, or forget it and connect once more.", .connect, isProblem: true)
         case .connected:
             return pictureStatus
         case .none where isApproved:
@@ -88,14 +89,14 @@ public struct IMacLink: Equatable, Identifiable, Sendable {
 
     private var pictureStatus: LinkStatus {
         switch picture {
-        case .notAllowed: status("no picture", "Allow Screen Recording to show the picture.", .allowScreenRecording)
-        case .failed: status("no picture", "macOS couldn't start the iMac's screen.", .tryAgain)
+        case .notAllowed: status("no picture", "Allow Screen Recording to show the picture.", .allowScreenRecording, isProblem: true)
+        case .failed: status("no picture", "macOS couldn't start the iMac's screen.", .tryAgain, isProblem: true)
         case .on: status("connected", "Connected · \(size.width) × \(size.height)", .disconnect)
         }
     }
 
-    private func status(_ menu: String, _ detail: String, _ action: LinkAction?) -> LinkStatus {
-        LinkStatus(menu: "\(PeerName.shown(name)): \(menu)", detail: detail, action: action)
+    private func status(_ menu: String, _ detail: String, _ action: LinkAction?, isProblem: Bool = false) -> LinkStatus {
+        LinkStatus(menu: "\(PeerName.shown(name)): \(menu)", detail: detail, action: action, isProblem: isProblem)
     }
 }
 
@@ -103,11 +104,14 @@ public struct IMacLink: Equatable, Identifiable, Sendable {
 public struct LinkStatus: Equatable, Sendable {
     public let menu, detail: String
     public let action: LinkAction?
+    /// The user has to put something right first. The window then shows a warning symbol before `detail`.
+    public let isProblem: Bool
 
-    public init(menu: String, detail: String, action: LinkAction?) {
+    public init(menu: String, detail: String, action: LinkAction?, isProblem: Bool = false) {
         self.menu = menu
         self.detail = detail
         self.action = action
+        self.isProblem = isProblem
     }
 }
 

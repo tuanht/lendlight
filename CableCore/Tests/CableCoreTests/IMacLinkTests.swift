@@ -10,8 +10,9 @@ final class IMacLinkTests: XCTestCase {
                  search: search, connection: connection, picture: picture, size: size)
     }
 
-    private func assertStatus(_ link: IMacLink, _ menu: String, _ detail: String, _ action: LinkAction?, line: UInt = #line) {
-        XCTAssertEqual(link.status, LinkStatus(menu: menu, detail: detail, action: action), line: line)
+    private func assertStatus(_ link: IMacLink, _ menu: String, _ detail: String, _ action: LinkAction?,
+                              isProblem: Bool = false, line: UInt = #line) {
+        XCTAssertEqual(link.status, LinkStatus(menu: menu, detail: detail, action: action, isProblem: isProblem), line: line)
     }
 
     func testConnected() {
@@ -28,7 +29,7 @@ final class IMacLinkTests: XCTestCase {
 
     func testLocalNetworkRefused() {
         assertStatus(link(search: .localNetworkRefused, connection: .connecting), "Local network not allowed",
-                     "Lendlight can't look for the iMac. Allow it under Local Network.", .openLocalNetwork)
+                     "Lendlight can't look for the iMac. Allow it under Local Network.", .openLocalNetwork, isProblem: true)
     }
 
     func testLooking() {
@@ -70,9 +71,9 @@ final class IMacLinkTests: XCTestCase {
     func testRefusals() {
         assertStatus(link(connection: .refused(.declined)), "iMac 5K: declined", "The iMac didn't allow this Mac.", .connect)
         assertStatus(link(connection: .refused(.version)), "iMac 5K: update needed",
-                     "Install the same version of Lendlight on both Macs.", .connect)
+                     "Install the same version of Lendlight on both Macs.", .connect, isProblem: true)
         assertStatus(link(connection: .refused(.badSignature)), "iMac 5K: couldn't be verified",
-                     "The iMac couldn't be verified. Try again, or forget it and connect once more.", .connect)
+                     "The iMac couldn't be verified. Try again, or forget it and connect once more.", .connect, isProblem: true)
         for isApproved in [false, true] {
             assertStatus(link(isApproved: isApproved, connection: .refused(.unknown)), "iMac 5K: ready",
                          "Ready. The iMac asks once before the first connection.", .connect)
@@ -82,8 +83,10 @@ final class IMacLinkTests: XCTestCase {
     }
 
     func testMissingPictureNamesTheReason() {
-        assertStatus(link(picture: .notAllowed), "iMac 5K: no picture", "Allow Screen Recording to show the picture.", .allowScreenRecording)
-        assertStatus(link(picture: .failed), "iMac 5K: no picture", "macOS couldn't start the iMac's screen.", .tryAgain)
+        assertStatus(link(picture: .notAllowed), "iMac 5K: no picture", "Allow Screen Recording to show the picture.",
+                     .allowScreenRecording, isProblem: true)
+        assertStatus(link(picture: .failed), "iMac 5K: no picture", "macOS couldn't start the iMac's screen.",
+                     .tryAgain, isProblem: true)
         // It matters only once there is a connection.
         XCTAssertEqual(link(connection: .lost, picture: .notAllowed).status.menu, "iMac 5K: reconnecting…")
     }

@@ -21,8 +21,16 @@ final class VirtualDisplay {
     var displayID: CGDirectDisplayID { screen.displayID }
 
     /// Whether this Mac has a screen that isn't a virtual display of Lendlight.
-    static var hasOtherScreen: Bool {
-        onlineDisplays().contains { CGDisplayVendorNumber($0) != vendorID || CGDisplayModelNumber($0) != productID }
+    static var hasOtherScreen: Bool { onlineDisplays().contains { !isOwn($0) } }
+
+    /// The size of the virtual display that exists now.
+    static var presentSize: DisplaySize? {
+        onlineDisplays().first(where: isOwn).flatMap(CGDisplayCopyDisplayMode)
+            .map { DisplaySize(width: $0.width, height: $0.height) }
+    }
+
+    private static func isOwn(_ display: CGDirectDisplayID) -> Bool {
+        CGDisplayVendorNumber(display) == vendorID && CGDisplayModelNumber(display) == productID
     }
 
     /// The sizes macOS lists as Retina sizes for the desktop, the smallest first.

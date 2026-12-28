@@ -33,6 +33,8 @@ final class SenderRun: @unchecked Sendable {
         var connection = IMacLink.Connection.none
         /// What the picture is like when connected and not paused.
         var picture = IMacLink.Picture.on
+        /// The present size of the virtual display.
+        var size = DisplaySizes.standard
     }
 
     private static let pausedKey = "isPaused"
@@ -230,6 +232,8 @@ final class SenderRun: @unchecked Sendable {
                 ?? "the local network is allowed again")
         }
         status.problem = findings.problem
+        // The user can change it in System Settings. Without a virtual display, the next one starts with the standard size.
+        status.size = VirtualDisplay.presentSize ?? DisplaySizes.standard
         status.receivers = findings.receivers
         let wasWithoutCable = status.hasCable == false
         status.hasCable = findings.cables.map { !$0.isEmpty }

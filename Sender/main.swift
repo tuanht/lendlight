@@ -12,6 +12,13 @@ if arguments.contains("--display-test") {
     runTest { await captureTest(size: size) }
 }
 
+setvbuf(stdout, nil, _IOLBF, 0)
+if !arguments.dropFirst().contains(where: { $0.hasPrefix("--") }) {
+    yieldToFirstCopy()
+    SenderApp.main()
+}
+
+// With a flag, it is a test, without the menu and the window.
 var options = SenderRun.Options()
 options.stream.wholeFrames = arguments.contains("--whole-frames")
 options.stream.verify = arguments.contains("--verify")
@@ -34,7 +41,6 @@ if let flag = arguments.firstIndex(of: "--seconds") {
     }
     options.seconds = seconds
 }
-setvbuf(stdout, nil, _IOLBF, 0)
 let credentials: Credentials
 do {
     // Without `--loopback`, only an iMac whose user allowed this Mac gets the picture.
