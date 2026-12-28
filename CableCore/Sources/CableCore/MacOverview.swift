@@ -47,6 +47,8 @@ public struct MacOverview: Equatable, Sendable {
     public var size = DisplaySizes.standard
     /// Whether Screen Recording is allowed.
     public var isCaptureAllowed = true
+    /// Following this Mac's brightness.
+    public var following = FollowSituation.off
 
     public init() {}
 
@@ -73,6 +75,8 @@ public struct MacOverview: Equatable, Sendable {
         var problems: Set<MacProblem> = []
         if !isCaptureAllowed { problems.insert(.screenRecording) }
         if isLocalNetworkRefused { problems.insert(.localNetwork) }
+        if following == .failed { problems.insert(.followFailed) }
+        if following == .paused { problems.insert(.followPaused) }
         return problems
     }
 
@@ -97,10 +101,11 @@ public struct MacOverview: Equatable, Sendable {
         return Changes(hasNewApproval: !new.isEmpty, replaced: replaced.filter { !here.contains($0) })
     }
 
-    /// For VoiceOver: the status of each iMac that has another one than before.
+    /// For VoiceOver: the status of each iMac that has another one than before, and a new problem with following.
     public func announcements(since before: MacOverview) -> [String] {
         let old = before.statusLines
         return statusLines.filter { line in !old.contains { $0 == line } }.map(\.1)
+            + [following].filter { $0.isProblem && $0 != before.following }.compactMap(\.line)
     }
 
     private var statusLines: [(String, String)] {

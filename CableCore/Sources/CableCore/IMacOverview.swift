@@ -39,6 +39,8 @@ public struct IMacOverview: Equatable, Sendable {
     public var hasCable: Bool?
     /// Of the built-in screen. Nil without one.
     public var screenSize: DisplaySize?
+    /// Automatic brightness should be on again, but macOS didn't do it.
+    public var needsAutomaticBrightness = false
 
     public init() {}
 
@@ -64,7 +66,11 @@ public struct IMacOverview: Equatable, Sendable {
             return [.status(mac.menu)] + (mac.action == .showDisplay ? [show] : [])
         }
         if macs.isEmpty { entries.append(.status(emptyText)) }
-        if isLocalNetworkRefused { entries.append(.problem("Allow Local Network…")) }
+        if isLocalNetworkRefused {
+            entries.append(.problem("Allow Local Network…"))
+        } else if needsAutomaticBrightness {
+            entries.append(.problem("Turn on automatic brightness in Display settings"))
+        }
         return entries
     }
 
@@ -73,6 +79,7 @@ public struct IMacOverview: Equatable, Sendable {
         if isLocalNetworkRefused { notes.append(.localNetwork) }
         if let connected, connected.cannotShow { notes.append(.noPicture(name: connected.name)) }
         if let screenSize, screenSize != DisplaySizes.standard { notes.append(.displaySize) }
+        if needsAutomaticBrightness { notes.append(.automaticBrightness) }
         return notes
     }
 

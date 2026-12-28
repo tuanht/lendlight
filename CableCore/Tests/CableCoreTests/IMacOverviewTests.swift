@@ -154,4 +154,17 @@ final class IMacOverviewTests: XCTestCase {
         refused.isLocalNetworkRefused = true
         XCTAssertEqual(refused.announcements(since: before), [IMacNote.localNetwork.text])
     }
+
+    // MARK: Brightness
+
+    func testAutomaticBrightnessThatStayedOff() {
+        var overview = overview(approved: [book])
+        overview.needsAutomaticBrightness = true
+        XCTAssertEqual(overview.notes, [.automaticBrightness])
+        XCTAssertEqual(overview.menu.last, .problem("Turn on automatic brightness in Display settings"))
+        XCTAssertFalse(overview.isPictureStopped)
+        overview.isLocalNetworkRefused = true
+        XCTAssertEqual(overview.notes, [.localNetwork, .automaticBrightness])
+        XCTAssertEqual(overview.menu.filter { if case .problem = $0 { true } else { false } }, [.problem("Allow Local Network…")])
+    }
 }

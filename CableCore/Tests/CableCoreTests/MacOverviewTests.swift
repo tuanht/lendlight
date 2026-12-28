@@ -154,4 +154,30 @@ final class MacOverviewTests: XCTestCase {
         XCTAssertEqual(after.announcements(since: MacOverview()), ["iMac 5K: connected", "Studio: ready"])
         XCTAssertEqual(MacOverview().announcements(since: after), ["Looking for the iMac…"])
     }
+
+    // MARK: Following
+
+    func testFollowingInTheMenu() {
+        var overview = overview(found: [found(old)], approved: [old], connection: (old, .connected))
+        for situation in [FollowSituation.off, .following, .noScreen, .unavailable, .unreadable, .lidClosed, .mayTurnOnAgain] {
+            overview.following = situation
+            XCTAssertEqual(overview.problems, [])
+        }
+        overview.following = .failed
+        XCTAssertEqual(overview.problems, [.followFailed])
+        XCTAssertEqual(overview.menu.last, .problem(.followFailed))
+        XCTAssertFalse(overview.isPictureStopped)
+        overview.following = .paused
+        XCTAssertEqual(overview.menu.last, .problem(.followPaused))
+        overview.isCaptureAllowed = false
+        XCTAssertEqual(overview.menu.last, .problem(.screenRecording))
+    }
+
+    func testFollowingIsAnnounced() {
+        let before = overview(found: [found(old)], approved: [old], connection: (old, .connected))
+        var now = before
+        now.following = .failed
+        XCTAssertEqual(now.announcements(since: before), [FollowSituation.failed.line])
+        XCTAssertEqual(before.announcements(since: now), [])
+    }
 }
