@@ -105,6 +105,19 @@ final class DrawScheduleTests: XCTestCase {
         XCTAssertEqual(clock.timeToDraw(at: 1034), 1034)
     }
 
+    /// Whether the refresh is free or taken: 1014.5 is too close to 1016, and 1013.5 is not.
+    func testNeverDrawsRightBeforeARefresh() {
+        for isTaken in [false, true] {
+            var clock = Clock.running()
+            if isTaken { clock.drawn(at: 1002) }
+            XCTAssertEqual(clock.schedule.timeToDraw(at: 1_013_500_000), 1_013_500_000)
+            XCTAssertEqual(clock.schedule.timeToDraw(at: 1_014_500_000), 1_016_500_000)
+            XCTAssertEqual(clock.schedule.timeToDraw(at: 1_015_900_000), 1_016_500_000)
+            XCTAssertEqual(clock.schedule.timeToDraw(at: 1_016_100_000), 1_016_100_000)
+            XCTAssertEqual(clock.schedule.timeToDraw(at: 1_030_500_000), 1_032_500_000, "one refresh later")
+        }
+    }
+
     /// The refreshes are counted from the last known one, which is too inexact after a while.
     func testForgetsTheRefreshesAfterAPause() {
         var clock = Clock.running()

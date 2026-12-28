@@ -6,10 +6,15 @@
 /// drawn only shortly before its refresh. A frame that arrives until then takes its place, and the
 /// ones after it are in time again.
 ///
+/// Nothing is drawn right before a refresh. It would be too late for that one, and on the iMac it often
+/// missed the next one as well. Right after the refresh it is in time for the next one.
+///
 /// All times are nanoseconds on one clock, which the caller reads.
 public struct DrawSchedule: Sendable {
     /// So many draws in a row may wait behind another one. Fewer cost more skipped frames, more cost delay.
     public static let patience = 8
+    /// So long before a refresh nothing is drawn, and then not until so long after it.
+    private static let pauseBefore: UInt64 = 2_000_000, pauseAfter: UInt64 = 500_000
     /// Counting on from an older refresh would be too inexact.
     private static let memory: UInt64 = 250_000_000
 
@@ -30,10 +35,16 @@ public struct DrawSchedule: Sendable {
 
     /// When to draw a frame that is ready now. `now` itself means at once.
     public func timeToDraw(at now: UInt64) -> UInt64 {
-        guard let taken = lastTaken(at: now), taken > now else { return now }
+        guard let taken = lastTaken(at: now), taken > now else { return awayFromRefresh(now) }
         // Never two in a row before this one.
-        if behind < Self.patience, taken <= now + interval { return now }
+        if behind < Self.patience, taken <= now + interval { return awayFromRefresh(now) }
         return max(taken + interval - lead, now)
+    }
+
+    private func awayFromRefresh(_ now: UInt64) -> UInt64 {
+        guard let lastShown, now > lastShown, now < lastShown + Self.memory else { return now }
+        let left = interval - (now - lastShown) % interval
+        return left < Self.pauseBefore ? now + left + Self.pauseAfter : now
     }
 
     public mutating func drawn(at now: UInt64) {
