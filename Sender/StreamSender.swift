@@ -107,7 +107,7 @@ final class StreamSender: @unchecked Sendable {
         self.options = options
         pacer = FramePacer(maxInFlight: options.inFlight)
         capture = ScreenCapture(displayID: display)
-        comparer = TileComparer(grid: grid, keepsCopy: options.verify)
+        comparer = TileComparer(grid: grid, keepsCopy: options.verify || options.wholeFrames)
     }
 
     /// Returns when the connection has ended and the capture has stopped. Not for the main thread.

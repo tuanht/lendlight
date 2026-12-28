@@ -8,7 +8,7 @@ struct TileComparer {
     private let keepsCopy: Bool
 
     /// `keepsCopy` compares every tile also in full motion, where that costs more than it saves. `hash`
-    /// needs it.
+    /// needs it, and `--whole-frames`, because a sample drops the tiles that didn't change.
     init(grid: TileGrid, keepsCopy: Bool) {
         sent = SentPicture(grid: grid)
         self.keepsCopy = keepsCopy
