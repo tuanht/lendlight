@@ -14,6 +14,7 @@ final class ReceivedPicture: @unchecked Sendable {
 
     /// The Mac's picture is on. Nil until its first `mode`.
     private var isOn: Bool?
+    var hasMode: Bool { isOn != nil }
     /// The user hid it, and the Mac doesn't know yet. What it still sends is dropped.
     private var isHidden = false
     private var picture: PictureView?

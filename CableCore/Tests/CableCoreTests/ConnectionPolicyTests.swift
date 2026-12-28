@@ -157,6 +157,45 @@ final class ConnectionPolicyTests: XCTestCase {
         XCTAssertTrue(p.isPaused)
     }
 
+    // MARK: Forgetting
+
+    func testForgettingDisconnectsWithoutAPause() {
+        var p = policy(after: .found(id: "a", trusted: true), .connected)
+        XCTAssertEqual(p.handle(.userForget(id: "a")), [.disconnect, .removeDisplay(after: 0)])
+        XCTAssertFalse(p.isPaused)
+        XCTAssertFalse(hasConnect(p.handle(.found(id: "a", trusted: false))))
+        XCTAssertFalse(hasRetry(p.handle(.woke)))
+        XCTAssertEqual(p.handle(.userConnect(id: "a")), [.connect(id: "a")])
+        XCTAssertTrue(p.mayAsk)
+    }
+
+    func testForgettingWhileConnectingOrBetweenTwoTries() {
+        var p = policy(after: .found(id: "a", trusted: false), .userConnect(id: "a"))
+        XCTAssertTrue(p.handle(.userForget(id: "a")).contains(.disconnect))
+        XCTAssertFalse(hasConnect(p.handle(.found(id: "a", trusted: false))))
+
+        p = policy(after: .found(id: "a", trusted: false), .userConnect(id: "a"), .failed)
+        XCTAssertFalse(p.handle(.userForget(id: "a")).contains(.disconnect))
+        XCTAssertFalse(hasConnect(p.handle(.found(id: "a", trusted: false))))
+
+        // The display still waits for its end.
+        p = policy(after: .found(id: "a", trusted: true), .connected, .lost)
+        XCTAssertEqual(p.handle(.userForget(id: "a")), [.removeDisplay(after: 0)])
+    }
+
+    func testForgettingAnotherReceiverChangesNothing() {
+        var p = policy(after: .found(id: "b", trusted: true), .found(id: "a", trusted: true), .connected)
+        XCTAssertEqual(p.handle(.userForget(id: "a")), [.none])
+        XCTAssertEqual(p.handle(.userDisconnect), [.disconnect, .removeDisplay(after: 0)])
+    }
+
+    /// A paused Mac with no other screen is connected too.
+    func testForgettingOnAMini() {
+        var p = policy(after: .otherScreens(present: false), .found(id: "a", trusted: true), .connected, .userDisconnect)
+        XCTAssertEqual(p.handle(.userForget(id: "a")), [.disconnect, .keepDisplay])
+        XCTAssertFalse(hasConnect(p.handle(.found(id: "a", trusted: false))))
+    }
+
     // MARK: Refusals
 
     func testDeclinedWaitsForAClick() {

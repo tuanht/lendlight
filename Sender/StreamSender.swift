@@ -330,6 +330,8 @@ final class StreamSender: @unchecked Sendable {
             do { try await capture.setFormat(format) } catch ScreenCapture.Failure.stopped {
                 // `onCaptureEnd` says why, for example that the user stopped it.
             } catch {
+                // The same can be the reason here, and macOS reports it separately, perhaps a little later.
+                try? await Task.sleep(for: .seconds(1))
                 if !hasEnded { channel.end("macOS did not change the format: \(error)") }
             }
             queue.async { [self] in

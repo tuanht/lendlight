@@ -15,6 +15,8 @@ public struct ConnectionPolicy: Sendable {
         case failed
         case userConnect(id: String)
         case userDisconnect
+        /// The user removed the iMac from the approved ones. It connects again only after a click.
+        case userForget(id: String)
         case woke
         /// Whether this Mac has a screen besides the virtual display.
         case otherScreens(present: Bool)
@@ -117,6 +119,8 @@ public struct ConnectionPolicy: Sendable {
         case .userDisconnect:
             isPaused = true
             return hasOtherScreen ? endConnection() : [leaveDisplay(after: 0)] + (link == .connected ? [.use(.idle)] : [])
+        case .userForget(let id):
+            return userForget(id)
         case .cancel:
             return cancel()
         case .otherScreens(let isPresent):
@@ -185,6 +189,14 @@ public struct ConnectionPolicy: Sendable {
         link = .none
         clicked = nil
         return (wasActive ? [.disconnect] : []) + [leaveDisplay(after: 0)]
+    }
+
+    private mutating func userForget(_ id: String) -> [Command] {
+        trusted.remove(id)
+        if clicked == id { clicked = nil }
+        // The display of a lost connection may still wait for its end.
+        guard target == id, link != .none || displayLeaves != nil else { return [] }
+        return endConnection()
     }
 
     private mutating func cancel() -> [Command] {

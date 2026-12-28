@@ -5,14 +5,20 @@ import os
 
 /// Shows the picture of one Mac at a time, and lets only Macs in that the user allowed.
 final class StreamReceiver {
+    enum Display {
+        /// The Mac has just connected and prepares its display, or finds out that it can't.
+        case unknown
+        /// The Mac sends its picture, or no picture.
+        case on, off
+    }
+
     /// The Mac that is connected.
     struct ConnectedMac: Equatable {
         /// `Identity.id(of:)` of its key.
         let id: String
         /// As the Mac sent it.
         let name: String
-        /// The Mac sends its picture.
-        let isDisplayOn: Bool
+        let display: Display
     }
 
     /// Whoever is on the cable can open connections. Only one of them gets the screen.
@@ -126,7 +132,7 @@ private final class ReceiverSession {
     private var approval: ReceiverApproval?
     /// The Mac, once it is allowed.
     private var peer: Peer?
-    private var isDisplayOn = false
+    private var display = StreamReceiver.Display.unknown
     private var waiting = 0
     private var isReading = false
     private var hasEnded = false
@@ -153,7 +159,7 @@ private final class ReceiverSession {
 
     var mac: StreamReceiver.ConnectedMac? {
         guard !hasEnded, let peer else { return nil }
-        return .init(id: Identity.id(of: peer.publicKey), name: peer.name, isDisplayOn: isDisplayOn)
+        return .init(id: Identity.id(of: peer.publicKey), name: peer.name, display: display)
     }
 
     /// The clock for everything here that takes a time.
@@ -310,6 +316,7 @@ private final class ReceiverSession {
         case .frame:
             try picture.show(try FramePacket(decoding: message.payload))
         case .status:
+            guard picture.hasMode else { throw WireError.malformed }
             guard let expected = try PictureChecksum(decoding: message.payload) else { return }
             try picture.compare(with: expected)
         case .mode:
@@ -317,7 +324,7 @@ private final class ReceiverSession {
             try picture.change(to: mode)
             queue.async { [self] in
                 log("the Mac's display is \(mode == .display ? "on" : "off")")
-                isDisplayOn = mode == .display
+                display = mode == .display ? .on : .off
                 receiver?.update()
             }
         case .heartbeat:
@@ -339,7 +346,7 @@ private final class ReceiverSession {
             if self.isReading, self.silence.isTooLong(at: Self.seconds) { return self.end("the Mac said nothing for 3 seconds") }
             guard self.leaving == nil else { return }
             self.send(Message(type: .heartbeat, payload: Data()))
-            if self.isDisplayOn { self.picture.logStatistics() }
+            if self.display == .on { self.picture.logStatistics() }
         }
         timer.resume()
         self.timer = timer

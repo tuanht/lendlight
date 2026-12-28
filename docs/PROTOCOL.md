@@ -125,7 +125,8 @@ The receiver checks the sender's proof first, and then decides:
 | `badSignature` | The proof is wrong                         | Waits for a click                                     |
 | `version`      | `version` is not 1                         | Waits for a click                                     |
 
-After a refusal, both sides close the connection. After `allowed`, the sender starts with a [`mode`](#mode-payload).
+After a refusal, both sides close the connection. After `allowed`, the sender sends a [`mode`](#mode-payload)
+as soon as it knows whether it has a picture.
 
 - Anybody can announce the `id` of another receiver. So a refusal without the receiver's proof, or with a wrong proof, only
   counts as a failed try, and the sender tries again.
@@ -280,14 +281,15 @@ A JSON object in UTF-8 with one key, `kind`. Readers ignore other keys.
 | `showDisplay` | receiver | Its user wants to see the picture. The sender does as if its own user had clicked to connect |
 | `hideDisplay` | receiver | Its user wants the receiver's own desktop. The sender does as if its own user had disconnected the display |
 
-- The first message of the sender after `allowed` is `display` or `idle`. It sends `frame` only after `display` and
+- After `allowed`, the sender may need a few seconds to prepare its display. Until its first `mode`, which is `display` or
+  `idle`, it sends no `frame` and no `status`, but it already sends `heartbeat`. It sends `frame` only after `display` and
   before the next `idle`.
 - The receiver shows the picture once the first keyframe after `display` is complete, and hides it at `idle`.
 - After `hideDisplay`, the receiver hides the picture at once and drops the frames that still arrive, without an `ack`. The
   sender then sends `idle`, or closes the connection and doesn't connect again until its user clicks.
 - After `idle`, an `ack` for an earlier frame can still arrive.
-- Another `kind`, one that comes from the wrong side, a payload above 4096 bytes, or a `frame` at the wrong time
-  closes the connection.
+- Another `kind`, one that comes from the wrong side, a payload above 4096 bytes, a `frame` at the wrong time, or a
+  `status` before the first `mode` closes the connection.
 
 ## Order of frames
 

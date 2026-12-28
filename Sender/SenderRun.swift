@@ -19,18 +19,6 @@ final class SenderRun: @unchecked Sendable {
 
     /// Everything that the menu and the window show.
     struct Status: Equatable {
-        enum Connection: Equatable {
-            case none, connecting
-            /// The iMac asks its user.
-            case asking
-            case connected
-            /// It was connected, and the cable is still there.
-            case lost
-            /// The Mac waits for a click, or after `busy` until the iMac is free.
-            case refused(Reason)
-        }
-        enum Picture: Equatable { case on, notAllowed, failed }
-
         /// The iMacs that are announced now.
         var receivers: [FoundReceiver] = []
         var problem: SearchProblem?
@@ -40,14 +28,11 @@ final class SenderRun: @unchecked Sendable {
         var approved: [Peer] = []
         /// The user disconnected the display.
         var isPaused = false
-        /// The iMac that `connection` is about.
+        /// The iMac that `connection` is about. For all others, it is `none`.
         var id: String?
-        var connection = Connection.none
-        /// A refusal in the last try without a proof of who refused. The Mac goes on trying, but `version` can well
-        /// be true: an iMac with another version can't prove anything.
-        var unprovenRefusal: Reason?
+        var connection = IMacLink.Connection.none
         /// What the picture is like when connected and not paused.
-        var picture = Picture.on
+        var picture = IMacLink.Picture.on
     }
 
     private static let pausedKey = "isPaused"
@@ -65,6 +50,7 @@ final class SenderRun: @unchecked Sendable {
     private var policy: ConnectionPolicy
     private var credentials: Credentials
     private var status = Status()
+    private var progress = LinkProgress()
     private var attempt: ConnectionAttempt?
     private var channel: SenderChannel?
     /// No `found` before this time.
@@ -116,20 +102,30 @@ final class SenderRun: @unchecked Sendable {
         }
     }
 
-    /// For the clicks of the user: `userConnect`, `userDisconnect` and `cancel`. This class reports the other events.
+    /// For the clicks of the user: `userConnect`, `userDisconnect` and `cancel`. To forget an iMac, call `forget`, which also
+    /// removes its key. This class reports the other events.
     func handle(_ event: ConnectionPolicy.Event) {
         onQueue { $0.apply(event) }
     }
 
-    /// Ends the connection. Calls `done` when the virtual display is gone. Nothing happens after that.
+    /// Removes the iMac from the approved ones and disconnects from it, without a pause. It connects again only after a click.
+    func forget(_ id: String) {
+        onQueue {
+            $0.removeKey(of: id)
+            $0.apply(.userForget(id: id))
+        }
+    }
+
+    /// Ends the connection. Calls `done` when the virtual display is gone, each time it is called. Nothing happens after that.
     func stop(done: @escaping () -> Void) {
         queue.async { [self] in
-            guard !isStopping else { return }
-            isStopping = true
-            timer?.cancel()
-            wakeObserver.map(NSWorkspace.shared.notificationCenter.removeObserver)
-            browser.stop()
-            disconnect()
+            if !isStopping {
+                isStopping = true
+                timer?.cancel()
+                wakeObserver.map(NSWorkspace.shared.notificationCenter.removeObserver)
+                browser.stop()
+                disconnect()
+            }
             picture.end(done: done)
         }
     }
@@ -144,7 +140,9 @@ final class SenderRun: @unchecked Sendable {
 
     // MARK: Events, on `queue`
 
-    private func apply(_ event: ConnectionPolicy.Event) {
+    /// Returns whether the policy wants another try later.
+    @discardableResult
+    private func apply(_ event: ConnectionPolicy.Event) -> Bool {
         perform(policy.handle(.otherScreens(present: VirtualDisplay.hasOtherScreen)))
         // These may create the virtual display.
         switch event {
@@ -152,13 +150,16 @@ final class SenderRun: @unchecked Sendable {
         default: break
         }
         let wasPaused = policy.isPaused
-        perform(policy.handle(event))
-        // Between two tries, there is nothing to end.
-        if event == .cancel || event == .userDisconnect, attempt == nil, channel == nil { status.connection = .none }
+        let commands = policy.handle(event)
+        perform(commands)
+        // Between two tries, there is nothing to disconnect.
+        let isEnd = event == .cancel || event == .userDisconnect || progress.id.map { event == .userForget(id: $0) } == true
+        if isEnd, attempt == nil, channel == nil { progress.stopped() }
         if policy.isPaused != wasPaused {
             log(policy.isPaused ? "the user disconnected the display" : "the user connected the display")
             settings?.set(policy.isPaused, forKey: Self.pausedKey)
         }
+        return commands.contains { if case .retry = $0 { true } else { false } }
     }
 
     private func perform(_ commands: [ConnectionPolicy.Command]) {
@@ -178,7 +179,7 @@ final class SenderRun: @unchecked Sendable {
             case .use(let mode):
                 use(mode)
             case .forget(let id):
-                forget(id)
+                removeKey(of: id)
             case .none:
                 break
             }
@@ -235,14 +236,14 @@ final class SenderRun: @unchecked Sendable {
         guard let cables = findings.cables else { return }
         // As after sleep, earlier failures say nothing about now.
         if wasWithoutCable, !cables.isEmpty { apply(.woke) }
-        // With the cable out, this is no longer the connection that was lost.
-        if cables.isEmpty, status.connection == .lost { status.connection = .none }
+        let ready = findings.receivers.filter { $0.state == Announcement.State.ready.rawValue }
+        progress.looked(announced: Set(findings.receivers.map(\.id)), ready: Set(ready.map(\.id)), hasCable: !cables.isEmpty)
         guard attempt == nil, channel == nil, .now() >= nextLook else { return }
 
-        let ready = findings.receivers.filter { $0.state == Announcement.State.ready.rawValue }
         if options.ask, !hasAsked, let first = ready.first {
             hasAsked = true
-            return apply(.userConnect(id: first.id))
+            apply(.userConnect(id: first.id))
+            return
         }
         for receiver in ready { apply(.found(id: receiver.id, trusted: !approved(receiver.id).isEmpty)) }
         guard attempt == nil else { return }
@@ -262,7 +263,7 @@ final class SenderRun: @unchecked Sendable {
         credentials.trusted.all.filter { options.loopback || Identity.id(of: $0.publicKey) == id }
     }
 
-    private func forget(_ id: String) {
+    private func removeKey(of id: String) {
         for peer in approved(id) { save { try $0.forget(peer.publicKey) } }
     }
 
@@ -273,10 +274,9 @@ final class SenderRun: @unchecked Sendable {
     // MARK: The connection, on `queue`
 
     private func connect(to id: String) {
-        if status.id != id || status.connection != .lost { status.connection = .connecting }
-        status.id = id
+        progress.trying(id)
         guard let receiver = browser.findings.receivers.first(where: { $0.id == id }) else {
-            return onQueue { if $0.attempt == nil, $0.status.id == id { $0.failed() } }
+            return onQueue { if $0.attempt == nil, $0.progress.id == id { $0.failed() } }
         }
         let attempt = ConnectionAttempt(receiver, browser: browser)
         self.attempt = attempt
@@ -284,7 +284,7 @@ final class SenderRun: @unchecked Sendable {
             self?.onQueue {
                 guard let attempt, $0.attempt === attempt else { return }
                 log("waiting for a click on Allow on the iMac")
-                $0.status.connection = .asking
+                $0.progress.asking()
             }
         }
         let credentials = credentials, mayAsk = policy.mayAsk, announcedID = options.loopback ? nil : id
@@ -304,23 +304,21 @@ final class SenderRun: @unchecked Sendable {
     }
 
     private func finished(_ outcome: ConnectionAttempt.Outcome, with receiver: FoundReceiver) {
-        status.unprovenRefusal = nil
         switch outcome {
         case .allowed(let connection, let peer):
             lastReport = ""
             log("connected to \(connection.endpoint) on \(receiver.interface.name), the iMac allowed this Mac")
             save { try $0.trust(peer) }
             open(SenderChannel(connection), to: receiver.id)
-            status.connection = .connected
+            progress.connected()
             apply(.connected)
         case .refused(let reason):
             report("refused: \(reason)")
-            status.connection = .refused(reason)
+            progress.refused(reason)
             apply(.refused(reason))
         case .failed(let text, let refusal):
             report("\(text), still trying")
-            status.unprovenRefusal = refusal
-            failed()
+            failed(unprovenRefusal: refusal)
         case .lostWhileAsking(let text):
             report("the connection ended while the iMac asked: \(text)")
             lost()
@@ -342,7 +340,6 @@ final class SenderRun: @unchecked Sendable {
                 log("connection lost: \(reason)")
                 $0.channel = nil
                 $0.picture.connectionEnded()
-                $0.status.connection = .lost
                 $0.lost()
             }
         }
@@ -350,20 +347,11 @@ final class SenderRun: @unchecked Sendable {
     }
 
     private func lost() {
-        // The question isn't open any more, but nothing was connected either.
-        if status.connection == .asking { status.connection = .connecting }
-        apply(.lost)
-        settle()
+        progress.ended(willRetry: apply(.lost))
     }
 
-    private func failed() {
-        apply(.failed)
-        settle()
-    }
-
-    /// The policy may want no other try.
-    private func settle() {
-        if attempt == nil, .now() >= nextLook { status.connection = .none }
+    private func failed(unprovenRefusal: Reason? = nil) {
+        progress.failed(unprovenRefusal: unprovenRefusal, willRetry: apply(.failed))
     }
 
     /// Ends the connection or the try, without an event for the policy.
@@ -375,7 +363,7 @@ final class SenderRun: @unchecked Sendable {
             picture.connectionEnded()
         }
         channel = nil
-        status.connection = .none
+        progress.stopped()
     }
 
     // MARK: Reporting, on `queue`
@@ -384,6 +372,8 @@ final class SenderRun: @unchecked Sendable {
 
     private func publish() {
         status.isPaused = policy.isPaused
+        status.id = progress.id
+        status.connection = progress.connection
         status.approved = credentials.trusted.all
         guard status != published else { return }
         published = status
