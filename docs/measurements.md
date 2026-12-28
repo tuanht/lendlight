@@ -271,3 +271,17 @@ permission since the last build that connected, but macOS refused the new one, a
 
 Measured over the cable with the classes of Sender in a test program, because macOS refused Sender itself. The iMac was found
 18 to 28 ms after the start, with the cable already in, and connected after 31 to 51 ms.
+
+## Display sizes sent at their own size
+
+Tried by Tuan on December 28, 2026 on both Macs, version `7a1323f`. The MacBook sends 2048 x 1152 as 4096 x 2304, and the
+iMac enlarges it with the bicubic shader. By eye, nothing was timed.
+
+| What | Result |
+|---|---|
+| 2048 x 1152, small text | About 98 percent as sharp as the iMac's own setting. Before, it was a bit blurry |
+| The other sizes Tuan tried | Fine |
+| Disconnect and connect at 2048 x 1152 | Good, and Lendlight had saved that size |
+
+Not checked yet: ten picks of each size, a pulled cable, sleep, a restart, a 4:3 size, `--verify`, GPU use and frame rate at
+each size, and the iMac's own scaling (`--macos-scaling`).
