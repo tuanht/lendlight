@@ -2,9 +2,9 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Two Mac apps that make a 2019 iMac 5K a display for an M1 MacBook Pro or an M1 Mac mini over one Thunderbolt cable, with no video encoding.
+**Goal:** Two Mac apps that make a 2019 iMac 5K a display for an M1 MacBook Pro or an M1 Mac mini over one Thunderbolt cable, with no video encoding. With the display disconnected, the sending Mac's keyboard and trackpad control the iMac's own desktop.
 
-**Architecture:** The sender (the MacBook or the mini) creates a virtual 5K display, captures it with ScreenCaptureKit, and sends only changed 64-pixel tiles, LZ4-compressed, over TCP. The receiver (iMac) patches those tiles into one Metal texture and draws it full screen. All logic that needs no screen lives in a tested Swift package, `CableCore`, and the wire format holds nothing Mac-only.
+**Architecture:** The sender (the MacBook or the mini) creates a virtual 5K display, captures it with ScreenCaptureKit, and sends only changed 64-pixel tiles, LZ4-compressed, over TCP. The receiver (iMac) patches those tiles into one Metal texture and draws it full screen. Input is caught with an event tap on the sender and posted as finished events on the iMac, over the same connection and never while a picture is sent. All logic that needs no screen lives in a tested Swift package, `CableCore`, and the wire format holds nothing Mac-only.
 
 **Tech Stack:** Swift 5.9 or later, Xcode 16 or later, XcodeGen, Network, ScreenCaptureKit, Metal, Compression, CryptoKit, XCTest.
 
@@ -24,6 +24,12 @@ This plan covers version 1 only. The Linux sender (phase 2) gets its own plan af
 - Switch the iMac's automatic brightness only to start or end following. Write its earlier state to disk first, and always put it back. While following is off, never touch it.
 - Following the MacBook is off by default. That default stands once, as `BrightnessDefaults.followMacBook = false` in `CableCore`.
 - Write no brightness code before Gate 2 passes, except the pure rules in Task 11 steps 1 and 2.
+- Write no code that catches or plays input before Gate 2 passes, except the pure rules in Task 12 steps 1 and 2 and Task 13 steps 1 and 2.
+- Input is shared only while the display is off. The two never run together.
+- Send finished events, never raw touches. Movement carries the sender's own acceleration, and scrolling its own momentum. Never accelerate, smooth, merge or delay them on either Mac.
+- Accept input only from a sender whose key was approved for input, in input mode, and sealed as Task 12 describes. Never log keys, on either Mac.
+- Sharing starts on once the iMac has allowed it. That default stands once, as `InputDefaults.share = true` in `CableCore`.
+- Don't copy code from teleport (GPL-2.0) or Mac Mouse Fix (its own licence, which adds conditions). lan-mouse (GPL-3.0) and GlassPad (MIT) may be reused under the rules above.
 - Virtual display: 5120 x 2880 pixels, 2560 x 1440 points, 60 Hz, extending any other screen and never mirroring it. On a mini it may be the only screen.
 - One sender build serves both Macs. Decide by what is present (another screen, a battery), never by model name.
 - Never change the Mac's system sleep settings, such as `pmset disablesleep`.
@@ -43,6 +49,11 @@ This plan covers version 1 only. The Linux sender (phase 2) gets its own plan af
 7. **A brightness key is held while the pointer moves to the other screen:** one screen changes until the key is released, and no half key press reaches macOS. (Task 11)
 8. **The MacBook's lid closes while the iMac follows:** the level falling to 0 is never copied to the iMac. (Task 11)
 9. **The iMac's automatic brightness can't be switched off, or Tuan turns it on by hand while following:** the iMac doesn't follow, the menu says why, and the app doesn't keep switching. (Task 11)
+10. **The cable is pulled, or the sending app is killed, while a key or button is held on the iMac:** it is released there within half a second, and the sending Mac has its keyboard and trackpad back. If the iMac app itself is killed, the key is released when that app opens again. (Task 12)
+11. **Command is held while the pointer crosses to the other Mac:** no Command stays pressed on either. (Task 12)
+12. **A password field is active on the MacBook when you switch to the iMac:** the keys reach the iMac, or you're told why not. They never silently go into the MacBook. (Task 12)
+13. **A flick is still running out when you switch back:** scrolling on the iMac ends, and doesn't go on in the MacBook's window. (Task 12)
+14. **A swipe between spaces is cut off halfway:** the iMac's desktop doesn't stay stuck between two spaces. (Task 13)
 
 ## What needs the real Macs
 
@@ -51,9 +62,9 @@ This plan covers version 1 only. The Linux sender (phase 2) gets its own plan af
 | All `swift test` steps, and building the apps | Any Mac with Xcode, including a rented or cloud one |
 | Task 3 steps 4 and 5, gate 1 | The sending Mac, the iMac and the cable |
 | Tasks 5 and 6, gate 2 | The same, plus TargetBridge |
-| Checks on two Macs in Tasks 7 to 12 | The same, repeated on the MacBook and the mini in Task 12 |
+| Checks on two Macs in Tasks 7 to 14 | The same, repeated on the MacBook and the mini in Task 14 |
 
-With no Macs at hand, do only Task 1, Task 2, Task 3 steps 1 to 3, Task 4, and steps 1 and 2 of Tasks 6 to 9 and Task 11. In those tasks, leave the remaining steps unchecked. This is shared logic that stays useful even if a gate fails and the design changes. Do not build screens, menus, sleep handling or brightness control before gate 2 passes.
+With no Macs at hand, do only Task 1, Task 2, Task 3 steps 1 to 3, Task 4, and steps 1 and 2 of Tasks 6 to 9 and Tasks 11 to 13. In those tasks, leave the remaining steps unchecked. This is shared logic that stays useful even if a gate fails and the design changes. Do not build screens, menus, sleep handling, brightness control or input sharing before gate 2 passes.
 
 ## Before you start (Tuan)
 
@@ -65,6 +76,8 @@ With no Macs at hand, do only Task 1, Task 2, Task 3 steps 1 to 3, Task 4, and s
 - [ ] Optional, and possible today: run `sh scripts/imac-auto-brightness-test.sh` in Terminal on the iMac. It shows in about 30 seconds whether an app can switch the iMac's automatic brightness.
 - [ ] On the MacBook, "Automatically adjust brightness" is on too (System Settings > Displays). Following needs it.
 - [ ] If testing on the MacBook: it is on its charger, using another port, with the lid open and Low Power Mode off.
+- [ ] For Tasks 12 and 13: note the macOS version of the MacBook. From macOS 27.3, allowing Lendlight to catch keys means choosing **Bypass System Protections** under System & App Protection Override, with much stronger warnings than before.
+- [ ] For Tasks 12 and 13: Universal Control is off on both Macs (System Settings > Displays > Advanced), except during the comparison. Both features watch the same screen edge.
 - [ ] If testing on the mini: a monitor is plugged in, or Screen Sharing is on, for the first setup and for restarts.
 
 ## File Structure
@@ -93,11 +106,19 @@ CableCore/Sources/CableCore/
   BrightnessMessage.swift               levels and key steps on the wire
   BrightnessPolicy.swift                following, your adjustment, restoring
   BrightnessKeyRouter.swift             which key presses belong to the iMac
+  InputDefaults.swift                   sharing is on once allowed
+  InputEvent.swift, SealedInput.swift   input on the wire, and its encryption
+  EdgeCrossing.swift, InputRouter.swift when input changes Macs, and which Mac gets it
+  HeldInput.swift, RemotePointer.swift  no stuck keys, and where the pointer is
+  KeyMap.swift                          Mac key codes to USB key codes and back
+  GesturePhases.swift                   complete pinches and swipes
+  FeelReport.swift                      compares movements sent and played
 CableCore/Tests/CableCoreTests/     one test file per source file
 linktest/main.swift                 command-line speed and delay test
 Shared/PanelBrightness.swift        the private brightness functions, used by both apps
-Sender/                             virtual display, capture, menu bar app, brightness reading and keys
-Receiver/                           listener, Metal view, approval window, brightness control
+Shared/GestureEvent.swift           Apple's private gesture events, used by both apps
+Sender/                             virtual display, capture, menu bar app, brightness reading and keys, input capture
+Receiver/                           listener, Metal view, approval windows, brightness control, input player
 ```
 
 ---
@@ -150,7 +171,7 @@ func testInternalInterfacesAreExcluded() {
 - Test: `CableCore/Tests/CableCoreTests/MessageTests.swift`
 
 **Interfaces:**
-- Produces: `enum MessageType: UInt8 { case hello = 1, welcome, proof, decision, frame, ack, heartbeat, requestKeyframe, status, goodbye, brightness }`, `struct Message { let type: MessageType; let payload: Data; func encoded() -> Data }`, `struct MessageDecoder { mutating func append(_ data: Data) throws -> [Message]; mutating func reset() }`, `enum WireError: Error { case tooLarge, unknownType, malformed }`
+- Produces: `enum MessageType: UInt8 { case hello = 1, welcome, proof, decision, frame, ack, heartbeat, requestKeyframe, status, goodbye, brightness, mode, input }`, `struct Message { let type: MessageType; let payload: Data; func encoded() -> Data }`, `struct MessageDecoder { mutating func append(_ data: Data) throws -> [Message]; mutating func reset() }`, `enum WireError: Error { case tooLarge, unknownType, malformed }`
 
 Header is 8 bytes: payload length `UInt32`, type `UInt8`, three zero bytes. Largest payload is 64 MiB; before approval it is 4 KiB, set through `MessageDecoder(limit: Int)` and a settable `limit`.
 
@@ -433,7 +454,7 @@ func testNewerVersionIsRefused()              // version 2: .refuse(.version)
 **Interfaces:**
 - Produces: `struct ConnectionPolicy { enum Event { case found(id: String, trusted: Bool), lost, connected, failed, userConnect(id: String), userDisconnect, woke, otherScreens(present: Bool) }; enum Command: Equatable { case connect(id: String), retry(after: TimeInterval), removeDisplay(after: TimeInterval), keepDisplay, none }; var isPaused: Bool; mutating func handle(_ event: Event) -> [Command] }`
 
-Rules: retry after 0.5, 1, 2, then every 5 seconds. A lost connection removes the virtual display after 10 seconds when another screen is present, and keeps it when none is, because a mini would otherwise be left with no screen at all. `isPaused` is saved, so it survives sleep and a restart of the app.
+Rules: retry after 0.5, 1, 2, then every 5 seconds. A lost connection removes the virtual display after 10 seconds when another screen is present, and keeps it when none is, because a mini would otherwise be left with no screen at all. `isPaused` means that you disconnected the display. It is saved, so it survives sleep and a restart of the app.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -458,8 +479,8 @@ func testUnpluggingTheOtherScreenCancelsRemoval()        // .lost, then .otherSc
 
 - [ ] **Step 2:** Run `swift test --package-path CableCore --filter ConnectionPolicyTests`, expected to fail to compile. Implement, then run again, expected to pass.
 - [ ] **Step 3:** Both sides send `heartbeat` every second and drop the connection after 3 seconds of silence. On every new connection, reset the decoder and call `FramePacer.reset(all:)`, so the first frame is a keyframe.
-- [ ] **Step 4:** Sender menu (`MenuBarExtra`): one row per found iMac with its state, **Connect** or **Disconnect**, **Forget this iMac**, **Open at login** (`SMAppService.mainApp`), **Quit**. With no direct cable: "No cable connection found. Check Thunderbolt Bridge in Network settings."
-- [ ] **Step 5:** Receiver menu: the connected computer's name, **Disconnect**, **Forget…**, **Open at login**, **Quit**. Here **Open at login** is a login agent (`SMAppService.agent`) with `KeepAlive` set to `SuccessfulExit: false`, so launchd also opens the app again after a crash. A second copy exits at once with code 0. If the screen is not at 2560 x 1440, add "Set this iMac's display to Default for a sharp picture."
+- [ ] **Step 4:** Sender menu (`MenuBarExtra`): one row per found iMac with its state, **Connect display** or **Disconnect display**, **Forget this iMac**, **Open at login** (`SMAppService.mainApp`), **Quit**. With no direct cable: "No cable connection found. Check Thunderbolt Bridge in Network settings."
+- [ ] **Step 5:** Receiver menu: the connected computer's name, **Disconnect display**, **Forget…**, **Open at login**, **Quit**. Here **Open at login** is a login agent (`SMAppService.agent`) with `KeepAlive` set to `SuccessfulExit: false`, so launchd also opens the app again after a crash. A second copy exits at once with code 0. If the screen is not at 2560 x 1440, add "Set this iMac's display to Default for a sharp picture."
 - [ ] **Step 6:** Check: pull and replug the cable 20 times. Expected: each reconnect takes under 5 seconds, no crash, windows stay in place when the cable returns within 10 seconds, windows move to another screen when it doesn't and one is present, and the iMac shows its own desktop while unplugged.
 - [ ] **Step 7:** Commit: `git commit -am "Add auto-connect and menu bar apps"`
 
@@ -604,7 +625,7 @@ func testOtherModifiersPass()                     // macOS uses Option or Contro
   - Expected: covering the sensor gives changing levels, and the iMac moves without visible steps both times. The printed automatic state follows the switch in System Settings. With automatic on, wait 5 minutes and check that macOS still adapts normally.
   - Record all of it in `docs/measurements.md`. If the sensor changes nothing, leave following out and keep the keys. If the switch works but System Settings doesn't show it, or automatic brightness doesn't adapt again afterwards, treat it as a `FAIL`. If the iMac's level can't be set, stop and report. Don't work around either.
 - [ ] **Step 5:** `BrightnessSource`, active only while following is on: watch the built-in screen with `PanelBrightness.observe`, plus a check once a second in case a message is missed. Send at most 20 levels a second, always the newest. Mark a change `byKey` during the second after `passFromMacBook`. Send `noSource` when the built-in screen leaves the active display list or `AppleClamshellState` on `IOPMrootDomain` becomes true. Hold back a level below 0.02 for one second first, because a closing lid can report 0 before macOS says it is closed. Send nothing while `status` is `asleep`, and the current state after waking.
-- [ ] **Step 6:** `BrightnessKeys`: a `CGEvent` tap at `.cgSessionEventTap`, `.headInsertEventTap`, `.defaultTap`, for system-defined events only (type 14, subtype 8, key codes `NX_KEYTYPE_BRIGHTNESS_UP` and `NX_KEYTYPE_BRIGHTNESS_DOWN`). Add `keyDown` and `keyUp` for codes 144 and 145 only if Step 4 showed that a keyboard sends those, because that means seeing every key typed. The pointer is on the iMac when `NSEvent.mouseLocation` is inside the `NSScreen` of `VirtualDisplay.displayID`. Return `nil` from the tap for `step` and `swallow`, and do the sending outside the callback. Turn the tap on again after `.tapDisabledByTimeout`.
+- [ ] **Step 6:** `BrightnessKeys`: a `CGEvent` tap at `.cgSessionEventTap`, `.headInsertEventTap`, `.defaultTap`, for system-defined events only (type 14, subtype 8, key codes `NX_KEYTYPE_BRIGHTNESS_UP` and `NX_KEYTYPE_BRIGHTNESS_DOWN`). Add `keyDown` and `keyUp` for codes 144 and 145 only if Step 4 showed that a keyboard sends those, because that means seeing every key typed. The pointer is on the iMac when `NSEvent.mouseLocation` is inside the `NSScreen` of `VirtualDisplay.displayID`. Task 12 adds a second case, controlling the iMac with the display off. Return `nil` from the tap for `step` and `swallow`, and do the sending outside the callback. Turn the tap on again after `.tapDisabledByTimeout`.
 - [ ] **Step 7:** The tap needs the Accessibility permission. Ask once, after the first connection, with `AXIsProcessTrustedWithOptions`. While it is missing, show **Allow brightness keys…** in the sender's menu, which opens that settings page. Keep the tap only while connected, and check `AXIsProcessTrusted()` every second: remove the tap as soon as it is false. A report to Apple describes the keyboard and mouse freezing when the permission is taken from an app whose tap is still on.
 - [ ] **Step 8:** `BrightnessControl` carries out the policy's commands on the iMac:
   - `save`: write the present level and automatic setting to `UserDefaults` before anything is changed. `forget` deletes them.
@@ -624,7 +645,7 @@ func testOtherModifiersPass()                     // macOS uses Option or Contro
   - `BrightnessSetupWindow` is the fallback. It opens on the Mac's own screen when `following` becomes `failed`, or when `automatic` is `unknown` as following starts. Text: "Lendlight couldn't turn off the iMac's automatic brightness. On the iMac, open System Settings, choose Displays, and turn off “Automatically adjust brightness”. Otherwise both Macs would try to set the iMac's brightness." Buttons: **Show the iMac's display settings** and **Not now**. It closes by itself when `automatic` becomes `off`. On `unknown`, it adds "Lendlight can't check this setting" and a **Done** button.
   - Turning the setting off sends `noSource`. If the iMac's automatic brightness was turned off by hand through the window, the menu then shows once: "You can turn the iMac's automatic brightness on again."
   - Receiver, on `showSettings`: hide the picture window, open the Displays page of System Settings, and float a small **Back to {name}** button. The picture returns on that button, or when automatic brightness goes off.
-  - `StreamReceiver` passes `disconnected` to the policy at once after `goodbye` or a Disconnect click, and 10 seconds after a lost connection unless the same sender comes back. If another sender connects within those 10 seconds, pass `disconnected` first.
+  - `StreamReceiver` passes `disconnected` to the policy at once after `goodbye` or a **Disconnect display** click, and 10 seconds after a lost connection unless the same sender comes back. If another sender connects within those 10 seconds, pass `disconnected` first.
 - [ ] **Step 10:** `BrightnessIndicator`: a sun symbol and 16 segments, low in the middle of the iMac's screen, for one second after `show`. Draw it in its own layer above the picture, so that `--verify` still prints `match`.
 - [ ] **Step 11:** Check each and record the result in `docs/measurements.md`:
   - New installation, nothing changed in settings: the iMac keeps adapting by itself, its automatic setting is never touched, and no `source` is sent. Check this with the mini too.
@@ -636,25 +657,228 @@ func testOtherModifiersPass()                     // macOS uses Option or Contro
   - Following: put both screens side by side at 25%, 50%, 75% and 100% with a white window. Record whether they look alike.
   - Following, pointer on the MacBook, both keys: the iMac does not change.
   - Following: set the iMac two steps brighter, cover the sensor, then disconnect and reconnect. The difference is still there.
-  - Following: note the iMac's level and automatic setting before connecting, once with the setting on and once off. Both are back after Disconnect, after pulling the cable for 15 seconds, after quitting the iMac app, and within 15 seconds of `kill -9` on it.
+  - Following: note the iMac's level and automatic setting before connecting, once with the setting on and once off. Both are back after **Disconnect display**, after pulling the cable for 15 seconds, after quitting the iMac app, and within 15 seconds of `kill -9` on it.
   - Following: close the MacBook's lid. The iMac does not go dark, and its automatic brightness is on again if it was on before.
   - Turn the Accessibility permission off while connected, with a remote login open in case input stops. Keyboard and mouse still work, and the iMac still follows.
   - Lock the Mac and press the keys. This is a finding, not a pass or fail.
 - [ ] **Step 12:** Add the five messages to `docs/PROTOCOL.md`. Commit: `git commit -am "Add brightness keys and optional following"`
 
-### Task 12: Final checks
+### Task 12: Share the keyboard and trackpad
 
 **Files:**
-- Create: `scripts/check-brightness.sh`
+- Create: `CableCore/Sources/CableCore/InputDefaults.swift`, `InputEvent.swift`, `SealedInput.swift`, `EdgeCrossing.swift`, `InputRouter.swift`, `HeldInput.swift`, `RemotePointer.swift`, `KeyMap.swift`, `FeelReport.swift` (same folder), `Sender/InputCapture.swift`, `Sender/ControlPanel.swift`, `Receiver/InputPlayer.swift`
+- Modify: `CableCore/Sources/CableCore/ConnectionPolicy.swift`, `Handshake.swift`, `Identity.swift` (same folder), `Sender/StreamSender.swift`, `Sender/SenderApp.swift`, `Sender/BrightnessKeys.swift`, `Receiver/StreamReceiver.swift`, `Receiver/ReceiverApp.swift`, `Receiver/ApprovalWindow.swift`, `docs/PROTOCOL.md`
+- Test: `CableCore/Tests/CableCoreTests/InputEventTests.swift`, `SealedInputTests.swift`, `EdgeCrossingTests.swift`, `InputRouterTests.swift`, `HeldInputTests.swift`, `RemotePointerTests.swift`, `KeyMapTests.swift`, `FeelReportTests.swift`; extend `ConnectionPolicyTests.swift` and `HandshakeTests.swift`
+
+**Interfaces:**
+- Consumes: `Message`, `WireError`, `ConnectionPolicy`, `TrustedPeers`, both handshakes, `BrightnessKeyRouter`, the `step` message from Task 11
+- Produces:
+  - `enum InputDefaults { static let share = true; static let push: Double = 20; static let aliveEvery: TimeInterval = 0.1; static let silence: TimeInterval = 0.4 }`
+  - `enum GesturePhase: UInt8 { case none, mayBegin, began, changed, ended, cancelled }`
+  - `struct ScrollStep: Equatable { var lineX, lineY: Int32; var pointX, pointY, fixedX, fixedY: Double; var isContinuous: Bool; var phase, momentum: GesturePhase }`
+  - `enum ScreenEdge: UInt8 { case left, right, top, bottom; var opposite: ScreenEdge { get } }`
+  - `enum InputEvent: Equatable { case enter(edge: ScreenEdge, position: Double), move(dx: Double, dy: Double), button(number: UInt8, isDown: Bool, clickCount: UInt8), scroll(ScrollStep), key(usage: UInt32, isDown: Bool, isRepeat: Bool), releaseAll, alive, played(sequence: UInt32), pushedBack(position: Double), stopped }`
+  - `struct InputPacket: Equatable { let sequence: UInt32; let nanos: UInt64; let event: InputEvent; func encoded() -> Data; init(decoding: Data) throws }`
+  - `struct SealedInput { init(sendKey: SymmetricKey, receiveKey: SymmetricKey); mutating func seal(_ packet: InputPacket) throws -> Data; mutating func open(_ data: Data) throws -> InputPacket }`
+  - `struct EdgeCrossing { init(edge: ScreenEdge, screen: CGRect, span: ClosedRange<Double>); mutating func moved(dx: Double, dy: Double, at location: CGPoint, buttonHeld: Bool) -> Double? }`
+  - `struct InputRouter { enum Captured: Equatable { case move, button(UInt8, isDown: Bool), key(UInt32, isDown: Bool), scroll(phase: GesturePhase, momentum: GesturePhase), switchShortcut }; enum Decision: Equatable { case toMac, toIMac, swallow, end }; var isControlling: Bool { get }; mutating func begin(held: Set<UInt32>, buttons: Set<UInt8>); mutating func handle(_ event: Captured) -> Decision; mutating func lost() }`
+  - `struct HeldInput { mutating func note(_ event: InputEvent); mutating func releaseAll() -> [InputEvent] }`
+  - `struct RemotePointer { init(screens: [CGRect]); mutating func move(dx: Double, dy: Double, actual: CGPoint) -> CGPoint }`
+  - `enum KeyMap { static func usage(forKeyCode: UInt16) -> UInt32?; static func keyCode(forUsage: UInt32) -> UInt16? }`
+  - `struct FeelReport { init(sent: [InputPacket], played: [InputPacket], playedAt: [UInt64]); var missing: Int; var outOfOrder: Int; var distanceError: Double; var unevenness99: TimeInterval }`
+  - On `TrustedPeers`: `func mayControl(_ publicKey: Data) -> Bool?; mutating func setMayControl(_ allowed: Bool, _ publicKey: Data)`. `nil` means never asked.
+  - On `ConnectionPolicy`: `init(sharesInput: Bool = false)`, `Event.sharing(isOn: Bool)`, `enum Mode { case display, input, idle }`, `Command.use(Mode)`
+
+**Connection.** The cable carries either the picture or the input, never both. `ConnectionPolicy` keeps the Task 9 rules while sharing is off. With sharing on:
+
+- `userDisconnect` while connected gives `use(.input)` and removes the virtual display at once, or `keepDisplay` with no other screen. The connection stays.
+- While `isPaused`, a trusted iMac is still connected to, and `connected` gives `use(.input)`. It never gives `use(.display)`.
+- `userConnect` gives `use(.display)`.
+- `sharing(isOn: false)` while paused closes the connection, as in Task 9.
+
+Message type `mode` carries JSON with sorted keys, only after `start`:
+
+| Message | From | Meaning |
+|---|---|---|
+| `{"kind":"display"}`, `{"kind":"input"}`, `{"kind":"idle"}` | Mac | What the connection is used for now. Before `input`, the sender stops capture and drops frames it hasn't sent |
+| `{"input":"ready","kind":"state"}` | iMac | Answer to `input`, sent once the picture is hidden: `ready`, `asking`, `refused`, `stopped` (from the iMac's menu) or `noPermission`. The sender takes no input until `ready` |
+| `{"kind":"showDisplay"}` | iMac | You chose **Show {name}'s screen** in the iMac's menu |
+
+**Input on the wire.** Message type `input` holds one sealed `InputPacket`: event kind `UInt8`, sequence `UInt32`, sender's time in nanoseconds `UInt64`, then the fields in the order above, little-endian. Keys are USB usage codes, page in the upper 16 bits, so a Linux sender can use the same messages. A packet is at most 256 bytes. An unknown kind, a value that isn't finite or leftover bytes is `WireError.malformed`, and `input` before `ready` closes the connection.
+
+**Encryption.** `hello` and `welcome` each gain `exchange`, a fresh `Curve25519.KeyAgreement` public key, and `proof` signs both of them too. Each side derives two keys with HKDF-SHA256, one per direction. `SealedInput` uses `ChaChaPoly` with a counter as nonce, and refuses a counter that isn't the next one.
+
+**Rules for switching:**
+
+- `EdgeCrossing` returns the place along the edge, 0 to 1, once the pointer has pushed `InputDefaults.push` points further outward while at the edge. Moving away starts the count again. It never crosses with a button held.
+- The edge is the one where the virtual display last touched another screen, with the shared part as `span`. It is saved when the display is removed. Without one, it is the right edge of the main screen. The iMac uses the opposite edge for coming back, and reports `pushedBack`.
+- Control-Option-Command-K switches either way. While controlling, the router answers `end` before it looks at anything else, and never sends it. On the way over, the app gets it from `RegisterEventHotKey`, so that Lendlight sees no typing while you use the MacBook.
+- `begin` gets the keys and buttons that are down at that moment, read with `CGEventSource.keyState` and `buttonState`.
+- A key or button is released on the Mac where it was pressed. If it was held while switching to the iMac, its release goes `toMac`. If it was held while switching back, the iMac gets `releaseAll` and the later release is `swallow`.
+- Scroll steps belong to the Mac where the scroll began, momentum included. Steps left over after switching back are `swallow`, and the iMac gets one last step with `cancelled`.
+- `lost()` ends control, and everything still held on the iMac is `swallow` when released.
+
+**Rules on the iMac:**
+
+- `RemotePointer` adds each movement to the pointer's actual place. It keeps the fraction of a point that macOS drops, unless the iMac's own mouse moved the pointer by more than 1 point. It stays within the iMac's screens.
+- `HeldInput` lists what is down. `releaseAll`, `enter`, `goodbye`, `stopped`, a closed connection, or `InputDefaults.silence` without any packet releases everything, the last pressed first.
+- When the iMac app starts, it releases every key and button that macOS still reports as down. A crash of the app would otherwise leave them pressed.
+- Both sides send `alive` every `aliveEvery` seconds while controlling. If the sender hears nothing for `silence`, it calls `lost()`.
+
+- [ ] **Step 1: Write the failing tests**
+
+```swift
+func testSharingDefault() { XCTAssertTrue(InputDefaults.share) }
+func testEventsRoundTrip()                        // every kind, with fractions: move(dx: 0.25, dy: -1.5)
+func testBadPacketsThrow()                        // unknown kind, NaN movement, phase 9, one byte too many, one too few
+func testSealedPacketOpensOnce()                  // open(seal(x)) == x; opening the same data again throws
+func testChangedOrSkippedPacketIsRefused()        // one bit flipped; packet 3 before packet 2
+func testWrongDirectionKeyIsRefused()
+func testNoCrossingWithoutAPush() {
+    var c = EdgeCrossing(edge: .right, screen: CGRect(x: 0, y: 0, width: 1440, height: 900), span: 0...900)
+    XCTAssertNil(c.moved(dx: 12, dy: 0, at: CGPoint(x: 1439, y: 450), buttonHeld: false))
+    XCTAssertEqual(c.moved(dx: 12, dy: 0, at: CGPoint(x: 1439, y: 450), buttonHeld: false)!, 0.5, accuracy: 0.001)
+}
+func testMovingAwayStartsThePushAgain()           // 12 right, 5 left, 12 right: nil every time
+func testNoCrossingOutsideTheSharedPartOrWithAButton()
+func testHeldCommandIsReleasedWhereItWasPressed() {
+    var r = InputRouter()
+    r.begin(held: [0x0700E3], buttons: [])
+    XCTAssertEqual(r.handle(.key(0x0700E3, isDown: false)), .toMac)
+    XCTAssertEqual(r.handle(.key(0x070004, isDown: true)), .toIMac)
+}
+func testKeyHeldWhileSwitchingBackIsSwallowed()   // A down on the iMac, switchShortcut: .end; A up: .swallow; A down: .toMac
+func testLostConnectionGivesTheKeyboardBack()     // A down on the iMac, lost(): A up .swallow, B down .toMac, isControlling false
+func testMomentumDoesNotFollowBack()              // scroll on the iMac, end, momentum steps: .swallow; new began: .toMac
+func testMacBookMomentumDoesNotCross()            // begin, then momentum steps without a began: .toMac; new began: .toIMac
+func testReleaseAllReleasesOnceLastFirst()        // Shift, A, button 0 down: button, A, Shift up; again: []
+func testSlowMovementAddsUp()                     // ten moves of 0.1 from x 100, actual rounded down each time: x is 101
+func testOwnMouseTakesOver()                      // actual jumps by 300 points: the next move starts there
+func testPointerStaysOnTheScreens()               // two screens of different height: never in the gap
+func testKeyMapGoesBothWays()                     // every key code in the table; kVK_ANSI_A (0) is 0x070004
+func testFeelReportFindsWhatIsMissing()           // one move left out, two swapped: missing 1, outOfOrder 1
+func testFeelReportNeedsNoSharedClock()           // played clock 5 s ahead, same spacing: unevenness99 is 0
+func testDisconnectDisplaySwitchesToInput() {
+    var p = ConnectionPolicy(sharesInput: true)
+    _ = p.handle(.otherScreens(present: true))
+    _ = p.handle(.found(id: "a", trusted: true)); XCTAssertTrue(p.handle(.connected).contains(.use(.display)))
+    XCTAssertEqual(p.handle(.userDisconnect), [.removeDisplay(after: 0), .use(.input)])
+    _ = p.handle(.lost)
+    XCTAssertTrue(p.handle(.found(id: "a", trusted: true)).contains(.connect(id: "a")))
+    XCTAssertEqual(p.handle(.connected), [.use(.input)])
+    XCTAssertTrue(p.handle(.userConnect(id: "a")).contains(.use(.display)))
+}
+func testMiniWithoutAScreenKeepsItsDisplay()      // .otherScreens(present: false), .userDisconnect: [.keepDisplay, .use(.input)]
+func testChangedExchangeKeyIsRefused()            // proof over another exchange key: .refuse(.badSignature)
+func testDisplayApprovalDoesNotAllowInput()       // add(key): contains is true, mayControl is nil
+```
+
+- [ ] **Step 2:** Run `swift test --package-path CableCore`, expected to fail to compile. Implement, then run again. Expected: all pass, the Task 8 and 9 tests included.
+- [ ] **Step 3 (needs both Macs, do this before the rest):** write `InputCapture` and `InputPlayer` as in steps 4 and 5, with an `--input-test` flag on each app that logs only movements and scroll steps. Record in `docs/measurements.md`:
+  - **Fine movement:** move one finger as slowly as you can for 10 seconds. Compare three readings: the delta fields read as `Double`, the change in `event.location` with the pointer not frozen, and the undocumented fields 170 and 171. Use the first one that has fractions of a point and adds up to the distance the pointer travels on the MacBook by itself. If none does, stop and report, because whole points would make precise pointing coarser than on the MacBook.
+  - **Rate:** how many movements and scroll steps a second macOS gives during steady strokes. In one report, a Magic Trackpad sent about 65 a second and macOS filled in the rest.
+  - **No second acceleration:** the same strokes, slow and fast. Expected: `FeelReport.distanceError` is below 1 point in total. If the iMac moves further, it accelerates posted events, so set the pointer's place only, and check again.
+  - **Scrolling:** 20 flicks, on Safari, Finder and a long list. Expected: `missing` and `outOfOrder` are 0, the page runs out and bounces at the end as on the MacBook, and the direction is right with "Natural scrolling" set differently on the two Macs.
+  - **Delay and evenness:** 2,000 movements while the iMac is idle, then while it plays a video. Expected: `played` comes back in under 3 ms at the median and under 8 ms for 99%, and `unevenness99` is under 2 ms.
+  - If delay or evenness fails, find the slow stage first: log the time in the tap, before sending, after receiving and after posting. Don't hide unevenness with a delay buffer.
+- [ ] **Step 4:** `InputCapture`: an active `CGEvent` tap at `.cghidEventTap`, `.headInsertEventTap`, `.defaultTap`, on its own thread with `.userInteractive` priority. That place comes before typing apps such as EVKey or OpenKey, which would otherwise change the keys first. It runs only in input mode.
+  - Before switching, only a `.listenOnly` tap for movement runs, for `EdgeCrossing`. The active tap for everything else starts with `begin` and stops with `end`.
+  - While controlling it returns `nil` for `toIMac` and `swallow`. Brightness keys pass through to `BrightnessKeys`, whose router then gets `pointerOnIMac: true`. Volume and media keys go out as consumer usages. Caps Lock is sent as its on or off state.
+  - On switching over: hide the pointer with `CGDisplayHideCursor`, after setting the private connection property `SetsCursorInBackground`, and freeze it with `CGAssociateMouseAndMouseCursorPosition(false)`. On the way back, undo both and put the pointer at the edge.
+  - End control when the Mac locks or its screen sleeps.
+  - Send each event at once in its own message, with `noDelay` on. Never merge or wait. Hold a `ProcessInfo` activity with `.latencyCritical` while controlling, on both Macs.
+  - On `.tapDisabledByTimeout`: end control and leave the tap off until the next switch by hand. Check `AXIsProcessTrusted()` every second, as in Task 11 step 7, and remove the tap as soon as it is false.
+- [ ] **Step 5:** `InputPlayer` posts at `.cghidEventTap`, on its own `.userInteractive` thread, from one `CGEventSource` with `localEventsSuppressionInterval` 0.
+  - Movements: a `mouseMoved` or dragged event at the place from `RemotePointer`, with the delta fields filled in. Posted places aren't accelerated again; step 3 checks that.
+  - Clicks carry the click count from the sender, so double clicks follow the MacBook's speed. Scroll steps carry all fields of `ScrollStep`, both phases included.
+  - Keys: set the modifier flags from the keys held on the iMac by this sender. Pass repeats on as they come, because macOS doesn't repeat posted keys by itself.
+  - On `enter`, and every 30 seconds of use, call `IOPMAssertionDeclareUserActivity`, which also wakes the screen. The sender does the same, so that it doesn't lock while you work on the iMac. Answer each packet with `played`.
+- [ ] **Step 6:** Secure input: on switching over, and every half second while controlling, check `IsSecureEventInputEnabled()`. If it is on, activate the sender and make `ControlPanel` key, which takes the focus from the password field. If it is still on after half a second, the panel says "A password field on this Mac is holding the keyboard. The trackpad works, but typing doesn't reach the iMac." Keys that macOS withholds can't be caught.
+- [ ] **Step 7:** Permission and approval:
+  - The first `input` from a sender whose `mayControl` is `nil` gives `asking` and this window on the iMac: "Let “{name}” control this iMac with its keyboard and trackpad? It will be able to type and click in every app here." Buttons **Allow** and **Don't Allow**. The choice is saved with the key. **Don't Allow** is not asked again until you use **Allow {name} to control this iMac** in the iMac's menu.
+  - The iMac needs Accessibility to post events. Ask after **Allow**, with `AXIsProcessTrustedWithOptions`. Until it is given, answer `noPermission`, and the sender's menu says "Allow Lendlight Display under Accessibility on the iMac".
+  - On the sender, the permission from Task 11 step 7 covers this too. From macOS 27.3 it is under System & App Protection Override, and one developer found that the narrower **Choose Apps** isn't enough. If `AXIsProcessTrustedWithOptions` shows no prompt, open that settings page and show the steps in a window.
+- [ ] **Step 8:** Menus and panel:
+  - Sender: **Share keyboard and trackpad**, a checkmark that starts from `InputDefaults.share`. Under it, while the display is off: "Push the pointer through the {side} edge, or press Control-Option-Command-K".
+  - `ControlPanel`: a small floating window on the MacBook, "Controlling {iMac}. Control-Option-Command-K brings you back.", shown while controlling.
+  - Receiver: **Show {name}'s screen**, and the checkmark **Allow {name} to control this iMac**. The menu bar icon changes while a sender is in control.
+  - In input mode the iMac follows its own sleep settings: release the display assertion from Task 10 step 4, and ignore the sender's `asleep`.
+  - In input mode the sender sends no brightness levels. The iMac passes `disconnected` to `BrightnessPolicy` when `mode` leaves `display`, and shows `BrightnessIndicator` in a small window of its own.
+  - With no other screen on the sender, control starts at once after `ready`. There, the shortcut connects the display again instead of giving the input back to a Mac without a screen.
+- [ ] **Step 9:** Check each and record the result in `docs/measurements.md`:
+  - **Disconnect display**, then push through the edge: the pointer comes out on the iMac at the same height, and back again. 50 crossings, none by accident during 10 minutes of normal work.
+  - Side by side: the same ten movements on both Macs, as listed here: slow circle, fast flick across the screen, stop on a 10-point button, drag a window, select text, double-click a word, long scroll, flick and catch, swipe back a page in Safari, bounce at the end of a list. Tuan says for each whether it feels the same.
+  - Film the finger and both screens at 240 frames a second for three quick starts. Expected: the iMac's pointer starts no more than one of its refreshes, 17 ms, after the MacBook's own does in the same test.
+  - During a steady stroke, count refreshes without a new pointer place on each Mac with a display link. Expected: the iMac has no more than the MacBook's screen set to 60 Hz, within 1 percentage point.
+  - The same ten movements with Universal Control instead, and with an external display on the MacBook if there is one. This is a comparison, not a pass or fail.
+  - Pull the cable while holding Command and A, 20 times: nothing stays pressed on either Mac, and the MacBook has its keyboard back within half a second. The same with `kill -9` and `kill -STOP` on the iMac app, where a held key may stay down until launchd opens the app again. Expected: within 15 seconds.
+  - `kill -9` and `kill -STOP` on the sender while controlling, with a remote login open: the MacBook's keyboard, trackpad and pointer work again. Record how long it takes.
+  - Command-Tab, Command-Space, Mission Control, Control-arrows, Option-Command-Escape, volume, play, Caps Lock and Globe: record which Mac reacts. Only the iMac should.
+  - Type Vietnamese with macOS's own Telex on the iMac, then with EVKey or OpenKey if Tuan uses one, running on neither, one and both Macs.
+  - Type in a password field on the iMac, on its lock screen, and with a password field active on the MacBook.
+  - The iMac's own mouse and keyboard, used while controlling and during a drag.
+  - Brightness keys while controlling, with following on and off before the disconnect: only the iMac changes.
+  - Mac mini, with and without a monitor. MacBook on battery and in Low Power Mode.
+  - The iMac denies control: no input arrives, and the sender's menu says so. A display-only approval gives no input.
+- [ ] **Step 10:** Add `mode`, `input`, the encryption and the approval to `docs/PROTOCOL.md`. Commit: `git commit -am "Share the keyboard and trackpad while the display is off"`
+
+**Pass condition:** the trackpad targets in the design's "How we'll know it works" table. Until they pass on the MacBook, sharing stays off in the released app and the README doesn't promise it.
+
+### Task 13: Pinch and swipes between spaces
+
+**Files:**
+- Create: `CableCore/Sources/CableCore/GesturePhases.swift`, `Shared/GestureEvent.swift`
+- Modify: `CableCore/Sources/CableCore/InputEvent.swift`, `InputDefaults.swift` (same folder), `Sender/InputCapture.swift`, `Receiver/InputPlayer.swift`, `docs/PROTOCOL.md`
+- Test: `CableCore/Tests/CableCoreTests/GesturePhasesTests.swift`; extend `InputEventTests.swift`
+
+**Interfaces:**
+- Consumes: everything from Task 12
+- Produces:
+  - `enum GestureKind: UInt8 { case magnify, rotate, smartMagnify, swipeSideways, swipeUpDown, spread }`
+  - `struct GestureStep: Equatable { let kind: GestureKind; let phase: GesturePhase; let amount, velocityX, velocityY: Double }`, and `InputEvent.gesture(GestureStep)`
+  - `struct GesturePhases { mutating func accept(_ step: GestureStep) -> [GestureStep]; mutating func cancelOpen() -> [GestureStep] }`
+  - `enum GestureEvent { static func read(_ event: CGEvent) -> GestureStep?; static func make(_ step: GestureStep) -> [CGEvent]? }`
+  - `static let gestures: Set<GestureKind>` in `InputDefaults`, holding only the kinds that passed Step 3
+
+macOS has no public way to make these events. Other apps post private ones: event types 29 and 30, with the kind in field 110, progress in 124, velocity in 129 and 130, and the phase in 132. From macOS 27 the content sits in an attached event instead, and macOS 26 turned the sideways direction around. The iMac stays on macOS 15 or earlier, so only reading has to know the newer forms. `amount` is always positive for right, up, zoom in and spread apart.
+
+`GesturePhases` runs on the iMac. It drops a step without a `began`, and closes an open gesture with `cancelled` when a new one starts, on `releaseAll` and on lost input. A swipe left halfway would otherwise keep the desktop between two spaces.
+
+- [ ] **Step 1: Write the failing tests**
+
+```swift
+func testCompletePinchPassesUnchanged()           // began, changed, changed, ended
+func testStepWithoutABeginningIsDropped()
+func testNewGestureCancelsTheOpenOne()            // sideways began, magnify began: sideways cancelled, then magnify began
+func testLostInputCancelsOnce()                   // began, cancelOpen: [cancelled]; cancelOpen again: []
+func testGestureRoundTrip()                       // every kind and phase; an amount that isn't finite throws
+```
+
+- [ ] **Step 2:** Run `swift test --package-path CableCore --filter "GesturePhasesTests|InputEventTests"`, expected to fail to compile. Implement, then run again, expected to pass.
+- [ ] **Step 3 (needs both Macs, do this before the rest):** implement `GestureEvent` and add gestures to `--input-test`. GlassPad (MIT) shows how to post a pinch and a swipe, and iss which fields each macOS version uses; iss states no licence, so don't copy from it. For each kind, record:
+  - whether the tap sees it on the MacBook, and whether returning `nil` keeps the MacBook from reacting
+  - whether the iMac follows the fingers, stops and reverses with them, and settles like its own
+  - pinch in Safari, Preview, Photos and Maps; rotate in Preview; double-tap to zoom in Safari
+  - swipes between spaces and full-screen apps, Mission Control, App Exposé, show desktop and the apps view
+  - Notification Center from the right edge, and three-finger look-up. No known method; record only what happens
+- [ ] **Step 4:** Put a kind into `InputDefaults.gestures` only if it follows the fingers and never gets stuck in 50 tries. A kind that isn't in the set is not sent. For a swipe between spaces, Mission Control or App Exposé that failed, send the matching shortcut once at `ended` instead: Control with Left, Right, Up or Down. If the MacBook still reacts to a kind, leave that kind to the MacBook and say so in the README.
+- [ ] **Step 5:** Check: pull the cable and press the shortcut in the middle of a pinch and of a swipe, 20 times each. Expected: the iMac's desktop settles on one space, and the next gesture works.
+- [ ] **Step 6:** Replace "planned" in the design's gesture table with the result for each kind. Add the gesture packet to `docs/PROTOCOL.md`. Commit: `git commit -am "Share pinch and swipes between spaces"`
+
+### Task 14: Final checks
+
+**Files:**
+- Create: `scripts/check-brightness.sh`, `scripts/check-input.sh`
 - Modify: `README.md`, `docs/measurements.md`
 
 - [ ] **Step 1:** `check-brightness.sh` fails if, in `Sender`, `Receiver`, `Shared` or `CableCore/Sources`, any of these is found: `DisplayServices` outside `Shared/PanelBrightness.swift`; `PanelBrightness.setLevel` or `PanelBrightness.setAutomatic` outside `Receiver/BrightnessControl.swift`; `IODisplaySetFloatParameter` or `CoreDisplay_Display_SetUserBrightness` anywhere. Run it. Expected: exit code 0.
-- [ ] **Step 2:** Brightness check, with the iMac's slider at about 40% first. Connect, disconnect and reconnect five times with following off. Expected: the slider never moves by itself, apart from macOS's own automatic changes. Repeat with following on, once with the iMac's automatic brightness on before connecting and once off. Expected: the iMac only eases to the MacBook's level plus your adjustment, never to 100% on the way, and has its earlier level and automatic setting back after each disconnect.
-- [ ] **Step 3:** Color check: show the same Display P3 test image on the iMac's own desktop and through the app, and compare with Digital Color Meter in "Display native values". Expected: each channel within 1. If the virtual display has no P3 setting, record the difference and switch capture to sRGB.
-- [ ] **Step 4:** Eight-hour run with `--verify` on. Expected: only `match`, no steady growth in memory in either app, and the same delay at the end as at the start.
-- [ ] **Step 5:** Repeat the checks of Tasks 6 to 11 on the other Mac, so both the MacBook and the mini are covered. On the mini, also check it with no monitor attached: restart, log in by typing the password unseen, and the desktop appears on the iMac within 15 seconds without a click.
-- [ ] **Step 6:** Fill in every target from the spec's "How we'll know it works" table with the measured value and pass or fail, one column per Mac.
-- [ ] **Step 7:** Complete `README.md`: install, permissions (including Accessibility, for the brightness keys only), how brightness behaves on each Mac, the monthly Screen Recording prompt, where the login screen shows on each Mac, the closed-lid result, extra battery use, and protected video showing black. Commit.
+- [ ] **Step 2:** `check-input.sh` fails if, in the same folders, any of these is found: `CGEvent.tapCreate` outside `Sender/InputCapture.swift` and `Sender/BrightnessKeys.swift`; `.post(tap:` outside `Receiver/InputPlayer.swift`; a `print`, `NSLog`, `os_log` or `Logger` call in `InputEvent.swift`, `KeyMap.swift`, `InputCapture.swift` or `InputPlayer.swift`, apart from lines marked `// input-test only`. Run it. Expected: exit code 0.
+- [ ] **Step 3:** Brightness check, with the iMac's slider at about 40% first. Connect, disconnect and reconnect five times with following off. Expected: the slider never moves by itself, apart from macOS's own automatic changes. Repeat with following on, once with the iMac's automatic brightness on before connecting and once off. Expected: the iMac only eases to the MacBook's level plus your adjustment, never to 100% on the way, and has its earlier level and automatic setting back after each disconnect.
+- [ ] **Step 4:** Color check: show the same Display P3 test image on the iMac's own desktop and through the app, and compare with Digital Color Meter in "Display native values". Expected: each channel within 1. If the virtual display has no P3 setting, record the difference and switch capture to sRGB.
+- [ ] **Step 5:** Eight-hour run with `--verify` on. Expected: only `match`, no steady growth in memory in either app, and the same delay at the end as at the start. Then one hour of controlling the iMac with the display off, with the same expectations for memory and input delay.
+- [ ] **Step 6:** Repeat the checks of Tasks 6 to 13 on the other Mac, so both the MacBook and the mini are covered. On the mini, also check it with no monitor attached: restart, log in by typing the password unseen, and the desktop appears on the iMac within 15 seconds without a click.
+- [ ] **Step 7:** Fill in every target from the spec's "How we'll know it works" table with the measured value and pass or fail, one column per Mac.
+- [ ] **Step 8:** Complete `README.md`: install, permissions (including Accessibility on the sending Mac for the brightness keys and input sharing, its new name and warnings from macOS 27.3, and Accessibility on the iMac for input sharing only), how brightness behaves on each Mac, how to switch the keyboard and trackpad and get them back, which gestures work, turning off Universal Control, the typing method to set on the iMac, the monthly Screen Recording prompt, where the login screen shows on each Mac, the closed-lid result, extra battery use, and protected video showing black. Commit.
 
 ---
 
@@ -692,3 +916,8 @@ Repeat for each milestone, and stop at Gate 2 too. With no Macs at hand for test
 10. **Taking the slider for the sensor:** macOS doesn't say what changed the MacBook's level, so dragging its slider also moves the iMac. Is that what you want?
 11. **Keys with the iMac's automatic brightness on:** does macOS treat a level set by Lendlight like a press of its own keys, and keep adapting from there? Task 11 step 4 looks for this.
 12. **Putting automatic brightness back:** after hours of following, should the iMac return to its old level first, as planned, or go straight to what its own sensor suggests?
+13. **Universal Control first:** does Apple's own feature already feel smooth enough on these two Macs? If so, is sharing without Wi-Fi, Bluetooth and one Apple Account still worth Tasks 12 and 13?
+14. **Whole points or finer:** does macOS give the app the trackpad's movement in fractions of a point? If only in whole points, which of the three readings in Task 12 step 3 keeps slow movement fine?
+15. **Pointer distance:** points are about a sixth larger on the iMac, and its desktop is wider. Is 1:1 in points right, as planned, or should there be a speed setting for the iMac?
+16. **Gestures on two macOS versions:** the MacBook may run macOS 27 while the iMac stays on 15. Can a swipe read on one be rebuilt for the other?
+17. **Order:** Tasks 12 and 13 don't depend on the cable's speed or the GPU. If a gate fails, should they go ahead on their own?

@@ -10,6 +10,7 @@ Use an iMac 5K as a display for another Mac, over one Thunderbolt cable.
 - Reach 5K at 60 frames per second, with reduced color during fast motion
 - Let the brightness keys change whichever screen the pointer is on
 - Offer a setting, off by default, that lets the iMac follow the MacBook's automatic brightness. The iMac's own is switched off meanwhile and put back afterwards
+- With the display disconnected and the cable in, let the other Mac's keyboard and trackpad control the iMac's own desktop, as smoothly as on that Mac
 - Find the other Mac and connect by itself, over the cable only
 - Show the lock screen
 

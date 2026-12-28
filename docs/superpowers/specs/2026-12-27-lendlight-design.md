@@ -2,7 +2,7 @@
 
 Dec 27, 2026 · @Tuan Ha
 
-Lendlight is a pair of small Mac apps that turn the 2019 iMac 5K into a screen for the M1 MacBook Pro or the M1 Mac mini over one Thunderbolt cable. Below, “the Mac” means whichever of those two is sending the picture. The picture skips video encoding, and the brightness keys work on the iMac too. The design was approved on December 27, 2026. The brightness section was added on December 28, and its details are proposals. Nothing is built yet.
+Lendlight is a pair of small Mac apps that turn the 2019 iMac 5K into a screen for the M1 MacBook Pro or the M1 Mac mini over one Thunderbolt cable. Below, “the Mac” means whichever of those two is sending the picture. The picture skips video encoding, and the brightness keys work on the iMac too. With the picture off, the Mac’s keyboard and trackpad can control the iMac’s own desktop. The design was approved on December 27, 2026. The brightness and the keyboard and trackpad sections were added on December 28, and their details are proposals. Nothing is built yet.
 
 ## What version 1 does
 
@@ -13,10 +13,11 @@ Lendlight is a pair of small Mac apps that turn the 2019 iMac 5K into a screen f
 - **Lock screen:** visible on the iMac, so you can see what you type when unlocking.
 - **Brightness keys:** they change whichever screen the pointer is on.
 - **Automatic brightness:** the iMac can follow the MacBook’s. This setting is off by default.
+- **Keyboard and trackpad:** with the cable in and the display disconnected, the Mac’s keyboard and trackpad control the iMac’s own desktop.
 
-**Left out of version 1:** sound, keyboard and mouse sharing, Wi-Fi, a Linux sender, 10-bit, HDR, more than one iMac, and the login screen after a restart.
+**Left out of version 1:** sound, copying text or files between the Macs, Wi-Fi, a Linux sender, 10-bit, HDR, more than one iMac, and the login screen after a restart.
 
-**It has failed if** GPU use on the Mac is no better than TargetBridge, the iMac’s brightness ever jumps to a level you didn’t choose, or connecting needs manual steps each day.
+**It has failed if** GPU use on the Mac is no better than TargetBridge, the iMac’s brightness ever jumps to a level you didn’t choose, the trackpad feels worse on the iMac than on the MacBook, or connecting needs manual steps each day.
 
 ## Approaches
 
@@ -64,7 +65,7 @@ Reported speeds for Thunderbolt networking range from about 10 to 20 Gbit/s. You
 | --- | --- |
 | Cable unplugged | The iMac returns to its own desktop. The Mac keeps the virtual screen for 10 seconds, then moves its windows to its other screen. With no other screen, as on a mini, it keeps the virtual one |
 | Connection lost | Noticed within 3 seconds, then retried until it works |
-| You click Disconnect | Auto-connect pauses until you click Connect |
+| You click **Disconnect display** | The picture stays off until you click **Connect display**. The keyboard and trackpad stay shared, unless you turned that off |
 | No direct cable connection found | The menu says so and points to network settings |
 | Unknown computer connects | Refused until you click Allow on the iMac |
 
@@ -75,6 +76,8 @@ The brightness keys always work on the iMac. Following the MacBook’s automatic
 ### Brightness keys
 
 When you press a brightness key with the pointer on the iMac, the Mac’s app catches it and sends it over the cable, so the MacBook doesn’t change. The iMac moves by one of 16 steps and shows an indicator. With Shift and Option held, it moves by a quarter step. With the pointer on the MacBook, the keys work as they do now.
+
+This also works while you control the iMac with the picture off.
 
 The keys need the Accessibility permission for Lendlight on the Mac. Without it, they keep changing the MacBook.
 
@@ -100,7 +103,7 @@ While following, a brightness key press on the iMac becomes your adjustment. It 
 | Following, and you drag the MacBook’s brightness slider | The iMac follows, because macOS doesn’t tell the app whether you or the light sensor moved it |
 | MacBook with its lid closed | The iMac gets its automatic setting back until the lid opens, and the keys still work |
 | Mac mini | The setting is greyed out, because there is no level to follow. The keys still work |
-| Disconnect, or the cable is out for 10 seconds | After following, the iMac gets back the level and automatic setting it had before. Otherwise it keeps the level you chose |
+| You disconnect the display, or the cable is out for 10 seconds | After following, the iMac gets back the level and automatic setting it had before. Otherwise it keeps the level you chose |
 | The iMac app crashes | It opens again by itself and does the same |
 
 - **The iMac’s automatic setting:** the app changes it only while the iMac follows the MacBook. With following off, or with the mini, it never touches it.
@@ -108,6 +111,72 @@ While following, a brightness key press on the iMac becomes your adjustment. It 
 - **Same level, same look:** Apple rates the iMac and every M1 MacBook Pro at 500 nits, so both start at the same slider position. If they don’t look alike, your first adjustment corrects it.
 - **Never black:** Lendlight keeps the iMac at least one step above its lowest level.
 - **On the MacBook:** “Automatically adjust brightness” has to be on there, or there are no automatic changes to follow.
+
+## Keyboard and trackpad
+
+With the cable in and the display disconnected, the iMac shows its own desktop, and the MacBook’s keyboard and trackpad can control it. This is ready by itself after **Disconnect display**. A setting in the Mac’s menu, **Share keyboard and trackpad**, turns it off.
+
+### Moving between the two
+
+- **By the pointer:** push it through the screen edge where the iMac’s picture was. It appears on the iMac, and comes back through the opposite edge.
+- **By the keyboard:** Control-Option-Command-K switches either way. The Mac handles this one itself, so it works even if the iMac doesn’t answer.
+- **While you control the iMac:** the MacBook gets no key, click or movement. Its pointer is hidden, and a small panel says what you’re controlling.
+- **The first time:** the iMac asks “Let ‘MacBook’ control this iMac with its keyboard and trackpad?” This is separate from the display approval, because it allows typing in every app there. The iMac also needs its own Accessibility permission for this, given once with its own keyboard and mouse.
+
+### As smooth as on the MacBook
+
+The MacBook sends what its own trackpad has already produced: each movement after acceleration, and each scroll step, including the run-out after you lift your fingers. The iMac plays each one at the moment it arrives. So your speed setting applies once, and scrolling slows down the same way.
+
+The other way is to send raw finger touches to an imitation trackpad on the iMac. In theory every gesture would then be native. In practice Apple has to grant permission for such a device, and in one published test macOS ignored its touches even with the checks off. Only a kernel extension is known to work, and that means lowering the iMac’s security. It would also work out speed and run-out a second time.
+
+| Trackpad action | On the iMac |
+| --- | --- |
+| Moving, tapping, clicking, dragging, two-finger click | Has to feel the same, or the feature isn’t finished |
+| Scrolling, its run-out and bounce, two-finger swipe between pages | Has to feel the same, or the feature isn’t finished |
+| Pinch, rotate, double-tap to zoom | Planned with private Apple events, and promised only once the test on your Macs passes |
+| Swiping between spaces, Mission Control, show desktop | The same. If following your fingers fails, a swipe works as a keyboard shortcut and jumps |
+| Notification Center swipe, three-finger look-up | Unknown until tested |
+| Force click, and apps that read single fingers | Not carried over |
+
+Two things stay different whatever the app does:
+
+- **Refresh:** the iMac draws 60 times a second. That equals a 13-inch M1 MacBook Pro, but the 14- and 16-inch ones reach 120, so their own screens can look smoother.
+- **Distance:** the same finger movement covers the same number of points on both. Points are about a sixth larger on the iMac, so the pointer travels a little further there.
+
+### Keyboard
+
+- **Shortcuts:** Command-Tab, Command-Space, Mission Control, volume and media keys go to the iMac.
+- **Languages:** the MacBook sends keys, not letters, and the iMac’s own input source turns them into text. For Vietnamese, turn on the same typing method on the iMac. If you use an app such as EVKey or OpenKey, it has to run there too.
+- **Passwords:** a password field on the iMac should work. If one is active on the MacBook, macOS hides the keys from every other app. Lendlight then brings its panel to the front, which ends that. If it doesn’t, the panel names the problem.
+- **Lock screen:** expected to work on the iMac’s lock screen. It can’t work after an iMac restart until someone logs in there.
+- **Stays on the MacBook:** the power button and Touch ID. Caps Lock and the Globe key need a test.
+
+### If something goes wrong
+
+| Situation | What happens |
+| --- | --- |
+| Cable pulled, or the iMac app hangs or crashes | Control returns to the MacBook within half a second |
+| Connection lost with a key or button held | The iMac releases it within half a second |
+| The iMac app crashes with a key held | It is released when the app opens again by itself, within about 15 seconds |
+| You switch with a key held | A key is released on the Mac where it was pressed, so none stays stuck |
+| Lendlight hangs on the MacBook | macOS turns off its hold on the keyboard and trackpad. Lendlight doesn’t take them back by itself |
+| The iMac’s screen is asleep | Switching to it wakes it |
+| You use the iMac’s own mouse at the same time | It works too. The pointer goes on from where that mouse left it |
+| You connect the display again | Sharing stops, because the pointer then reaches the iMac as a normal second screen |
+| MacBook with its lid closed and no other screen | The MacBook sleeps, so nothing is shared |
+| Mac mini | Its own keyboard and mouse or trackpad work the same way. With no other screen, it starts controlling the iMac as soon as the display is disconnected |
+
+You can also turn the picture back on from Lendlight’s menu on the iMac.
+
+- **Who may type:** only a Mac you approved for this, over the cable. The iMac’s menu can stop it at any time.
+- **Encrypted:** keys and movements are encrypted on the cable, because they include passwords. The picture isn’t, for speed.
+- **Delay:** the picture is off while you control the iMac, so nothing else fills the cable. One published test of a similar cable link took 0.3 ms for a message and its answer.
+
+### Compared with Universal Control
+
+Apple’s Universal Control already lets one keyboard and trackpad control both of these Macs. It is free, and it also copies text and files. It needs macOS 12.4, the same Apple Account, and Wi-Fi, Bluetooth and Handoff on both. If that suits you and feels smooth, you don’t need Lendlight’s version.
+
+Lendlight’s adds the cable, so it doesn’t depend on Wi-Fi, Bluetooth or an Apple Account, and its delay can be measured. I found no published delay figures for Universal Control, so the plan compares the two side by side. Use only one at a time, because both watch the same screen edge.
 
 ## Sleep and lock
 
@@ -131,9 +200,9 @@ The iMac could show the login screen in a later version. An Apple engineer confi
 
 | Part | Runs on | Job |
 | --- | --- | --- |
-| Sender | MacBook Pro or Mac mini, macOS 14 or later | Menu bar app, virtual display, capture, change tiles, connection, reading brightness and catching its keys |
-| Receiver | iMac, macOS 13 or later | Announces itself, approves the Mac, draws the full-screen picture, sets the iMac’s brightness |
-| Shared code | Both | Message format, tile packing, keys, reconnect and brightness rules |
+| Sender | MacBook Pro or Mac mini, macOS 14 or later | Menu bar app, virtual display, capture, change tiles, connection, reading brightness, catching keys and trackpad movements |
+| Receiver | iMac, macOS 13 or later | Announces itself, approves the Mac, draws the full-screen picture, sets the iMac’s brightness, plays keys and movements |
+| Shared code | Both | Message format, tile packing, approval keys, and the rules for reconnecting, brightness and input |
 | Link test | Both | Command-line tool for speed and delay, kept for troubleshooting |
 
 Version 1 is all Swift, in one Xcode project, using Apple’s frameworks only. The message format is written down separately and holds nothing Mac-only, so a Linux sender can use the same iMac app later.
@@ -145,6 +214,7 @@ Version 1 is all Swift, in one Xcode project, using Apple’s frameworks only. T
 3. **Changed areas in full color:** tiles, LZ4, and the switch to reduced color for heavy motion.
 4. **Daily use:** discovery, approval, auto-connect, lock, sleep and the menu bar app.
 5. **Brightness:** the keys, then following the MacBook. It starts with a short test on the real Macs, because it relies on private Apple functions.
+6. **Keyboard and trackpad:** first a test of movement and scrolling on both Macs, then switching between them, then the gestures.
 
 Steps 1 and 2 are the real test of the idea, and they come before any polish.
 
@@ -164,6 +234,12 @@ These targets are proposals to adjust after step 2. Version 1 is ready only when
 | Brightness following, when on | The iMac settles within 2 seconds of a change on the MacBook, with no visible jump or flicker |
 | Brightness keys | The iMac reacts within 0.2 seconds, and the MacBook’s brightness doesn’t move |
 | Brightness afterwards | After following, the earlier level and automatic setting are back after a disconnect, a pulled cable and a crash |
+| Trackpad, nothing lost | Every movement and scroll step on the MacBook is played on the iMac once, in order, over the same distance |
+| Trackpad delay | A message and its answer take under 3 ms typically, and under 8 ms in 99 of 100 cases |
+| Trackpad evenness | In 99 of 100 cases, the time between two movements differs by less than 2 ms from the MacBook’s |
+| Trackpad on screen | During a steady movement, the iMac skips no more refreshes than the MacBook does at 60 Hz |
+| Trackpad by feel | You make the same ten movements on both Macs and notice no difference beyond the two named above |
+| Getting control back | Within half a second of a pulled cable or a crash, 20 times in a row. No key stays stuck on either Mac |
 
 ## Phase 2: Linux sender
 
@@ -171,8 +247,9 @@ Once the Mac version works, a Linux sender lets the Omarchy PC use the iMac as a
 
 - **Capture:** a virtual screen in Hyprland, with its own list of changed areas.
 - **Discovery and approval:** the same as on the Mac, including Allow once on the iMac.
-- **One at a time:** the iMac shows one computer. A second one waits until the first disconnects.
+- **One at a time:** the iMac works with one computer. A second one waits until the first has disconnected the display and stopped sharing its keyboard.
 - **Brightness:** a PC without a light sensor works like the mini. There is nothing to follow, but the PC’s brightness keys can send the same steps.
+- **Keyboard and mouse:** the messages hold nothing Mac-only, so a Linux sender can share these later too.
 
 A plain USB-C cable from the PC’s USB 3.2 Gen 2x2 port to the iMac almost certainly won’t work. Direct USB links were only found for Apple silicon Macs, and the iMac is Intel. These two links should work:
 
@@ -192,7 +269,9 @@ Buy neither until version 1 passes its step 2 test.
 - **GPU may stay high:** drawing a 5K desktop costs the Mac something even without encoding. Step 2 measures this.
 - **P3 color is unproven:** I haven’t confirmed that a virtual display can be given the iMac’s full P3 range. If it can’t, version 1 falls back to standard color.
 - **Change list may be too broad:** if macOS reports larger areas than really changed, the app will compare tiles itself, at some CPU cost.
-- **Permissions:** macOS needs Screen Recording and Local Network approval, plus Accessibility for the brightness keys. Sequoia may ask about Screen Recording again each month. Builds need a stable signing certificate, or the permission resets every time.
+- **Permissions:** macOS needs Screen Recording and Local Network approval, plus Accessibility for the brightness keys. Sharing the keyboard and trackpad uses the same Accessibility permission, and adds one on the iMac. From macOS 27.3, Apple calls it System & App Protection Override and shows much stronger warnings before you can allow it. The iMac stays on macOS 15, so only the sending Mac is affected. Sequoia may ask about Screen Recording again each month. Builds need a stable signing certificate, or the permission resets every time.
+- **Trackpad smoothness is unproven:** the method is sound on paper, and other apps use parts of it. Nobody has published measurements on these Macs. If slow movements turn out to arrive only in whole points, precise pointing would feel coarser, and that has to be solved first.
+- **Private gesture events:** pinch and swipes between spaces rely on undocumented Apple events, and macOS 26 and 27 both changed them. A macOS update on the MacBook could break them again. Moving, clicking and scrolling don’t depend on them.
 - **Protected video:** Netflix and similar services show as black, as in every app of this kind.
 
 ## Decisions made
@@ -202,6 +281,7 @@ Buy neither until version 1 passes its step 2 test.
 3. Release it free, in a public repository under GPL-3.0.
 4. Let the brightness keys change the screen the pointer is on.
 5. Offer following the MacBook’s automatic brightness as a setting that is off by default. While it follows, the app turns the iMac’s own off, with instructions as the fallback.
+6. Share the keyboard and trackpad while the display is disconnected. Smoothness equal to the MacBook’s is a condition for finishing it.
 
 ## Sources
 
@@ -232,3 +312,20 @@ Buy neither until version 1 passes its step 2 test.
 * [Apple: MacBook Pro 14-inch 2021 specifications](https://support.apple.com/en-mo/111902)
 * [Apple: MacBook Pro 16-inch 2021 specifications](https://support.apple.com/111901)
 * [Apple: Macs that run macOS Tahoe](https://support.apple.com/en-mz/122867), without the 2019 iMac
+
+- [Apple: Universal Control](https://support.apple.com/en-asia/102459): Macs, macOS versions and settings it needs
+- [Inside Universal Control](https://eclecticlight.co/2022/06/06/inside-universal-control/): the iMac’s own keyboard layout decides the letters there too
+- [vhid: a virtual trackpad](https://github.com/promptctl/vhid/blob/master/docs/design/trackpad.md): permission refused, and no touches with the checks off
+- [teleport](https://github.com/johndbritton/teleport): source code read, for the same method between Macs. Its licence is GPL-2.0, so its code isn’t copied
+- [lan-mouse’s input capture](https://docs.rs/crate/input-capture/0.4.0/source/src/macos.rs): source code read through a summary. GPL-3.0, so it can be reused with credit
+- [GlassPad](https://github.com/ok123zxx/GlassPad): pinch, scrolling and swipes between spaces from an ordinary app. MIT licence
+- [iss](https://github.com/joshuarli/iss/blob/master/iss.c): what macOS 26 and 27 changed in swipe events
+- [rikka: trackpad gestures](https://github.com/tsukiyolab/rikka/pull/76): an app that catches them on the controlling Mac
+- [Thunderbolt delay test](https://personal-website-production.pages.dev/blog/thunderbolt-networking-is-underused): a MacBook Air and a Linux laptop
+- [TidBITS: macOS 27.3 permissions](https://tidbits.com/2026/12/08/macos-27-3-makes-powerful-app-permissions-scarier-and-more-confusing/)
+- [Apple forum: catching keys in macOS 27.3](https://developer.apple.com/forums/thread/860768), one developer’s test
+- [Many Tricks: apps that need approval in macOS 27.3](https://manytricks.com/blog/?p=6769)
+- [Symless: passwords block shared keyboards](https://support.symless.com/hc/en-us/articles/35742455628945-Keyboard-not-working-on-macOS-client-but-mouse-works)
+- [Symless forum: sharing works on a locked Mac, not before login](https://forums.symless.com/topic/6140-doesnt-work-when-os-x-as-guest-is-locked/)
+- [Apple: trackpad gestures](https://support.apple.com/102482)
+- [MacBook Pro screens](https://en.wikipedia.org/wiki/MacBook_Pro_%28Apple_silicon%29): refresh rates and pixel density
