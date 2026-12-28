@@ -130,3 +130,50 @@ Measured on December 28, 2026 with `scripts/gpu-test.py` on the MacBook Pro M1 P
 - **Not a like-for-like frame rate:** Lendlight sent 34 fps while scrolling and 25 to 27 fps in the video. DisplayBridge's frame rate is unknown.
 - **CPU:** Lendlight uses about three cores while the whole screen changes. The power of the CPU and of the video encoder wasn't measured, so the total power is unknown.
 - **`--whole-frames`** wasn't measured: the script didn't start the second run. That is fixed, and it now records CPU power too.
+
+## Full-screen motion after Task 7
+
+Measured on December 28, 2026 over the cable, 2560 x 1440 at 5120 x 2880 pixels, signed Release builds, 3 frames under way. One run each unless noted.
+
+**How to read the delay.** "Delay" counts from the time at which macOS says it shows the frame on the virtual screen until the iMac shows it, as in the tables above. macOS delivered the frames about 15 ms before that time, so "since delivery" is about 15 ms longer. A delay is the median of one second. The table shows the lowest and highest second, and the median second.
+
+| Content | Sent | Shown | Delay | Since delivery | CPU sender / receiver |
+|---|---|---|---|---|---|
+| Clip that changes every pixel, 60 s | 57 to 61 fps, median 60 | 53 to 61 fps, mean 58.2 | 7 to 27 ms, median 17 | 22 to 42 ms, median 32 | 91% / 117% |
+| Scrolling the full screen, 24 s | 59 to 60 fps | 55 to 61 fps, mean 57.7 | 11 to 21 ms, median 15 | 25 to 36 ms, median 30 | 99% / 105% |
+| Aerial video, 20 s | 59 to 60 fps | 53 to 60 fps, mean 58.0 | 15 to 35 ms, median 18 | 30 to 50 ms, median 33 | 96% / 127% |
+| Part of the screen moves, full color, 14 s | 60 fps | 56 to 60 fps, mean 58.3 | 3 to 23 ms, median 14 | 18 to 38 ms, median 26 | 147% / 72% |
+| Still picture | 0 fps | 0 fps | | | 1 to 4% / 0 to 3% |
+
+- **The 60 seconds:** one switch to NV12, none back until the pause. 2 of 59 seconds showed fewer than 55 frames, both 53.
+- **The delay doesn't grow.** It drifts within one refresh of 16.7 ms, because the two screens don't run in step.
+- **Single frames can take longer than 30 ms.** That happened in 28 of 59 seconds, the worst took 51 ms. Since delivery, the median itself was above 30 ms in 33 of 59 seconds.
+- **After the pause:** the switch back came 0.17 seconds after the clip stopped, the first full-color frame after 0.23 seconds. In separate runs with `--verify`, the paused picture was a `match`, and no run showed a `MISMATCH`.
+- **GPU in use** (`ioreg`, median, MacBook / iMac): clip 43% / 8%, scrolling 28% / 7%, video 34% / 8%, still picture 5% / 0%. The MacBook's number includes drawing the content itself. It isn't comparable with the power in Gate 2.
+
+Per whole picture, median of the 60 seconds:
+
+| Stage | Before, full color | Now, NV12 |
+|---|---|---|
+| Comparing | | 6.7 ms |
+| Encoding | 13 to 14 ms | 2.4 ms |
+| Decoding | 9.5 ms | 4.6 ms |
+| Uploading, now a copy by the GPU | 14 to 20 ms | 1.9 ms |
+| Waiting for the screen | about 20 ms | 16.9 ms |
+
+The stages overlap now, because a frame goes out in parts.
+
+**What comparing the tiles costs,** with and without it:
+
+| Content | With | Without |
+|---|---|---|
+| Clip, 2 runs each | comparing and encoding 10.4 and 10.5 ms, sender 98 and 96% CPU | 7.5 and 6.8 ms, 78 and 80% CPU |
+| Part of the screen moves | 7.1 ms, 539 tiles, 147% CPU | 6.4 ms, 667 tiles, 156 and 157% CPU |
+| A small square, 5 times a second, 2 runs each | about 2.5 ms, 4 tiles, 2 and 6% CPU | about 2.4 ms, 4 tiles, 2% CPU |
+
+- **With full motion it costs more than it saves:** about 3 ms and a fifth of a core, as every tile changed anyway. The frame rate stayed the same.
+- **It saves a little** when part of the screen moves, and nothing measurable with a small square.
+
+**Frames under way,** clip, 2 runs each: with 2, 53 to 60 fps were sent and frames were held back. With 3 and 4, 60 fps. 4 brought no more shown frames than 3 (57.4 and 57.5 against 59.2 and 58.0). It stays at 3.
+
+**Changing the format** took 36 to 123 ms until the first frame in the new format, also on a still screen.
