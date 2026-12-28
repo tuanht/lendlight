@@ -1,4 +1,5 @@
-// Entry point. So far only the test modes; the app itself comes in a later task.
+import Foundation
+
 let arguments = CommandLine.arguments
 if arguments.contains("--display-test") {
     runTest(displayTest)
@@ -9,3 +10,18 @@ if arguments.contains("--display-test") {
     let size = arguments.dropFirst(flag + 1).first
     runTest { await captureTest(size: size) }
 }
+
+var options = SenderRun.Options()
+options.stream.wholeFrames = arguments.contains("--whole-frames")
+options.stream.verify = arguments.contains("--verify")
+options.pattern = arguments.contains("--pattern")
+// For tests on one Mac.
+options.loopback = arguments.contains("--loopback")
+if let flag = arguments.firstIndex(of: "--seconds") {
+    guard let seconds = arguments.dropFirst(flag + 1).first.flatMap(Double.init), seconds > 0 else {
+        print("--seconds needs a number")
+        exit(2)
+    }
+    options.seconds = seconds
+}
+runSender(options)

@@ -105,17 +105,21 @@ func mirrorTest() async -> Bool {
     return release(&display) && undone && extended && mainAfter == mainBefore
 }
 
+/// Whether Screen Recording is allowed. If not, it asks for it and says what to do.
+func mayCaptureScreen() -> Bool {
+    if CGPreflightScreenCaptureAccess() { return true }
+    // Puts Lendlight on the list in System Settings and shows the dialog of macOS.
+    CGRequestScreenCaptureAccess()
+    print("FAIL: Screen Recording is not allowed for Lendlight. Allow it in System Settings > "
+        + "Privacy & Security > Screen & System Audio Recording, then run this again.")
+    return false
+}
+
 /// Moves a red square on the screen and checks that the capture reports its old and new place.
 /// `size` such as 2048x1152 selects this size first. Needs Screen Recording.
 @Sendable
 func captureTest(size: String?) async -> Bool {
-    guard CGPreflightScreenCaptureAccess() else {
-        // Puts Lendlight on the list in System Settings and shows the dialog of macOS.
-        CGRequestScreenCaptureAccess()
-        print("FAIL: Screen Recording is not allowed for Lendlight. Allow it in System Settings > "
-            + "Privacy & Security > Screen & System Audio Recording, then run this again.")
-        return false
-    }
+    guard mayCaptureScreen() else { return false }
     var display = VirtualDisplay(name: "iMac", serial: testSerial)
     guard let id = display?.displayID else {
         print("FAIL: macOS did not create the virtual display")

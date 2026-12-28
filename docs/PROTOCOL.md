@@ -20,8 +20,10 @@ and one message may arrive split across any number of reads.
 - The largest payload is 67108864 bytes (64 MiB).
 - Until the connection is approved, the largest payload is 4096 bytes (4 KiB).
 - A payload of exactly the limit is allowed.
+- A frame is one message, so the 64 MiB also limit a frame. A 5120 x 2880 picture in BGR24 with
+  every tile stored raw needs 44265628 bytes.
 
-A receiver of a message judges the header alone, before it reserves memory for the payload.
+Each side judges the header alone, before it reserves memory for the payload.
 It closes the connection when the length is above the limit, the type is unknown, or a reserved byte is not zero.
 It does not try to find the next message in the stream.
 
@@ -34,7 +36,7 @@ It does not try to find the next message in the stream.
 | 3      | proof           | Proves who a side is                           |
 | 4      | decision        | Says whether the connection is approved        |
 | 5      | frame           | Carries one video frame                        |
-| 6      | ack             | Confirms that a frame arrived                  |
+| 6      | ack             | Confirms that a frame was shown                |
 | 7      | heartbeat       | Shows that the other side is still there       |
 | 8      | requestKeyframe | Asks for a frame that needs no earlier frame   |
 | 9      | status          | Reports the state of a side                    |
@@ -43,7 +45,13 @@ It does not try to find the next message in the stream.
 | 12     | mode            | Changes the display mode                       |
 | 13     | input           | Carries an input event                         |
 
-The layout of the `frame` payload is below. The other payloads are not defined yet.
+The layouts of `frame`, `ack` and `status` are below. `heartbeat` and `goodbye` have no payload.
+The other payloads are not defined yet.
+
+After `goodbye`, the other side does not connect again by itself. Without a `goodbye`, the sender
+tries again until it works.
+
+There is no handshake yet. The sender starts with a `frame` as soon as it is connected.
 
 ## Frame payload
 
@@ -100,3 +108,48 @@ an unknown pixel format, a keyframe byte other than 0 or 1, a tile size other th
 a width or height outside 1 to 16384, a tile count above the number of tiles in the grid,
 an index outside the grid, out of order or repeated, a stored size of 0 or above the raw size,
 a keyframe that does not hold every tile, or an LZ4 block that does not decompress to the raw size.
+
+It also rejects a first frame that is not a keyframe, a frame number that is not above the one before,
+and a picture size or pixel format it cannot show. So far it shows only 5120 x 2880 in BGR24.
+
+On a rejected frame the receiver changes nothing in its picture and closes the connection.
+
+## Order of frames
+
+Each connection starts with a keyframe, and its frame numbers start at 1 and rise by 1.
+
+The sender has at most 2 frames under way, that is, sent and not yet confirmed. What changes
+meanwhile is collected and goes out as one frame after the next `ack`, with the newest pixels.
+So a sender never queues old frames.
+
+## Ack payload
+
+| Offset | Size | Field        | Value           |
+|--------|------|--------------|-----------------|
+| 0      | 4    | frame number | Unsigned 32-bit |
+
+The receiver sends it when the frame was shown on its screen, not when it arrived.
+It also confirms every frame before that one, because a newer frame can replace an older one
+before the screen shows it.
+
+A receiver that cannot show a frame, for example because its screen is off, confirms it anyway,
+half a second after decoding it. That takes up to 2 seconds when the system also holds back the drawing.
+A sender may take 5 seconds without an `ack` for a frame under way as a lost connection.
+
+## Status payload
+
+The first 4 bytes, a `UInt32`, say what kind of status it is. A side ignores kinds it does not know.
+
+### Kind 1: picture checksum
+
+This is a debugging aid, which a sender needs only for tests. It follows directly after the frame it is about.
+
+| Offset | Size | Field        | Value                                 |
+|--------|------|--------------|---------------------------------------|
+| 0      | 4    | kind         | 1                                     |
+| 4      | 4    | frame number | The number of the frame just sent     |
+| 8      | 32   | hash         | SHA-256 of the whole picture          |
+
+The hash covers the picture as the receiver should have it after that frame: blue, green and red of
+each pixel, row by row from the top left, with no padding and no alpha. The receiver compares it
+with its own picture and logs the result. It sends no answer.

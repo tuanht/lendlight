@@ -170,8 +170,7 @@ final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate {
         return CGRect(dictionaryRepresentation: dictionary)
     }
 
-    /// The only place that knows the unit of delivered rectangles. Apple's header says pixels.
-    /// If macOS delivers points, multiply by 2 here.
+    /// Delivered rectangles are in pixels of the surface, at every size of the display.
     private static func pixels(delivered rect: CGRect, width: Int, height: Int) -> PixelRect? {
         let inside = rect.integral.intersection(CGRect(x: 0, y: 0, width: width, height: height))
         guard !inside.isEmpty else { return nil }
