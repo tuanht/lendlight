@@ -130,7 +130,7 @@ CableCore/Sources/CableCore/
   TileGrid.swift, TileCodec.swift       tile geometry, BGR24 and LZ4
   NV12Tile.swift, YCbCr.swift           4:2:0 tiles and the color math
   ColorPolicy.swift                     full or reduced color
-  FramePacer.swift                      at most 2 frames in flight
+  FramePacer.swift                      at most 3 frames in flight
   DisplaySize.swift                     the five sizes
   DisplaySizePolicy.swift               your pick, or macOS starting in another size?
   StreamSize.swift                      how large a picture to send, and where to draw it
@@ -374,15 +374,15 @@ func testPacketWithWrongSizesThrows()     // truncated data, and stored sizes th
 
 **Interfaces:**
 - Consumes: everything from Tasks 2, 4 and 5
-- Produces: `struct FramePacer { init(maxInFlight: Int = 2); mutating func offer(dirty: IndexSet) -> IndexSet?; mutating func acknowledged() -> IndexSet?; mutating func reset(all: IndexSet) }`, `final class PictureView: NSView { func apply(_ packet: FramePacket) throws; func checksum() -> String; var onPresented: ((UInt32) -> Void)? }`
+- Produces: `struct FramePacer { init(maxInFlight: Int); mutating func offer(dirty: IndexSet) -> IndexSet?; mutating func acknowledged() -> IndexSet?; mutating func reset(all: IndexSet) }`, `final class PictureView: NSView { func apply(_ packet: FramePacket) throws; func checksum() -> String; var onPresented: ((UInt32) -> Void)? }`
 
-`offer` returns the tiles to send now, or `nil` when two frames are unconfirmed. Held-back tiles are merged, and `acknowledged()` returns them once there is room. The caller always reads pixels from the newest captured frame, so no old frames queue up.
+`offer` returns the tiles to send now, or `nil` when `maxInFlight` frames are unconfirmed. The sender uses 3: with 2 the iMac showed 24 fps in full-screen motion, with 3 about 33, and 4 only added delay. Held-back tiles are merged, and `acknowledged()` returns them once there is room. The caller always reads pixels from the newest captured frame, so no old frames queue up.
 
 - [ ] **Step 1: Write the failing tests**
 
 ```swift
 func testThirdFrameWaitsAndMerges() {
-    var p = FramePacer()
+    var p = FramePacer(maxInFlight: 2)
     XCTAssertEqual(p.offer(dirty: [1]), [1])
     XCTAssertEqual(p.offer(dirty: [2]), [2])
     XCTAssertNil(p.offer(dirty: [3]))
@@ -470,6 +470,8 @@ func testOddSizedTileRoundsChromaUp()     // 3x3 gives 9 + 2*2*2 = 17 bytes
 - [ ] **Step 8:** Pause the clip. Expected: `bgr24` within half a second, and `--verify` prints `match` on the paused picture.
 - [ ] **Step 9:** Check scrolling a full-screen page. Expected: 55 fps or more and delay under 30 ms. Record both.
 - [ ] **Step 10:** Add the NV12 tile layout to `docs/PROTOCOL.md`. Commit: `git commit -am "Skip unchanged tiles and send reduced color in motion"`
+
+Known from Task 6: in full color, uploading a whole picture takes the iMac 14 to 20 ms, which alone holds motion near 33 fps. If uploading is still the slow stage in NV12, decode into shared Metal buffers and let the GPU copy the tiles into the textures.
 
 If Step 7 misses its target, find the slow stage before changing anything: log the time for capture, compression, sending, decoding and drawing. For NV12 frames, try skipping LZ4 first, since video rarely compresses.
 

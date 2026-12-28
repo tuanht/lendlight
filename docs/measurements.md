@@ -80,3 +80,23 @@ Measured on December 28, 2026 on the MacBook with macOS 27.0.1, with a signed Re
 - **First frame:** its change list can hold only an empty rectangle. The first frame has to count as changed everywhere.
 - **Moving wallpaper:** in two of the five runs, the whole screen changed 60 times a second for the first few seconds, everywhere except under the square. This Mac uses an aerial video wallpaper, which is the likely cause. For Gate 2, use a still wallpaper for both apps.
 - **Not done yet:** picking the sizes by hand in System Settings while the picture is captured (Task 5 step 6). It is done together with Task 6, once the picture shows on the iMac.
+
+## First picture on the iMac
+
+Measured on December 28, 2026 over the cable, 2560 x 1440 at 5120 x 2880 pixels, full color, signed Release builds. The iMac has a Radeon Pro 570X.
+
+- **`--verify`, 60 seconds:** 55 `match`, 0 `MISMATCH`, with 25 seconds of full-screen scrolling, 15 seconds of partial scrolling, and an almost still screen.
+- **Sharpness:** the receiver logs `1:1`. The picture, the window, the screen and the panel all have 5120 x 2880 pixels.
+
+Full-screen scrolling, every tile changes, by the number of frames under way:
+
+| Under way | fps | Median delay |
+|---|---|---|
+| 2 | 24 | 81 to 97 ms |
+| 3 | 31 to 36 | 88 to 105 ms |
+| 4 | 32 to 35 | 118 to 128 ms |
+
+- **The sender uses 3.** More only adds delay.
+- **The slow stage is uploading on the iMac,** 14 to 20 ms per whole picture. Decoding takes about 9.5 ms, waiting for the screen about 20 ms, encoding on the MacBook 13 to 14 ms.
+- **Partial scrolling,** 900 x 700 points: 50 to 51 fps, 30 to 39 ms, with `--verify` on.
+- **The targets of 55 fps and 30 ms are not met yet.** Task 7 works on them.
