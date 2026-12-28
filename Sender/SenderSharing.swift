@@ -9,9 +9,13 @@ struct SharingSystem {
     var isSecureInputOn: () -> Bool = { IsSecureEventInputEnabled() }
     var hasOtherScreen: () -> Bool = { VirtualDisplay.hasOtherScreen }
     /// Where the pointer goes over to the iMac.
-    var edge: () -> InputCapture.Edge = { VirtualDisplay.sharedPlace }
+    var edge: (UserDefaults) -> InputCapture.Edge = { VirtualDisplay.sharedPlace(in: $0) }
+    var isLidClosed: @MainActor () -> Bool = { BrightnessSource.isLidClosed ?? false }
+    /// Where the panel can be seen.
+    var screenForPanel: @MainActor () -> NSScreen? = { VirtualDisplay.screenForPanel }
     /// Calls the action at each Control-Option-Command-K, until the object is gone. Nil if macOS refuses.
     var makeShortcut: @MainActor (@escaping () -> Void) -> AnyObject? = { GlobalShortcut(onPress: $0) }
+    var hasFocus: @MainActor (ControlPanel) -> Bool = { $0.isKeyWindow }
     /// Moves the keyboard to the panel, and out of the field that has it. Returns the app that was in front.
     var takeFocus: @MainActor (ControlPanel) -> NSRunningApplication? = { panel in
         let before = NSWorkspace.shared.frontmostApplication
@@ -33,7 +37,7 @@ final class SenderSharing {
         settings.object(forKey: key) as? Bool ?? InputDefaults.share
     }
 
-    /// Something that the window or the menu shows has changed.
+    /// `isOn`, `situation` or `isControlling` has changed.
     var onChange: (() -> Void)?
     /// Control began, or it ended.
     var onControl: ((Bool) -> Void)?
@@ -49,11 +53,15 @@ final class SenderSharing {
     private var control = SharingControl()
     private var answer: InputReadiness?
     private var isOutdated = false
-    private var isReady = false
+    private var ability = SharingSituation.Start.unknown
     /// As the iMac sent it.
     private var name = ""
     private var edge: InputCapture.Edge?
     private var shortcut: AnyObject?
+    /// macOS doesn't change its mind soon, so ask again only after sharing or the iMac's answer changed.
+    private var isShortcutRefused = false
+    /// What `onChange` told last.
+    private var told: (isOn: Bool, situation: SharingSituation, isControlling: Bool)
     private var timer: Timer?
     private var screenObserver: NSObjectProtocol?
     private var isStopped = false
@@ -68,6 +76,7 @@ final class SenderSharing {
         self.settings = settings
         self.system = system
         isOn = Self.isOn(in: settings)
+        told = (isOn, .off, false)
         capture = InputCapture(system: system.capture)
         capture.onEvent = { [weak self] event in
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.handle(event) } }
@@ -129,7 +138,7 @@ final class SenderSharing {
             answer = nil
             isOutdated = false
         case .screenOff(let isOff):
-            control.isScreenOff = isOff
+            control.screenChanged(isOff: isOff, at: Self.now)
         }
         update()
     }
@@ -137,7 +146,9 @@ final class SenderSharing {
     private func handle(_ event: InputCapture.Event) {
         switch event {
         case .ready(let isReady):
-            self.isReady = isReady
+            ability = isReady ? .possible : .unknown
+        case .failed:
+            ability = .failed
         case .began:
             control.began(at: Self.now)
             // It was on its way when the user switched sharing off.
@@ -157,7 +168,7 @@ final class SenderSharing {
         switch command {
         case .begin:
             // In the middle of the edge, because the pointer didn't cross it.
-            capture.begin(edge: (edge ?? system.edge()).edge, position: 0.5, endsAtEdge: control.hasOtherScreen)
+            capture.begin(edge: (edge ?? system.edge(settings)).edge, position: 0.5, endsAtEdge: !control.isAlone)
         case .end: capture.end()
         case .connectDisplay: onConnectDisplay?()
         case nil: break
@@ -182,38 +193,58 @@ final class SenderSharing {
         self.timer = timer
         screenObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.update() }
+                MainActor.assumeIsolated {
+                    self?.placePanel()
+                    self?.update()
+                }
             }
     }
 
     private func update() {
         guard !isStopped else { return }
         let isAllowed = isOn && system.capture.isAllowed()
-        let hadOtherScreen = control.hasOtherScreen
-        if isOn { control.hasOtherScreen = system.hasOtherScreen() }
-        control.became(isReady: isReady && isAllowed)
-        // Again after the permission came, because `InputCapture` doesn't look for that. Without another screen, the pointer
-        // must not come back to a desktop that nobody sees.
-        let edge = isAllowed && control.hasOtherScreen ? system.edge() : nil
-        if edge != self.edge {
-            self.edge = edge
-            capture.watch(edge)
+        let isReady = ability == .possible && isAllowed
+        let wasAlone = control.isAlone, hasOtherScreen = isOn && system.hasOtherScreen()
+        control.became(isReady: isReady)
+        let command = isOn ? control.look(hasOtherScreen: hasOtherScreen, isLidClosed: system.isLidClosed(), at: Self.now) : nil
+        updateEdge(isAllowed: isAllowed, hasOtherScreen: hasOtherScreen)
+        if control.isAlone != wasAlone {
+            capture.endAtEdge(!control.isAlone)
+            panel?.connectsDisplay = control.isAlone
         }
-        if control.hasOtherScreen != hadOtherScreen {
-            capture.endAtEdge(control.hasOtherScreen)
-            if panel != nil { showPanel() }
-        }
-        // Only while it does something, so that other apps can use it otherwise.
-        let needsShortcut = isOn && (isReady || isControlling)
-        if needsShortcut, shortcut == nil {
-            shortcut = system.makeShortcut { [weak self] in self?.shortcutPressed() }
-        } else if !needsShortcut {
-            shortcut = nil
-        }
-        perform(control.look())
-        situation = SharingSituation(isOn: isOn, isAllowed: isAllowed, isOutdated: isOutdated, answer: answer, mayBegin: isReady,
-                                     edge: edge?.edge ?? .right)
+        updateShortcut()
+        perform(command)
+        situation = SharingSituation(isOn: isOn, isAllowed: isAllowed, isOutdated: isOutdated, answer: answer, start: ability,
+                                     edge: edge?.edge ?? .right, hasShortcut: !isShortcutRefused)
+        let now = (isOn, situation, isControlling)
+        guard now != told else { return }
+        told = now
         onChange?()
+    }
+
+    /// Again after the permission came, because `InputCapture` doesn't look for that.
+    private func updateEdge(isAllowed: Bool, hasOtherScreen: Bool) {
+        // A screen that is gone for a moment has no place to read. Once it is gone for good, the pointer must not come back
+        // to a desktop that nobody sees.
+        if isAllowed, !hasOtherScreen, !control.isAlone { return }
+        let edge = isAllowed && hasOtherScreen ? system.edge(settings) : nil
+        guard edge != self.edge else { return }
+        self.edge = edge
+        capture.watch(edge)
+    }
+
+    /// Only while it does something, so that other apps can use it otherwise.
+    private func updateShortcut() {
+        // Alone, it brings the display back, whatever the iMac answers.
+        let isDisplayOff = answer != nil || isOutdated
+        guard isOn, ability == .possible || isControlling || control.isAlone && isDisplayOff else {
+            shortcut = nil
+            isShortcutRefused = false
+            return
+        }
+        guard shortcut == nil, !isShortcutRefused else { return }
+        shortcut = system.makeShortcut { [weak self] in self?.shortcutPressed() }
+        isShortcutRefused = shortcut == nil
     }
 
     private func shortcutPressed() {
@@ -222,14 +253,12 @@ final class SenderSharing {
 
     // MARK: The panel
 
-    /// Also when its text has to change.
     private func showPanel() {
         closePanel()
-        let panel = ControlPanel(name: name, connectsDisplay: !control.hasOtherScreen)
+        let panel = ControlPanel(name: name, connectsDisplay: control.isAlone)
         panel.onShortcut = { [weak self] in self?.shortcutPressed() }
         self.panel = panel
-        let pointer = NSEvent.mouseLocation
-        if let screen = NSScreen.screens.first(where: { NSMouseInRect(pointer, $0.frame, false) }) ?? .main { panel.show(on: screen) }
+        if let screen = system.screenForPanel() ?? .main { panel.show(on: screen) }
         secureInput = SecureInputCheck()
         checkSecureInput()
         let timer = Timer(timeInterval: Self.secureInputEvery, repeats: true) { [weak self] _ in
@@ -238,6 +267,10 @@ final class SenderSharing {
         timer.tolerance = 0
         RunLoop.main.add(timer, forMode: .common)
         secureInputTimer = timer
+    }
+
+    private func placePanel() {
+        if let panel, let screen = system.screenForPanel() { panel.move(to: screen) }
     }
 
     private func closePanel() {
@@ -255,7 +288,7 @@ final class SenderSharing {
 
     private func checkSecureInput() {
         guard let panel else { return }
-        switch secureInput.look(isOn: system.isSecureInputOn()) {
+        switch secureInput.look(isOn: system.isSecureInputOn(), hasFocus: system.hasFocus(panel)) {
         case .takeFocus:
             log("a password field holds the keyboard, so Lendlight takes the focus")
             appBefore = system.takeFocus(panel) ?? appBefore

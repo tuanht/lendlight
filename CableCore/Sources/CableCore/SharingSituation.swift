@@ -5,6 +5,10 @@ public enum SharingSituation: Equatable, Sendable {
     case displayOn
     /// Control can begin. The pointer goes over at this edge.
     case ready(ScreenEdge)
+    /// The same, but macOS refused the shortcut, because another app has it, for example.
+    case readyByEdge(ScreenEdge)
+    /// The iMac is ready, but this Mac isn't.
+    case failed
     /// The iMac asks its user.
     case asking
     /// The iMac's user doesn't allow it, or not any more.
@@ -13,8 +17,16 @@ public enum SharingSituation: Equatable, Sendable {
     /// The connected iMac has an app that takes no input.
     case outdated
 
-    /// `answer` is the iMac's last one, while the connection is for input. `mayBegin` is whether control can begin on this Mac's side.
-    public init(isOn: Bool, isAllowed: Bool, isOutdated: Bool, answer: InputReadiness?, mayBegin: Bool, edge: ScreenEdge) {
+    /// Whether control can begin on this Mac's side.
+    public enum Start: Sendable {
+        /// Until this Mac is prepared, just after the iMac's answer.
+        case unknown
+        case possible, failed
+    }
+
+    /// `answer` is the iMac's last one, while the connection is for input.
+    public init(isOn: Bool, isAllowed: Bool, isOutdated: Bool, answer: InputReadiness?, start: Start, edge: ScreenEdge,
+                hasShortcut: Bool) {
         if !isOn {
             self = .off
         } else if !isAllowed {
@@ -23,7 +35,12 @@ public enum SharingSituation: Equatable, Sendable {
             self = .outdated
         } else {
             switch answer {
-            case .ready: self = mayBegin ? .ready(edge) : .displayOn
+            case .ready:
+                switch start {
+                case .unknown: self = .displayOn
+                case .possible: self = hasShortcut ? .ready(edge) : .readyByEdge(edge)
+                case .failed: self = .failed
+                }
             case .asking: self = .asking
             case .refused, .stopped: self = .refused
             case .noPermission: self = .noPermissionOnIMac
@@ -38,6 +55,8 @@ public enum SharingSituation: Equatable, Sendable {
         case .needsAccessibility: "Needs Accessibility, below."
         case .displayOn: "Works while the display is disconnected."
         case .ready(let edge): "Push the pointer through the \(Self.name(edge)) edge, or press Control-Option-Command-K."
+        case .readyByEdge(let edge): "Push the pointer through the \(Self.name(edge)) edge."
+        case .failed: "Sharing couldn't start. Turn it off and on again."
         case .asking: "Click Allow on the iMac."
         case .refused: "Turned off on the iMac. Turn it on there in Lendlight Display."
         case .noPermissionOnIMac: "On the iMac, allow Lendlight Display under Accessibility."
@@ -45,10 +64,15 @@ public enum SharingSituation: Equatable, Sendable {
         }
     }
 
-    /// A permission is missing. The menu names it too.
-    public var isProblem: Bool { self == .needsAccessibility || self == .noPermissionOnIMac }
+    /// The menu names the missing permissions too.
+    public var isProblem: Bool { [.needsAccessibility, .noPermissionOnIMac, .failed].contains(self) }
 
-    public var isReady: Bool { if case .ready = self { true } else { false } }
+    public var isReady: Bool {
+        switch self {
+        case .ready, .readyByEdge: true
+        default: false
+        }
+    }
 
     private static func name(_ edge: ScreenEdge) -> String {
         switch edge {

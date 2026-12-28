@@ -13,18 +13,24 @@ final class ControlPanel: NSPanel {
     var isTypingBlocked = false {
         didSet {
             guard isTypingBlocked != oldValue else { return }
-            contentView = makeContent()
-            place()
+            rebuild()
             if isTypingBlocked { announce(ControlPanelText.typingBlocked) }
         }
     }
 
-    private let text: ControlPanelText
+    /// This Mac has no other screen.
+    var connectsDisplay: Bool {
+        didSet { if connectsDisplay != oldValue { rebuild() } }
+    }
+
+    private let name: String
+    private var text: ControlPanelText { ControlPanelText(name: name, connectsDisplay: connectsDisplay) }
     private var area = NSRect.zero
 
-    /// `name` as the iMac sent it. `connectsDisplay` is for a Mac with no other screen.
+    /// `name` as the iMac sent it.
     init(name: String, connectsDisplay: Bool) {
-        text = ControlPanelText(name: name, connectsDisplay: connectsDisplay)
+        self.name = name
+        self.connectsDisplay = connectsDisplay
         super.init(contentRect: .zero, styleMask: [.titled, .fullSizeContentView, .nonactivatingPanel],
                    backing: .buffered, defer: false)
         isReleasedWhenClosed = false
@@ -42,10 +48,15 @@ final class ControlPanel: NSPanel {
 
     /// Takes no focus.
     func show(on screen: NSScreen) {
-        area = screen.visibleFrame
-        place()
+        move(to: screen)
         orderFrontRegardless()
         announce("\(text.title). \(text.shortcut)")
+    }
+
+    /// The screens have changed.
+    func move(to screen: NSScreen) {
+        area = screen.visibleFrame
+        place()
     }
 
     // MARK: The keyboard
@@ -64,6 +75,11 @@ final class ControlPanel: NSPanel {
     }
 
     // MARK: Content
+
+    private func rebuild() {
+        contentView = makeContent()
+        place()
+    }
 
     private func place() {
         layoutIfNeeded()

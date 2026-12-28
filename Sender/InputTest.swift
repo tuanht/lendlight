@@ -231,6 +231,7 @@ final class InputTest: @unchecked Sendable {
             state.withLock {
                 switch event {
                 case .ready(let isReady): $0.isReady = isReady
+                case .failed: $0.isReady = false
                 case .began: $0.isControlling = true
                 case .ended(let reason):
                     $0.isControlling = false

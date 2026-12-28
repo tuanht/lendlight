@@ -47,10 +47,18 @@ final class VirtualDisplay {
     }
 
     /// Where it touched one when it was removed last, on the screens that are there now.
-    static var sharedPlace: InputCapture.Edge {
-        let saved = SharedEdge(stored: UserDefaults.standard.object(forKey: sharedEdgeKey))
+    static func sharedPlace(in settings: UserDefaults) -> InputCapture.Edge {
+        let saved = SharedEdge(stored: settings.object(forKey: sharedEdgeKey))
         let place = SharedEdge.place(of: saved, on: otherScreens, main: CGDisplayBounds(CGMainDisplayID()))
         return InputCapture.Edge(edge: place.edge, screen: place.screen, span: place.span)
+    }
+
+    /// A screen that isn't the iMac's, which may be about to go. The one with the pointer, if possible.
+    @MainActor
+    static var screenForPanel: NSScreen? {
+        let own = presentID, number = NSDeviceDescriptionKey("NSScreenNumber"), pointer = NSEvent.mouseLocation
+        let screens = NSScreen.screens.filter { $0.deviceDescription[number] as? CGDirectDisplayID != own }
+        return screens.first { NSMouseInRect(pointer, $0.frame, false) } ?? screens.first
     }
 
     private static var otherScreens: [SharedEdge.Screen] {

@@ -13,6 +13,8 @@ final class InputCapture: @unchecked Sendable {
     enum Event {
         /// Control can begin now, or not any more.
         case ready(Bool)
+        /// The iMac is ready, but this Mac couldn't start its guard or catch its input. Until the next answer of the iMac.
+        case failed
         case began
         case ended(InputControl.End)
     }
@@ -31,6 +33,9 @@ final class InputCapture: @unchecked Sendable {
     /// Without a sign of the thread for this long, it hangs.
     private static let hangTime: TimeInterval = 1
     private static let useEvery: TimeInterval = 30
+    /// For the guard and for the tap, after each answer of the iMac.
+    private static let tries = 3
+    private static let nextTry: TimeInterval = 0.3
 
     /// Called on the thread of the tap, so it must not wait.
     var onEvent: ((Event) -> Void)?
@@ -46,6 +51,9 @@ final class InputCapture: @unchecked Sendable {
         var tap: CaptureTap?
         var edgeTap: CaptureTap?
         var hangGuard: HangGuard?
+        var guardTries = 0
+        /// Counts the answers of the iMac, so that a late guard isn't kept for the next one.
+        var answer = 0
         var hasPointer = false
         /// The last sign of the thread.
         var beat: TimeInterval = 0
@@ -58,12 +66,17 @@ final class InputCapture: @unchecked Sendable {
     private let watchQueue = DispatchQueue(label: "dev.lendlight.sender.input.watch", qos: .userInteractive)
     /// Apart from `watchQueue`, because macOS may take a while for the answer.
     private let permissionQueue = DispatchQueue(label: "dev.lendlight.sender.input.permission", qos: .userInitiated)
+    /// Starting a guard takes a while too.
+    private let guardQueue = DispatchQueue(label: "dev.lendlight.sender.input.guard", qos: .userInitiated)
     /// Apart from both, because this call isn't needed for getting back.
     private let useQueue = DispatchQueue(label: "dev.lendlight.sender.input.use")
 
     // Only used on `thread`.
     private var control = InputControl()
     private var channel: SenderChannel?
+    private var canBegin = false
+    /// Counts what is asked of this object, so that a second try doesn't come after an end.
+    private var request = 0
     private var isScreenOff = false
     private var movement = InputDefaults.movement
     private var endsAtEdge = true
@@ -106,12 +119,17 @@ final class InputCapture: @unchecked Sendable {
             channel.setOnInput { [weak self] packet, time in
                 self?.thread.perform { self?.received(packet, at: time) }
             }
-            let hangGuard = system.makeGuard()
-            shared.withLockUnchecked { $0.hangGuard = hangGuard }
+            let answer = shared.withLockUnchecked { state in
+                state.answer += 1
+                state.guardTries = Self.tries
+                return state.answer
+            }
+            let hasGuard = startGuard(for: answer)
             thread.perform { [self] in
                 self.channel = channel
+                canBegin = hasGuard
                 updateEdgeTap()
-                onEvent?(.ready(hangGuard != nil))
+                onEvent?(hasGuard ? .ready(true) : .failed)
             }
         case .answer:
             detach(.stoppedByIMac)
@@ -139,7 +157,10 @@ final class InputCapture: @unchecked Sendable {
     /// Control begins, if the iMac is ready and macOS allows it. It ends after `limit` seconds in any case. Without
     /// `endsAtEdge`, the pointer stays on the iMac when it is pushed against the edge.
     func begin(edge: ScreenEdge, position: Double, limit: TimeInterval? = nil, endsAtEdge: Bool = true) {
-        thread.perform { [self] in start(edge, position, limit, endsAtEdge) }
+        thread.perform { [self] in
+            request += 1
+            start(edge, position, limit, endsAtEdge, tries: Self.tries)
+        }
     }
 
     /// As in `begin`, while controlling.
@@ -148,7 +169,10 @@ final class InputCapture: @unchecked Sendable {
     }
 
     func end() {
-        thread.perform { [self] in end(.app) }
+        thread.perform { [self] in
+            request += 1
+            end(.app)
+        }
     }
 
     func use(_ source: MovementSource) {
@@ -158,29 +182,52 @@ final class InputCapture: @unchecked Sendable {
     // MARK: On `thread`
 
     private func detach(_ reason: InputControl.End) {
+        let answer = shared.withLockUnchecked { $0.answer }
         thread.perform { [self] in
+            request += 1
             end(reason)
             guard let channel else { return }
             channel.setOnInput(nil)
             self.channel = nil
-            // It ends with its last reference.
-            shared.withLockUnchecked { $0.hangGuard = nil }
+            canBegin = false
+            shared.withLockUnchecked { state in
+                // The guard of the next answer may be there already.
+                guard state.answer == answer else { return }
+                state.answer += 1
+                // It ends with its last reference.
+                state.hangGuard = nil
+            }
             updateEdgeTap()
             onEvent?(.ready(false))
         }
     }
 
-    private func start(_ edge: ScreenEdge, _ position: Double, _ limit: TimeInterval?, _ endsAtEdge: Bool) {
+    /// This Mac can't do its part, so nothing offers control any more.
+    private func fail() {
+        canBegin = false
+        updateEdgeTap()
+        onEvent?(.failed)
+    }
+
+    private func start(_ edge: ScreenEdge, _ position: Double, _ limit: TimeInterval?, _ endsAtEdge: Bool, tries: Int) {
         // An end that is still to be carried out would otherwise undo what begins here.
         doLater()
         guard !control.isControlling else { return }
-        guard channel != nil, !isScreenOff, shared.withLockUnchecked({ $0.hangGuard != nil }), system.isAllowed() else {
+        guard channel != nil, canBegin, !isScreenOff, shared.withLockUnchecked({ $0.hangGuard != nil }), system.isAllowed() else {
             return log("control of the iMac can't begin now")
         }
         // The one from last time can still wait for a key to be let go.
         if shared.withLockUnchecked({ $0.tap == nil }) {
             guard let tap = system.makeTap(CapturedEvent.types, false, { [weak self] in self?.caught($0, $1) ?? true }) else {
-                return log("macOS refused to let Lendlight catch the keyboard and trackpad")
+                log("macOS refused to let Lendlight catch the keyboard and trackpad")
+                guard tries > 1 else { return fail() }
+                let request = request
+                return watchQueue.asyncAfter(deadline: .now() + Self.nextTry) { [weak self] in
+                    self?.thread.perform { [weak self] in
+                        guard let self, self.request == request else { return }
+                        self.start(edge, position, limit, endsAtEdge, tries: tries - 1)
+                    }
+                }
             }
             shared.withLockUnchecked {
                 $0.tap = tap
@@ -328,7 +375,7 @@ final class InputCapture: @unchecked Sendable {
 
     /// Watches the pointer while the iMac is ready and isn't controlled. This one only listens and can't hold anything up.
     private func updateEdgeTap() {
-        let isWanted = edge != nil && channel != nil && !control.isControlling && system.isAllowed()
+        let isWanted = edge != nil && channel != nil && canBegin && !control.isControlling && system.isAllowed()
         let present = shared.withLockUnchecked { $0.edgeTap }
         if isWanted, present == nil {
             crossing = edge?.crossing
@@ -402,10 +449,37 @@ final class InputCapture: @unchecked Sendable {
             }
         }
         let isHolding = shared.withLockUnchecked { $0.hasPointer || $0.tap != nil }
-        if state.hangGuard?.tell(isHolding: isHolding) == false {
-            shared.withLockUnchecked { $0.hangGuard = nil }
+        if let hangGuard = state.hangGuard, !hangGuard.tell(isHolding: isHolding) {
+            log("the guard for the pointer is gone")
+            shared.withLockUnchecked { if $0.hangGuard === hangGuard { $0.hangGuard = nil } }
             thread.perform { [weak self] in self?.end(.noGuard) }
+            guardQueue.async { [weak self] in self?.replaceGuard(for: state.answer) }
         }
+    }
+
+    private func replaceGuard(for answer: Int) {
+        guard !startGuard(for: answer) else { return }
+        thread.perform { [weak self] in
+            guard let self, self.shared.withLockUnchecked({ $0.answer == answer && $0.hangGuard == nil }) else { return }
+            self.fail()
+        }
+    }
+
+    /// Returns whether there is a guard. Not on `thread`, because it waits for the new process.
+    private func startGuard(for answer: Int) -> Bool {
+        while shared.withLockUnchecked({ state in
+            guard state.answer == answer, state.guardTries > 0, !state.isClosed else { return false }
+            state.guardTries -= 1
+            return true
+        }) {
+            guard let hangGuard = system.makeGuard() else { continue }
+            return shared.withLockUnchecked { state in
+                guard state.answer == answer else { return false }
+                state.hangGuard = hangGuard
+                return true
+            }
+        }
+        return false
     }
 
     /// If the user takes the permission away while a tap is there, macOS can stop all input.
