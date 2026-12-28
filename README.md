@@ -66,7 +66,7 @@ To update, quit both apps and run the same steps. Update the iMac first.
 
 After that, the two connect by themselves over the cable. They never use Wi-Fi. **Open at login** is turned on in both apps with the first approval.
 
-After **Disconnect display**, the picture stays off. Plugging in the cable or restarting doesn't bring it back. Click **Connect display** on the Mac. Or, on the iMac, choose **Show** (your Mac's name)**'s screen** in the menu, or click **Show its screen** in Lendlight Display's window.
+After **Disconnect display**, the picture stays off. Plugging in the cable or restarting doesn't bring it back. To get it back, click **Connect display** on the Mac. If keyboard and trackpad sharing is on, or the Mac has no other screen, the two stay connected. Then you can also do it on the iMac: choose **Show** (your Mac's name)**'s screen** in the menu, or click **Show its screen** in Lendlight Display's window.
 
 If the Mac says there is no cable connection, check **Thunderbolt Bridge** in **System Settings > Network**.
 
