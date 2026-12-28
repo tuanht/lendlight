@@ -15,7 +15,10 @@ import QuartzCore
 ///
 /// Use one view per connection. Set the callbacks before the first `apply`, and call `finish` at the end.
 final class PictureView: NSView {
-    enum Step { case decoding, uploading, presenting }
+    enum Step {
+        /// `waiting` is for the GPU to finish the draw before, `uploading` the copying after that.
+        case decoding, waiting, uploading, presenting
+    }
 
     static let pixelWidth = DisplaySizes.standard.pixelWidth, pixelHeight = DisplaySizes.standard.pixelHeight
     private static let stride = pixelWidth * 4
@@ -189,8 +192,10 @@ final class PictureView: NSView {
     }
 
     private func upload(_ areas: [PixelRect], from buffer: UnsafeMutableRawPointer) {
-        let start = DispatchTime.now().uptimeNanoseconds
+        let arrival = DispatchTime.now().uptimeNanoseconds
         lastDraw?.waitUntilCompleted()
+        let start = DispatchTime.now().uptimeNanoseconds
+        onStep?(.waiting, arrival, start)
         for area in areas {
             texture.replace(region: MTLRegionMake2D(area.x, area.y, area.width, area.height), mipmapLevel: 0,
                             withBytes: buffer + area.y * Self.stride + area.x * 4, bytesPerRow: Self.stride)

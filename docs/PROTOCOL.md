@@ -118,7 +118,9 @@ On a rejected frame the receiver changes nothing in its picture and closes the c
 
 Each connection starts with a keyframe, and its frame numbers start at 1 and rise by 1.
 
-The sender has at most 2 frames under way, that is, sent and not yet confirmed. What changes
+The sender chooses a small limit for the frames under way, that is, sent and not yet confirmed.
+This one uses 3. A receiver has to cope with up to 6. It may read later frames only when it is ready
+for them, but it must not need more frames before it confirms the ones it has. What changes
 meanwhile is collected and goes out as one frame after the next `ack`, with the newest pixels.
 So a sender never queues old frames.
 

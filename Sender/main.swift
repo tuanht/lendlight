@@ -17,6 +17,14 @@ options.stream.verify = arguments.contains("--verify")
 options.pattern = arguments.contains("--pattern")
 // For tests on one Mac.
 options.loopback = arguments.contains("--loopback")
+// For measuring.
+if let flag = arguments.firstIndex(of: "--in-flight") {
+    guard let count = arguments.dropFirst(flag + 1).first.flatMap(Int.init), (1 ... 6).contains(count) else {
+        print("--in-flight needs a number from 1 to 6")
+        exit(2)
+    }
+    options.stream.inFlight = count
+}
 if let flag = arguments.firstIndex(of: "--seconds") {
     guard let seconds = arguments.dropFirst(flag + 1).first.flatMap(Double.init), seconds > 0 else {
         print("--seconds needs a number")

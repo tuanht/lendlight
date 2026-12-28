@@ -103,8 +103,8 @@ final class StreamReceiver {
 
 /// One connection, from accepting to closing.
 private final class ReceiverSession {
-    /// The sender keeps at most 2 frames under way. More unread messages than this only come from
-    /// something else, and then nothing more is read until some are done.
+    /// A sender may have up to 6 frames under way. Only this many are kept here before decoding, each
+    /// up to 44 MB. Nothing more is read meanwhile, so the others wait in the sender.
     private static let mostWaiting = 4
 
     /// Called once, on `queue`.
@@ -121,6 +121,8 @@ private final class ReceiverSession {
     private var waiting = 0
     private var isReading = false
     private var hasEnded = false
+    /// The user closed the picture. Whatever still arrives is dropped.
+    private var isLeaving = false
     private var timer: DispatchSourceTimer?
 
     // Only used on `work`, where messages are handled in order.
@@ -135,7 +137,7 @@ private final class ReceiverSession {
 
     private struct Statistics {
         var frames = 0, tiles = 0
-        var decoding = Durations(), uploading = Durations(), presenting = Durations()
+        var decoding = Durations(), waiting = Durations(), uploading = Durations(), presenting = Durations()
     }
     private let statistics = OSAllocatedUnfairLock(initialState: Statistics())
 
@@ -172,31 +174,40 @@ private final class ReceiverSession {
     func end(_ reason: String) {
         guard !hasEnded else { return }
         hasEnded = true
-        log("connection closed: \(reason)")
+        log("connection closed: \(isLeaving ? "closed with Control-Option-Command-D" : reason)")
         timer?.cancel()
         connection.cancel()
+        dropPicture()
+        DispatchQueue.main.async { self.closeWindow() }
+        onEnd?()
+    }
+
+    private func dropPicture() {
         work.async {
             self.isOver = true
             self.picture?.finish()
             self.picture = nil
         }
-        DispatchQueue.main.async {
-            self.isClosed = true
-            self.window?.close()
-            self.window = nil
-        }
-        onEnd?()
+    }
+
+    @MainActor
+    private func closeWindow() {
+        isClosed = true
+        window?.close()
+        window = nil
     }
 
     private func read() {
-        guard !hasEnded, !isReading, waiting < Self.mostWaiting else { return }
+        guard !hasEnded, !isReading, isLeaving || waiting < Self.mostWaiting else { return }
         isReading = true
         connection.receive(minimumIncompleteLength: 1, maximumLength: 4 << 20) { [weak self] data, _, isComplete, error in
             guard let self else { return }
             self.isReading = false
             guard !self.hasEnded else { return }
             do {
-                for message in try data.map({ try self.decoder.append($0) }) ?? [] { self.pass(message) }
+                if !self.isLeaving {
+                    for message in try data.map({ try self.decoder.append($0) }) ?? [] { self.pass(message) }
+                }
             } catch {
                 return self.end("bad data: \(error)")
             }
@@ -214,7 +225,7 @@ private final class ReceiverSession {
             do { try handle(message) } catch { failure = error }
             queue.async { [self] in
                 waiting -= 1
-                if let failure { end("bad \(message.type): \(failure)") } else { read() }
+                if let failure, !isLeaving { end("bad \(message.type): \(failure)") } else { read() }
             }
         }
     }
@@ -267,6 +278,7 @@ private final class ReceiverSession {
             self?.statistics.withLock {
                 switch step {
                 case .decoding: $0.decoding.add(from: start, to: end)
+                case .waiting: $0.waiting.add(from: start, to: end)
                 case .uploading: $0.uploading.add(from: start, to: end)
                 case .presenting:
                     $0.presenting.add(from: start, to: end)
@@ -288,12 +300,17 @@ private final class ReceiverSession {
 
     /// The goodbye keeps the sender from connecting again at once.
     private func closeByUser() {
-        let goodbye = Message(type: .goodbye, payload: Data()).encoded()
-        connection.send(content: goodbye, completion: .contentProcessed { [weak self] _ in
-            self?.queue.async { self?.end("closed with Control-Option-Command-D") }
-        })
-        // The window goes away even if the cable is stuck.
-        queue.asyncAfter(deadline: .now() + 0.3) { [weak self] in self?.end("closed with Control-Option-Command-D") }
+        DispatchQueue.main.async { self.closeWindow() }
+        queue.async { [self] in
+            guard !hasEnded, !isLeaving else { return }
+            isLeaving = true
+            dropPicture()
+            connection.send(content: Message(type: .goodbye, payload: Data()).encoded(), completion: .idempotent)
+            // Closing with unread data resets the connection, and the sender may then see only that
+            // and connect again. So keep reading until the sender closes, which `read` notices.
+            read()
+            queue.asyncAfter(deadline: .now() + 0.3) { [weak self] in self?.end("") }
+        }
     }
 
     private func startStatistics() {
@@ -306,7 +323,7 @@ private final class ReceiverSession {
                 return statistics
             }
             log("\(second.frames) fps, \(second.tiles) tiles, median / highest: decoding \(second.decoding.text), "
-                + "uploading \(second.uploading.text), presenting \(second.presenting.text)")
+                + "waiting for the GPU \(second.waiting.text), uploading \(second.uploading.text), presenting \(second.presenting.text)")
         }
         timer.resume()
         self.timer = timer

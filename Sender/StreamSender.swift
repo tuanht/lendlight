@@ -17,6 +17,9 @@ final class StreamSender {
         var wholeFrames = false
         /// Sends a checksum of the whole picture once a second.
         var verify = false
+        /// How many frames may be under way, that is, sent and not yet shown. More let the steps on
+        /// both Macs overlap better, but only up to a point, and then they only add delay.
+        var inFlight = 3
     }
 
     enum End {
@@ -50,7 +53,7 @@ final class StreamSender {
     private let queue = DispatchQueue(label: "dev.lendlight.sender.stream", qos: .userInteractive)
     // Only used on `queue`.
     private let grid = TileGrid(width: DisplaySizes.standard.pixelWidth, height: DisplaySizes.standard.pixelHeight)
-    private var pacer = FramePacer()
+    private var pacer: FramePacer
     private var current: CapturedFrame?
     private var lastNumber: UInt32 = 0
     private var underWay: [(number: UInt32, captured: UInt64, sent: UInt64)] = []
@@ -72,6 +75,7 @@ final class StreamSender {
     init(_ connection: NWConnection, display: CGDirectDisplayID, options: Options) {
         self.connection = connection
         self.options = options
+        pacer = FramePacer(maxInFlight: options.inFlight)
         capture = ScreenCapture(displayID: display)
     }
 

@@ -10,7 +10,8 @@ public struct FramePacer: Sendable {
     /// Changed, but not sent yet.
     private var held = IndexSet()
 
-    public init(maxInFlight: Int = 2) {
+    /// `maxInFlight` is how many frames may be sent and not yet confirmed. The caller chooses it.
+    public init(maxInFlight: Int) {
         self.maxInFlight = maxInFlight
     }
 
