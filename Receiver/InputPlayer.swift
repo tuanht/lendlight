@@ -17,6 +17,8 @@ struct PlayerSystem {
     var declareUse: () -> Void
     /// Saves whether a Mac is in control, for the next start of the app. See `InputPlayer.wasCutOff`.
     var saveControl: (Bool) -> Void
+    /// Saves which gesture is open, and with nil that none is. See `InputPlayer.openGesture`.
+    var saveGesture: (GestureKind?) -> Void
     /// Shows macOS's question about that permission, or its page in System Settings.
     var askForPermission: () -> Void
 }
@@ -41,6 +43,7 @@ extension PlayerSystem {
                 IOPMAssertionDeclareUserActivity("A Mac controls this iMac" as CFString, kIOPMUserActiveLocal, &use)
             },
             saveControl: { InputPlayer.wasCutOff = $0 },
+            saveGesture: { InputPlayer.openGesture = $0 },
             askForPermission: { DispatchQueue.main.async { Permission.accessibility.request() } })
     }
 }
@@ -65,6 +68,18 @@ final class InputPlayer: @unchecked Sendable {
         }
     }
 
+    /// The app ended while this gesture was open, so the desktop can still be between two spaces.
+    static var openGesture: GestureKind? {
+        get { (UserDefaults.standard.object(forKey: "openGesture") as? Int).flatMap(UInt8.init(exactly:)).flatMap(GestureKind.init) }
+        set {
+            if let newValue {
+                UserDefaults.standard.set(Int(newValue.rawValue), forKey: "openGesture")
+            } else {
+                UserDefaults.standard.removeObject(forKey: "openGesture")
+            }
+        }
+    }
+
     /// A Mac took control, or it is over. Called on a thread of its own. Set it before the first call.
     var onControlled: ((Bool) -> Void)?
 
@@ -84,6 +99,8 @@ final class InputPlayer: @unchecked Sendable {
     private var timer: Timer?
     private var activity: NSObjectProtocol?
     private var ticks = 0
+    /// The mark of the last run counts, so that it doesn't outlive the first time of control.
+    private var savedGesture = InputPlayer.openGesture
 
     init(system: PlayerSystem = .real, recorder: InputRecorder? = nil) {
         self.system = system
@@ -143,7 +160,7 @@ final class InputPlayer: @unchecked Sendable {
         return true
     }
 
-    /// Lets go of every key and button that macOS reports as down. Call it after a start with `wasCutOff`.
+    /// Lets go of every key and button that macOS reports as down, and cancels a gesture that was open. Call it after a start with `wasCutOff`.
     func releaseLeftovers() {
         thread.perform { [self] in
             guard system.isAllowed() else { return }
@@ -153,6 +170,12 @@ final class InputPlayer: @unchecked Sendable {
             for number in 0 ..< UInt8(32) {
                 guard let button = CGMouseButton(rawValue: UInt32(number)), system.isButtonDown(button) else { continue }
                 post(Played(.button(number, isDown: false, clickCount: 1, at: pointer), flags: 0))
+            }
+            if let kind = Self.openGesture {
+                savedGesture = nil
+                // How far a swipe had come isn't saved, because that would be a write for each step.
+                play(GestureStep(kind: kind, phase: .cancelled, amount: 0, velocityX: 0, velocityY: 0), at: pointer, 0)
+                queue.async { self.system.saveGesture(nil) }
             }
             queue.async { self.system.saveControl(false) }
         }
@@ -196,7 +219,11 @@ final class InputPlayer: @unchecked Sendable {
 
     /// Keeps the timer and macOS's full speed only while a Mac is in control.
     private func update() {
-        let isControlled = playback.isControlled
+        let isControlled = playback.isControlled, openGesture = playback.openGesture
+        if openGesture != savedGesture {
+            savedGesture = openGesture
+            queue.async { self.system.saveGesture(openGesture) }
+        }
         guard isControlled != (timer != nil) else { return }
         queue.async { self.system.saveControl(isControlled) }
         onControlled?(isControlled)

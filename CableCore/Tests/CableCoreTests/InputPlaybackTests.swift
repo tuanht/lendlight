@@ -289,6 +289,15 @@ final class InputPlaybackTests: XCTestCase {
         XCTAssertEqual(receive(.gesture(gesture(.swipeSideways, .changed, 0.5))), [], "the rest of the old one")
     }
 
+    func testWhichGestureIsOpen() {
+        enter()
+        XCTAssertNil(p.openGesture)
+        _ = receive(.gesture(gesture(.swipeSideways, .began)))
+        XCTAssertEqual(p.openGesture, .swipeSideways)
+        _ = receive(.releaseAll)
+        XCTAssertNil(p.openGesture)
+    }
+
     func testAFinishedGestureIsNotCancelledAgain() {
         enter()
         for step in [gesture(.swipeSideways, .began), gesture(.swipeSideways, .cancelled, 0.4)] { _ = receive(.gesture(step)) }

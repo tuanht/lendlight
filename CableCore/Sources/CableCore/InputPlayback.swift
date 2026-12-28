@@ -26,6 +26,9 @@ public struct InputPlayback: Sendable {
     /// it was told. Only a test reads it.
     public private(set) var drift = CGVector.zero
 
+    /// The one that goes on.
+    public var openGesture: GestureKind? { phases.openKind }
+
     private var held = HeldInput()
     private var scroll = RunningScroll()
     private var phases = GesturePhases()
