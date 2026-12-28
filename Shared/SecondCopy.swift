@@ -1,18 +1,73 @@
 import AppKit
+import CableCore
 
-/// Ends this copy of the app if another one runs already, and brings that one's window to the front. macOS sees to that
-/// itself when the app is opened in Finder, but not for `open -n` or a start from the terminal.
-func yieldToFirstCopy() {
+/// Between two copies of this app. Anybody can send them, so all they do is open the window.
+private enum Call: String {
+    /// To the first copy, and its answer once the window is open.
+    case open, opened
+
+    var name: Notification.Name { Notification.Name("\(Bundle.main.bundleIdentifier ?? "").\(rawValue)") }
+
+    func send() {
+        DistributedNotificationCenter.default().postNotificationName(name, object: nil, deliverImmediately: true)
+    }
+
+    func receive(_ action: @escaping () -> Void) -> NSObjectProtocol {
+        DistributedNotificationCenter.default().addObserver(forName: name, object: nil, queue: .main) { _ in action() }
+    }
+}
+
+/// Ends this copy of the app if another one runs already, and brings that one's window to the front, except `quietly`.
+/// macOS sees to that itself when the app is opened in Finder, but not for `open -n` or a start from the terminal.
+/// The exit code is 0, because launchd would otherwise start the iMac's app again and again.
+func yieldToFirstCopy(quietly: Bool = false) {
+    guard let first = firstCopy() else { return }
+    guard quietly || bringToFront(first) else {
+        return log("another copy runs, but it is quitting or doesn't answer, so this one starts")
+    }
+    exit(0)
+}
+
+/// Calls `openWindow` when a second copy yields to this one.
+@MainActor
+func answerSecondCopies(_ openWindow: @escaping @MainActor () -> Void) {
+    _ = Call.open.receive {
+        MainActor.assumeIsolated(openWindow)
+        Call.opened.send()
+    }
+}
+
+private func firstCopy() -> NSRunningApplication? {
+    guard let identifier = Bundle.main.bundleIdentifier else { return nil }
     // A copy started from the terminal isn't in the list yet.
     let own = getpid()
-    guard let identifier = Bundle.main.bundleIdentifier,
-          // Of two copies that start at the same time, one has to stay.
-          let url = NSRunningApplication.runningApplications(withBundleIdentifier: identifier).first(where: {
-              $0.processIdentifier != own && ($0.isFinishedLaunching || $0.processIdentifier < own)
-          })?.bundleURL else { return }
-    let isDone = DispatchSemaphore(value: 0)
-    // The first copy gets `applicationShouldHandleReopen`.
-    NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration()) { _, _ in isDone.signal() }
-    _ = isDone.wait(timeout: .now() + 5)
-    exit(0)
+    return NSRunningApplication.runningApplications(withBundleIdentifier: identifier).first {
+        // Of two copies that start at the same time, one has to stay.
+        $0.processIdentifier != own && ($0.isFinishedLaunching || $0.processIdentifier < own)
+            // A test has no menu and no window.
+            && ProcessArguments.of($0.processIdentifier)?.dropFirst().contains { $0.hasPrefix("--") } != true
+    }
+}
+
+private func bringToFront(_ first: NSRunningApplication) -> Bool {
+    var hasAnswered = false
+    let observer = Call.opened.receive { hasAnswered = true }
+    defer { DistributedNotificationCenter.default().removeObserver(observer) }
+    // The first copy may still be starting, so call more than once.
+    for _ in 0 ..< 10 where !hasAnswered && isRunning(first) {
+        Call.open.send()
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.5))
+    }
+    guard hasAnswered else { return false }
+    first.activate(options: .activateAllWindows)
+    // A copy that is quitting may answer as well, and needs up to 2 seconds to be gone.
+    for _ in 0 ..< 25 {
+        guard isRunning(first) else { return false }
+        usleep(100_000)
+    }
+    return true
+}
+
+private func isRunning(_ app: NSRunningApplication) -> Bool {
+    kill(app.processIdentifier, 0) == 0
 }

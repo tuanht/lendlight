@@ -43,6 +43,7 @@ final class SenderDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         // `terminate` waits in a run loop of its own, where nothing else on the main queue would run if it came from there.
         signals = onStopSignals { RunLoop.main.perform { NSApp.terminate(nil) } }
+        answerSecondCopies { [weak self] in self?.mainWindow.show() }
         model.start()
         if !hasApproval { mainWindow.show() }
     }
