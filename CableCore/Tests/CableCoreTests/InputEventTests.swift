@@ -148,7 +148,11 @@ final class InputEventTests: XCTestCase {
                 XCTAssertFalse(showsContent(text), text)
             }
         }
-        XCTAssertTrue(showsContent("\((734, 0.5))"))
+        // The check has to find a leak in every form, and nothing in an address.
+        for leak in [734, 734.0, 0.734, -734.5, [UInt8(73)], Self.step] as [Any] {
+            for text in texts(of: leak) { XCTAssertTrue(showsContent(text), text) }
+        }
+        for harmless in ["0x0000000734", "0x73a4", "1734.5", "0.17340"] { XCTAssertFalse(showsContent(harmless), harmless) }
         var router = InputRouter()
         router.begin(held: [734], buttons: [73])
         for captured in [.key(735, isDown: true), .button(74, isDown: true)] as [InputRouter.Captured] {
@@ -161,9 +165,9 @@ final class InputEventTests: XCTestCase {
     // MARK: Helpers
 
     /// Whether one of the numbers in `testNoTextShowsWhatWasTyped` is there. As whole numbers, because Swift also prints
-    /// addresses.
+    /// addresses. With simple boundaries, because by default `734.0`, `0.734` and `-12.25` count as one word each.
     private func showsContent(_ text: String) -> Bool {
-        text.contains(#/\b(73|74|734|735|12)\b/#)
+        text.contains(#/\b(73|74|734|735|12)\b/#.wordBoundaryKind(.simple))
     }
 
     /// Everything that Swift can make of a value for a log.
