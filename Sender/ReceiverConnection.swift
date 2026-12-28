@@ -9,7 +9,8 @@ enum ReceiverConnection {
         /// The entry in Bonjour leads nowhere.
         case noAddress
         case refusedByMacOS(SearchProblem)
-        case failed(String)
+        /// `wasLetThrough` says that macOS had nothing against the connection.
+        case failed(String, wasLetThrough: Bool)
     }
 
     private static let resolvePatience: TimeInterval = 2
@@ -48,9 +49,9 @@ enum ReceiverConnection {
         _ = isDone.wait(timeout: .now() + connectPatience)
         connection.pathUpdateHandler = nil
         if connection.state == .ready, cable.carries(connection) { return connection }
-        let state = connection.state, problem = SearchProblem(connection.currentPath)
+        let state = connection.state, path = connection.currentPath, problem = SearchProblem(path)
         connection.cancel()
-        throw problem.map(Failure.refusedByMacOS) ?? .failed("\(endpoint): \(state)")
+        throw problem.map(Failure.refusedByMacOS) ?? .failed("\(endpoint): \(state)", wasLetThrough: path?.status == .satisfied)
     }
 
     private static func addresses(of receiver: FoundReceiver) throws -> [NWEndpoint] {

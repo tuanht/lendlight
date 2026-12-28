@@ -64,6 +64,18 @@ final class IdentityTests: XCTestCase {
         XCTAssertFalse(try Credentials(name: "iMac", store: store).trusted.contains(peer.publicKey))
     }
 
+    func testARenamedPeerIsSavedOnce() throws {
+        let store = CountingStore(), key = Identity(name: "").publicKey
+        var credentials = try Credentials(name: "iMac", store: store)
+        try credentials.trust(Peer(name: "MacBook Pro", publicKey: key))
+        let writes = store.writes
+        try credentials.trust(Peer(name: "MacBook Pro\n", publicKey: key))
+        XCTAssertEqual(store.writes, writes, "shown the same, so nothing changed")
+        try credentials.trust(Peer(name: "Renamed", publicKey: key))
+        XCTAssertEqual(store.writes, writes + 1)
+        XCTAssertEqual(try Credentials(name: "iMac", store: store).trusted.all, [Peer(name: "Renamed", publicKey: key)])
+    }
+
     func testOnlyLoopbackTrustsTheTestKeys() throws {
         let sender = try Credentials.loopback(.sender, isTrusted: true)
         let receiver = try Credentials.loopback(.receiver, isTrusted: true)
@@ -90,4 +102,14 @@ private final class LockedStore: SecretStore, @unchecked Sendable {
     private(set) var wasWritten = false
     func read(_ account: String) throws -> Data? { throw CocoaError(.fileReadNoPermission) }
     func write(_ data: Data, as account: String) throws { wasWritten = true }
+}
+
+private final class CountingStore: SecretStore, @unchecked Sendable {
+    private let store = MemoryStore()
+    private(set) var writes = 0
+    func read(_ account: String) throws -> Data? { try store.read(account) }
+    func write(_ data: Data, as account: String) throws {
+        writes += 1
+        try store.write(data, as: account)
+    }
 }

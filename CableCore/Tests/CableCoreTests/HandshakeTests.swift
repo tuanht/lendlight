@@ -5,7 +5,7 @@ import XCTest
 final class HandshakeTests: XCTestCase {
     private let mac = Identity(name: "MacBook Pro")
     private let iMac = Identity(name: "iMac")
-    private lazy var sender = SenderHandshake(identity: mac)
+    private lazy var sender = SenderHandshake(identity: mac, announcedID: nil)
     private lazy var receiver = ReceiverHandshake(identity: iMac, width: 5120, height: 2880)
     /// What each side approved before.
     private var macTrusts = TrustedPeers(), iMacTrusts = TrustedPeers()
@@ -88,7 +88,7 @@ final class HandshakeTests: XCTestCase {
         XCTAssertEqual(try run(mayAsk: false).onMac.last, .refuse(.unknown))
         XCTAssertNil(sender.sessionKeys)
 
-        sender = SenderHandshake(identity: mac)
+        sender = SenderHandshake(identity: mac, announcedID: nil)
         receiver = ReceiverHandshake(identity: iMac, width: 5120, height: 2880)
         XCTAssertEqual(try run(mayAsk: true).onMac.last, .start)
     }
@@ -101,7 +101,7 @@ final class HandshakeTests: XCTestCase {
         let oldProof = try message(in: deliver(welcome))
 
         // The same hello again, but the iMac has a new nonce.
-        sender = SenderHandshake(identity: mac)
+        sender = SenderHandshake(identity: mac, announcedID: nil)
         receiver = ReceiverHandshake(identity: iMac, width: 5120, height: 2880)
         _ = try receiver.receive(hello(mayAsk: true), trusted: iMacTrusts, isBusy: false)
         XCTAssertEqual(try receiver.receive(oldProof, trusted: iMacTrusts, isBusy: false), [.refuse(.badSignature)])
@@ -117,7 +117,7 @@ final class HandshakeTests: XCTestCase {
         let answers = try receiver.receive(changed, trusted: iMacTrusts, isBusy: false)
         XCTAssertEqual(try deliver(answers).last, .refuse(.badSignature), "the Mac sees it first")
 
-        sender = SenderHandshake(identity: mac)
+        sender = SenderHandshake(identity: mac, announcedID: nil)
         receiver = ReceiverHandshake(identity: iMac, width: 5120, height: 2880)
         let welcome = try receiver.receive(hello(mayAsk: true), trusted: iMacTrusts, isBusy: false)
         _ = try sender.receive(change(message(in: [welcome[0]])) { $0["exchange"] = other }, trusted: macTrusts)
@@ -143,6 +143,24 @@ final class HandshakeTests: XCTestCase {
         let welcome = try receiver.receive(hello(mayAsk: true), trusted: iMacTrusts, isBusy: false)
         XCTAssertEqual(try receiver.receive(message(in: [welcome[1]]), trusted: iMacTrusts, isBusy: false),
                        [.refuse(.badSignature)])
+    }
+
+    /// Anybody on the cable can announce the `id` of the user's iMac.
+    func testAnotherComputerThanAnnouncedGetsNothing() throws {
+        trustEachOther()
+        sender = SenderHandshake(identity: mac, announcedID: Identity.id(of: Identity(name: "iMac").publicKey))
+        let welcome = try receiver.receive(hello(mayAsk: true), trusted: iMacTrusts, isBusy: false)
+        XCTAssertEqual(try sender.receive(message(in: [welcome[0]]), trusted: macTrusts), [])
+        XCTAssertThrowsError(try sender.receive(message(in: [welcome[1]]), trusted: macTrusts)) { XCTAssertTrue($0 is UnannouncedPeer) }
+        XCTAssertNil(sender.peer, "so nothing is trusted or forgotten")
+        XCTAssertThrowsError(try sender.receive(message(in: [welcome[1]]), trusted: macTrusts), "it stays closed")
+        XCTAssertNil(sender.sessionKeys)
+    }
+
+    func testTheAnnouncedComputerStarts() throws {
+        trustEachOther()
+        sender = SenderHandshake(identity: mac, announcedID: Identity.id(of: iMac.publicKey))
+        XCTAssertEqual(try run(mayAsk: false).onMac.last, .start)
     }
 
     // MARK: Versions
@@ -186,7 +204,7 @@ final class HandshakeTests: XCTestCase {
     }
 
     func testOverlongNamesStillFit() throws {
-        sender = SenderHandshake(identity: Identity(name: String(repeating: "\u{1}é", count: 3000)))
+        sender = SenderHandshake(identity: Identity(name: String(repeating: "\u{1}é", count: 3000)), announcedID: nil)
         XCTAssertLessThanOrEqual(hello(mayAsk: true).payload.count, 4096)
     }
 

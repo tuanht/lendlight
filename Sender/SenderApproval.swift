@@ -9,6 +9,8 @@ final class SenderApproval: @unchecked Sendable {
         case allowed(Peer)
         /// The iMac, once it proved its key.
         case refused(Reason, by: Peer?)
+        /// Another computer answered than the announced one, and learned only the content of the `hello`.
+        case unannounced
         case lost(String)
     }
 
@@ -29,13 +31,13 @@ final class SenderApproval: @unchecked Sendable {
     private var handshake: SenderHandshake
     private var decoder = MessageDecoder(limit: 4096)
 
-    /// `connection` is ready. `mayAsk` is true only after a click on this Mac.
-    init(_ connection: NWConnection, queue: DispatchQueue, credentials: Credentials, mayAsk: Bool) {
+    /// `connection` is ready. `announcedID` as in `SenderHandshake`. `mayAsk` is true only after a click on this Mac.
+    init(_ connection: NWConnection, queue: DispatchQueue, credentials: Credentials, announcedID: String?, mayAsk: Bool) {
         self.connection = connection
         self.queue = queue
         self.mayAsk = mayAsk
         trusted = credentials.trusted
-        handshake = SenderHandshake(identity: credentials.identity)
+        handshake = SenderHandshake(identity: credentials.identity, announcedID: announcedID)
     }
 
     /// Returns when the iMac or its user decided, or the connection was lost. Unless it is allowed, the
@@ -94,6 +96,8 @@ final class SenderApproval: @unchecked Sendable {
                     self.perform(try self.handshake.receive(message, trusted: self.trusted))
                     if self.handshake.isWaitingForUser, !wasWaiting { self.onWaiting?() }
                 }
+            } catch is UnannouncedPeer {
+                return self.finish(.unannounced)
             } catch {
                 return self.finish(.lost("bad data: \(error)"))
             }

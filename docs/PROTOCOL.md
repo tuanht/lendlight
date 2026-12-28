@@ -18,7 +18,8 @@ The receiver listens on direct cables only, on any free port, and announces the 
 
 Anybody on the cable can announce anything. The `id` only tells receivers apart, and the handshake shows who
 it is. A sender ignores an entry with another form of `id` or `state`, but not one with another `v`.
-Bonjour can list a receiver for a while after it is gone, so a sender tries the other entries too.
+Bonjour can list a receiver for a while after it is gone, so a sender tries the other entries too. Of several entries
+with the same `id`, it takes a `ready` one.
 
 ## Message
 
@@ -120,6 +121,8 @@ After a refusal, both sides close the connection. After `allowed`, the sender st
 
 - The sender takes no `decision` before the receiver's proof, except `version`: a receiver that doesn't
   know the version can't answer with a `welcome`. It looks at `version` before any other field.
+- The sender closes the connection without a proof of its own when the receiver proves another key than the
+  one its announced `id` stands for.
 - A sender that isn't allowed to ask gets no `waiting`. It closes the connection when a receiver allows it that its own user
   has neither approved nor just clicked.
 - The sender saves the receiver's key after `allowed`, and the receiver saves the sender's when its user allows it.

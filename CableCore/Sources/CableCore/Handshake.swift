@@ -195,6 +195,9 @@ public struct ReceiverHandshake: Sendable {
     }
 }
 
+/// Another computer answered than the one that was announced.
+public struct UnannouncedPeer: Error {}
+
 /// The Mac's side of one connection.
 public struct SenderHandshake: Sendable {
     private enum State {
@@ -213,12 +216,16 @@ public struct SenderHandshake: Sendable {
     public private(set) var isWaitingForUser = false
 
     private let identity: Identity
+    private let announcedID: String?
     private let exchange = Curve25519.KeyAgreement.PrivateKey()
     private var state = State.new
     private var mayAsk = false
 
-    public init(identity: Identity) {
+    /// `announcedID` is the `id` that the iMac announced, or nil over loopback, where nothing is announced.
+    /// `receive` throws `UnannouncedPeer` when the iMac proves another key.
+    public init(identity: Identity, announcedID: String?) {
         self.identity = identity
+        self.announcedID = announcedID
     }
 
     /// Call it once. `mayAsk` is true only after a click on this Mac.
@@ -247,6 +254,10 @@ public struct SenderHandshake: Sendable {
             return refuse(.version)
         case (.proof(let transcript, let keys, let name), .proof):
             guard try transcript.isProved(by: m, as: .receiver) else { return refuse(.badSignature) }
+            guard announcedID == nil || announcedID == Identity.id(of: transcript.receiverKey) else {
+                state = .done
+                throw UnannouncedPeer()
+            }
             peer = Peer(name: name, publicKey: transcript.receiverKey)
             state = .decision(keys)
             return [.send(try transcript.proof(by: identity, as: .sender))]

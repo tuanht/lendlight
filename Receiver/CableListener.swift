@@ -14,7 +14,6 @@ final class CableListener {
     private struct Entry {
         let cable: Cable
         let listener: NWListener
-        var problem: SearchProblem?
     }
 
     private let id: String
@@ -22,7 +21,8 @@ final class CableListener {
     private let queue: DispatchQueue
     /// By the name of the interface.
     private var entries: [String: Entry] = [:]
-    private var problem: SearchProblem?
+    private var problems = SearchProblems()
+    private var published: SearchProblem?
     private var watch: CableWatch?
     private var lastStatus = ""
 
@@ -34,7 +34,7 @@ final class CableListener {
     }
 
     func start() {
-        watch = CableWatch(loopback: loopback, queue: queue) { [weak self] in self?.follow($0) }
+        watch = CableWatch(queue: queue) { [loopback] in Cable.all(loopback: loopback) } check: { [weak self] in self?.follow($0) }
     }
 
     /// Takes the name off the network.
@@ -53,7 +53,8 @@ final class CableListener {
         }
         if cables.isEmpty { report("no direct cable found, still looking") }
         for cable in cables where entries[cable.name] == nil { listen(on: cable) }
-        updateProblem()
+        problems.keep(Set(cables.map(\.name)))
+        publishProblem()
     }
 
     private func listen(on cable: Cable) {
@@ -69,19 +70,19 @@ final class CableListener {
             switch state {
             case .ready:
                 self.report("listening on \(cable.name), port \(listener.port?.rawValue ?? 0)")
-                self.entries[cable.name]?.problem = nil
+                self.problems.ready(on: cable.name)
             case .waiting(let error):
                 self.report("waiting to listen on \(cable.name): \(error)")
-                self.entries[cable.name]?.problem = SearchProblem(error)
+                self.problems.report(error, on: cable.name)
             case .failed(let error):
                 self.report("listening on \(cable.name) failed: \(error)")
                 listener.cancel()
                 self.entries[cable.name] = nil
-                if let problem = SearchProblem(error) { return self.publish(problem) }
+                self.problems.report(error, on: cable.name)
             default:
                 return
             }
-            self.updateProblem()
+            self.publishProblem()
         }
         listener.start(queue: queue)
     }
@@ -92,14 +93,10 @@ final class CableListener {
         listener.service = NWListener.Service(type: Cable.serviceType, txtRecord: record)
     }
 
-    private func updateProblem() {
-        publish(entries.values.compactMap(\.problem).first)
-    }
-
-    private func publish(_ new: SearchProblem?) {
-        guard new != problem else { return }
-        problem = new
-        onProblem?(new)
+    private func publishProblem() {
+        guard problems.current != published else { return }
+        published = problems.current
+        onProblem?(published)
     }
 
     /// Repeats nothing, so that waiting for a cable doesn't fill the log.

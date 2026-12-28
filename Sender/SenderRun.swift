@@ -134,17 +134,22 @@ final class SenderRun {
         let connection: NWConnection
         do {
             connection = try ReceiverConnection.open(to: receiver, on: queue)
-            browser.connected(with: nil)
+            browser.connected(to: receiver, with: nil)
         } catch {
-            // `browser` logs this one.
-            if case ReceiverConnection.Failure.refusedByMacOS(let problem) = error { browser.connected(with: problem) }
+            switch error as? ReceiverConnection.Failure {
+            case .refusedByMacOS(let problem): browser.connected(to: receiver, with: problem)
+            case .failed(_, wasLetThrough: true): browser.connected(to: receiver, with: nil)
+            default: break
+            }
             report("cannot connect on \(receiver.interface.name) (\(error)), still trying")
             browser.failed(receiver)
             return nil
         }
         report("connected to \(connection.endpoint) on \(receiver.interface.name)")
 
-        let approval = SenderApproval(connection, queue: queue, credentials: credentials, mayAsk: mayAsk)
+        let wasClicked = mayAsk
+        let approval = SenderApproval(connection, queue: queue, credentials: credentials,
+                                      announcedID: options.loopback ? nil : receiver.id, mayAsk: wasClicked)
         // One click is one question, also when the cable is pulled meanwhile.
         mayAsk = false
         approval.onWaiting = { log("waiting for a click on Allow on the iMac") }
@@ -156,7 +161,7 @@ final class SenderRun {
         switch approval.run() {
         case .allowed(let peer):
             log("the iMac allowed this Mac")
-            if !credentials.trusted.contains(peer.publicKey) { save { try $0.trust(peer) } }
+            save { try $0.trust(peer) }
             return connection
         case .refused(let reason, let peer):
             log("refused: \(reason)")
@@ -165,6 +170,11 @@ final class SenderRun {
             if reason == .unknown, let peer, credentials.trusted.contains(peer.publicKey) {
                 save { try $0.forget(peer.publicKey) }
             }
+        case .unannounced:
+            report("another computer answered than the announced iMac, still trying")
+            // Nobody was asked, so the click still counts.
+            mayAsk = wasClicked
+            browser.failed(receiver)
         case .lost(let text):
             report("the connection ended before the iMac allowed it: \(text)")
             browser.failed(receiver)

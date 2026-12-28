@@ -44,6 +44,74 @@ final class DiscoveryTests: XCTestCase {
         XCTAssertEqual(order.sorted(["old", "new"]), ["new", "old"], "an entry that went away and came back is new")
     }
 
+    func testAReadyEntryWinsOverAnOutdatedBusyOne() {
+        struct Entry: Hashable { let name, id: String, isReady: Bool }
+        let old = Entry(name: "old", id: "a", isReady: false), live = Entry(name: "live", id: "a", isReady: true)
+        let second = Entry(name: "second", id: "a", isReady: true), other = Entry(name: "other", id: "b", isReady: false)
+        var order = EntryOrder<Entry>()
+        func names(_ entries: [Entry]) -> [String] { order.chosen(entries, id: \.id, isReady: \.isReady).map(\.name) }
+        // Bonjour gives them in any order.
+        XCTAssertEqual(names([old, live, other]), ["live", "other"])
+        XCTAssertEqual(names([other, live, old]), ["other", "live"])
+        XCTAssertEqual(names([old]), ["old"])
+        order.failed(live)
+        XCTAssertEqual(names([old, live]), ["live"], "a busy one is never tried, so it must not hide this one")
+        XCTAssertEqual(names([live, second]), ["second"])
+    }
+
+    func testAProblemStaysUntilReady() {
+        let denied = NWError.dns(DNSServiceErrorType(kDNSServiceErr_PolicyDenied))
+        var problems = SearchProblems()
+        XCTAssertNil(problems.current)
+        problems.report(denied, on: "bridge0")
+        problems.report(.posix(.ENETDOWN), on: "bridge0")
+        XCTAssertEqual(problems.current, .localNetworkRefused, "another error doesn't solve it")
+        problems.ready(on: "en5")
+        XCTAssertEqual(problems.current, .localNetworkRefused, "another cable")
+        problems.ready(on: "bridge0")
+        XCTAssertNil(problems.current)
+        problems.report(denied, on: "bridge0")
+        problems.keep(["en5"])
+        XCTAssertNil(problems.current, "the cable is gone")
+    }
+
+    /// Looking takes longer than a refresh lasts, and the receiver reads every frame on its queue.
+    func testLookingForCablesDoesNotHoldTheQueueUp() {
+        let queue = DispatchQueue(label: "frames"), isLooking = DispatchSemaphore(value: 0), mayEnd = DispatchSemaphore(value: 0)
+        let checked = expectation(description: "checked")
+        checked.assertForOverFulfill = false
+        let watch = CableWatch(queue: queue) {
+            isLooking.signal()
+            mayEnd.wait()
+            return []
+        } check: { _ in
+            dispatchPrecondition(condition: .onQueue(queue))
+            checked.fulfill()
+        }
+        XCTAssertEqual(isLooking.wait(timeout: .now() + 5), .success)
+        let isFree = DispatchSemaphore(value: 0)
+        queue.async { isFree.signal() }
+        XCTAssertEqual(isFree.wait(timeout: .now() + 5), .success)
+        for _ in 0 ..< 100 { mayEnd.signal() }
+        wait(for: [checked], timeout: 5)
+        queue.sync { watch.cancel() }
+    }
+
+    func testNoCheckComesAfterTheEnd() {
+        let queue = DispatchQueue(label: "frames"), isLooking = DispatchSemaphore(value: 0), mayEnd = DispatchSemaphore(value: 0)
+        let checked = expectation(description: "checked")
+        checked.isInverted = true
+        let watch = CableWatch(queue: queue) {
+            isLooking.signal()
+            mayEnd.wait()
+            return []
+        } check: { _ in checked.fulfill() }
+        XCTAssertEqual(isLooking.wait(timeout: .now() + 5), .success)
+        queue.sync { watch.cancel() }
+        for _ in 0 ..< 100 { mayEnd.signal() }
+        wait(for: [checked], timeout: 0.3)
+    }
+
     /// So that a read can stop exactly where a message ends.
     func testTheDecoderSaysWhatIsMissing() throws {
         var decoder = MessageDecoder(limit: 4096)

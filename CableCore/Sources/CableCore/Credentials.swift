@@ -40,10 +40,12 @@ public struct Credentials: Sendable {
         return Credentials(identity: try identity(side), trusted: trusted, store: MemoryStore())
     }
 
+    /// Also takes the new name of a known peer, and saves only when something changed.
     /// Counts until the app ends even when saving throws.
     public mutating func trust(_ peer: Peer) throws {
+        let before = trusted
         trusted.add(peer.publicKey, name: peer.name)
-        try trusted.save(to: store)
+        if trusted != before { try trusted.save(to: store) }
     }
 
     public mutating func forget(_ publicKey: Data) throws {

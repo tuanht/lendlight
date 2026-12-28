@@ -57,21 +57,35 @@ public struct Cable: Sendable {
 
 /// Looks for direct cables when the network changes, and once a second, because macOS doesn't report
 /// every link-local address, and a listener or browser that failed needs another try.
+///
+/// Looking can take longer than a refresh lasts, so it has a queue of its own.
 public final class CableWatch {
     private let monitor = NWPathMonitor()
     private let timer: DispatchSourceTimer
+    /// Only used on the queue of `check`.
+    private var isCancelled = false
 
-    /// Calls `check` on `queue`, also when nothing changed.
-    public init(loopback: Bool, queue: DispatchQueue, check: @escaping ([Cable]) -> Void) {
-        timer = DispatchSource.makeTimerSource(queue: queue)
+    /// Calls `check` on `queue` with what `look` found, also when nothing changed.
+    public init(queue: DispatchQueue, look: @escaping () -> [Cable], check: @escaping ([Cable]) -> Void) {
+        let looking = DispatchQueue(label: "dev.lendlight.cables", qos: .utility)
+        timer = DispatchSource.makeTimerSource(queue: looking)
+        let update = { [weak self] in
+            let cables = look()
+            queue.async {
+                guard let self, !self.isCancelled else { return }
+                check(cables)
+            }
+        }
         timer.schedule(deadline: .now(), repeating: 1, leeway: .milliseconds(100))
-        timer.setEventHandler { check(Cable.all(loopback: loopback)) }
+        timer.setEventHandler(handler: update)
         timer.resume()
-        monitor.pathUpdateHandler = { _ in check(Cable.all(loopback: loopback)) }
-        monitor.start(queue: queue)
+        monitor.pathUpdateHandler = { _ in update() }
+        monitor.start(queue: looking)
     }
 
+    /// Call it on the queue of `check`, which isn't called any more then.
     public func cancel() {
+        isCancelled = true
         timer.cancel()
         monitor.cancel()
     }

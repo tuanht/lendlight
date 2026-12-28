@@ -19,7 +19,7 @@ struct FoundReceiver: Identifiable {
 final class ReceiverBrowser: @unchecked Sendable {
     /// What is known now.
     struct Findings {
-        /// Those that failed longest ago come later. At most one for each `id`.
+        /// Those that failed last come last. At most one for each `id`.
         var receivers: [FoundReceiver] = []
         var problem: SearchProblem?
         /// Nil until the first look.
@@ -37,8 +37,7 @@ final class ReceiverBrowser: @unchecked Sendable {
     private struct Search {
         let cable: Cable
         let browser: NWBrowser
-        var results: [(entry: Entry, receiver: FoundReceiver)] = []
-        var problem: SearchProblem?
+        var results: [Entry: FoundReceiver] = [:]
     }
 
     private let loopback: Bool
@@ -52,7 +51,8 @@ final class ReceiverBrowser: @unchecked Sendable {
     private var searches: [String: Search] = [:]
     private var order = EntryOrder<Entry>()
     /// Bonjour can still find the iMac while macOS refuses the connection to it.
-    private var connectionProblem: SearchProblem?
+    private var connectionProblem: (entry: Entry, problem: SearchProblem)?
+    private var problems = SearchProblems()
 
     init(loopback: Bool) {
         self.loopback = loopback
@@ -60,7 +60,7 @@ final class ReceiverBrowser: @unchecked Sendable {
 
     func start() {
         queue.async { [self] in
-            watch = CableWatch(loopback: loopback, queue: queue) { [weak self] in self?.follow($0) }
+            watch = CableWatch(queue: queue) { [loopback] in Cable.all(loopback: loopback) } check: { [weak self] in self?.follow($0) }
         }
     }
 
@@ -81,10 +81,9 @@ final class ReceiverBrowser: @unchecked Sendable {
     }
 
     /// Tell it how each connection went. Nil means that macOS let it through.
-    func connected(with problem: SearchProblem?) {
+    func connected(to receiver: FoundReceiver, with problem: SearchProblem?) {
         queue.async { [self] in
-            guard problem != connectionProblem else { return }
-            connectionProblem = problem
+            connectionProblem = problem.map { (Entry(endpoint: receiver.endpoint, interface: receiver.interface), $0) }
             publish()
         }
     }
@@ -100,6 +99,7 @@ final class ReceiverBrowser: @unchecked Sendable {
         if !loopback {
             for cable in found where searches[cable.name] == nil { browse(on: cable) }
         }
+        problems.keep(Set(found.map(\.name)))
         if !isSame { publish() }
     }
 
@@ -108,23 +108,24 @@ final class ReceiverBrowser: @unchecked Sendable {
         searches[cable.name] = Search(cable: cable, browser: browser)
         browser.browseResultsChangedHandler = { [weak self, weak browser] results, _ in
             guard let self, let browser, self.searches[cable.name]?.browser === browser else { return }
-            self.searches[cable.name]?.results = results.compactMap { Self.receiver($0, on: cable) }
+            self.searches[cable.name]?.results = Dictionary(
+                results.compactMap { Self.receiver($0, on: cable) }) { first, _ in first }
             self.publish()
         }
         browser.stateUpdateHandler = { [weak self, weak browser] state in
             guard let self, let browser, self.searches[cable.name]?.browser === browser else { return }
             switch state {
             case .ready:
-                self.searches[cable.name]?.problem = nil
+                self.problems.ready(on: cable.name)
             case .waiting(let error):
                 log("waiting to look on \(cable.name): \(error)")
-                self.searches[cable.name]?.problem = SearchProblem(error)
+                self.problems.report(error, on: cable.name)
             case .failed(let error):
                 log("looking on \(cable.name) failed: \(error)")
                 browser.cancel()
                 // `follow` makes a new one within a second.
                 self.searches[cable.name] = nil
-                if let problem = SearchProblem(error) { return self.publish(problem) }
+                self.problems.report(error, on: cable.name)
             default:
                 return
             }
@@ -141,7 +142,7 @@ final class ReceiverBrowser: @unchecked Sendable {
                               endpoint: result.endpoint, interface: cable.interface))
     }
 
-    private func publish(_ failure: SearchProblem? = nil) {
+    private func publish() {
         var receivers: [FoundReceiver] = []
         if loopback {
             receivers = cables.map {
@@ -149,16 +150,16 @@ final class ReceiverBrowser: @unchecked Sendable {
                               endpoint: .hostPort(host: "fe80::1%lo0", port: Cable.loopbackPort), interface: $0.interface)
             }
         } else {
-            let results = cables.compactMap { searches[$0.name]?.results }.joined()
-            let byEntry = Dictionary(results.map { ($0.entry, $0.receiver) }) { first, _ in first }
-            order.keep(Set(byEntry.keys))
-            for receiver in order.sorted(results.map(\.entry)).compactMap({ byEntry[$0] })
-            where !receivers.contains(where: { $0.id == receiver.id }) {
-                receivers.append(receiver)
-            }
+            var found: [Entry: FoundReceiver] = [:]
+            for search in searches.values { found.merge(search.results) { first, _ in first } }
+            order.keep(Set(found.keys))
+            receivers = order.chosen(Array(found.keys)) { found[$0]!.id } isReady: {
+                found[$0]!.state == Announcement.State.ready.rawValue
+            }.map { found[$0]! }
+            if let connectionProblem, found[connectionProblem.entry] == nil { self.connectionProblem = nil }
         }
         let findings = Findings(receivers: receivers,
-                                problem: failure ?? searches.values.compactMap(\.problem).first ?? connectionProblem,
+                                problem: problems.current ?? connectionProblem?.problem,
                                 cables: cables)
         published.withLockUnchecked { $0 = findings }
         onChange?(findings)

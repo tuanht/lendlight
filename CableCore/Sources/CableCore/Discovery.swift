@@ -46,6 +46,30 @@ public enum SearchProblem: Sendable {
     }
 }
 
+/// The problems of the browsers or listeners, each by the name of its interface. One that failed is made again
+/// every second, so a problem stays until one is ready.
+public struct SearchProblems: Sendable {
+    private var problems: [String: SearchProblem] = [:]
+
+    public init() {}
+
+    public var current: SearchProblem? { problems.values.first }
+
+    /// From a browser or a listener that waits or failed. Any other error neither counts nor solves anything.
+    public mutating func report(_ error: NWError, on interface: String) {
+        if let problem = SearchProblem(error) { problems[interface] = problem }
+    }
+
+    public mutating func ready(on interface: String) {
+        problems[interface] = nil
+    }
+
+    /// Forgets the problems of all other interfaces.
+    public mutating func keep(_ interfaces: Set<String>) {
+        problems = problems.filter { interfaces.contains($0.key) }
+    }
+}
+
 /// Bonjour can still list an entry whose iMac is gone or has another name now. Nothing marks it, so
 /// one that failed goes behind the others.
 public struct EntryOrder<Entry: Hashable> {
@@ -69,5 +93,14 @@ public struct EntryOrder<Entry: Hashable> {
         entries.enumerated()
             .sorted { (failures[$0.element] ?? 0, $0.offset) < (failures[$1.element] ?? 0, $1.offset) }
             .map(\.element)
+    }
+
+    /// At most one entry for each `id`. A ready one goes before a busy one, because only ready ones are tried,
+    /// and so an outdated busy one would never fail. Then the one counts that failed longest ago.
+    public func chosen<ID: Hashable>(_ entries: [Entry], id: (Entry) -> ID, isReady: (Entry) -> Bool) -> [Entry] {
+        let sorted = sorted(entries)
+        let ready = Set(sorted.filter(isReady).map(id))
+        var taken: Set<ID> = []
+        return sorted.filter { (isReady($0) || !ready.contains(id($0))) && taken.insert(id($0)).inserted }
     }
 }

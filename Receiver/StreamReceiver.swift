@@ -60,13 +60,7 @@ final class StreamReceiver {
     }
 
     fileprivate func allowed(_ peer: Peer) {
-        guard !credentials.trusted.contains(peer.publicKey) else { return }
-        do {
-            try credentials.trust(peer)
-            log("saved the Mac's key")
-        } catch {
-            log("cannot save the Mac's key, so this iMac will ask again: \(error)")
-        }
+        do { try credentials.trust(peer) } catch { log("cannot save the approved Macs: \(error)") }
     }
 
     fileprivate func ended(_ session: ReceiverSession) {
@@ -246,6 +240,7 @@ private final class ReceiverSession {
             try approval.receive(message, trusted: receiver.credentials.trusted, isBusy: receiver.isBusy(for: self))
             return receiver.updateBusy()
         }
+        guard isAllowed else { throw WireError.malformed }
         waiting += 1
         work.async { [self] in
             var failure: Error?
