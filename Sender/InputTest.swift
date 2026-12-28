@@ -148,12 +148,14 @@ final class InputTest: @unchecked Sendable {
             tap.withLockUnchecked { $0 = made }
         }
         try? await Task.sleep(for: .seconds(setup.fineSeconds.lowerBound))
+        func hasEnough() async -> Bool {
+            await withCheckedContinuation { answer in thread.perform { answer.resume(returning: readings.fine.hasEnough) } }
+        }
         for _ in setup.fineSeconds.dropFirst() {
-            let hasEnough = await withCheckedContinuation { answer in thread.perform { answer.resume(returning: readings.fine.hasEnough) } }
-            if hasEnough { break }
+            if await hasEnough() { break }
             try? await Task.sleep(for: .seconds(1))
         }
-        await show("That is enough. The next part comes soon.")
+        await show((await hasEnough() ? "That is enough." : "The time is up.") + " The next part comes soon.")
         await withCheckedContinuation { done in
             thread.perform {
                 tap.withLockUnchecked { $0 }?.remove()
@@ -173,7 +175,7 @@ final class InputTest: @unchecked Sendable {
         } else if let best {
             note(.pass, "the \(Self.name(best)) have fractions of a point and add up")
         } else if fine.isOnlyPlaceFine {
-            note(.fail, "only the change of place has fractions of a point, and the pointer's place stands still while this Mac controls "
+            note(.fail, "only the change of place is fine and adds up, and the pointer's place stands still while this Mac controls "
                 + "the iMac. So neither the delta fields nor the fields 170 and 171 can be used as they are")
         } else {
             note(.fail, "neither the delta fields nor the fields 170 and 171 have fractions of a point and add up, so pointing would be coarser than on this Mac")
