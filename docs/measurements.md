@@ -133,7 +133,7 @@ Measured on December 28, 2026 with `scripts/gpu-test.py` on the MacBook Pro M1 P
 
 ## Full-screen motion after Task 7
 
-Measured on December 28, 2026 over the cable, 2560 x 1440 at 5120 x 2880 pixels, signed Release builds, 3 frames under way. One run each unless noted.
+Measured on December 28, 2026 over the cable, 2560 x 1440 at 5120 x 2880 pixels, signed Release builds, 3 frames under way. One run each unless noted. This was the build of `fc203cf`; the section after this one has the newer numbers.
 
 **How to read the delay.** "Delay" counts from the time at which macOS says it shows the frame on the virtual screen until the iMac shows it, as in the tables above. macOS delivered the frames about 15 ms before that time, so "since delivery" is about 15 ms longer. A delay is the median of one second. The table shows the lowest and highest second, and the median second.
 
@@ -178,4 +178,45 @@ The stages overlap now, because a frame goes out in parts.
 
 **Changing the format** took 36 to 123 ms until the first frame in the new format, also on a still screen.
 
-**One small change after 2 or 3 seconds without any:** mostly 48 to 66 ms until the confirmation, some 4 to 16 ms. In the slow cases macOS gave no display time for the first draw, and the confirmation came from the repeat 50 ms later. The delay until the picture itself appears wasn't measured.
+**One small change after 2 or 3 seconds without any:** mostly 48 to 66 ms until the confirmation, some 4 to 16 ms. In the slow cases macOS gave no display time for the first draw, and the confirmation came from the repeat 50 ms later. The next section shows when the picture itself appears.
+
+## Full-screen motion, comparing only a sample
+
+Measured on December 28, 2026 with `746810c`, set up as in the section above. In full motion the sender now compares about 6% of the tiles, and sends the others without comparing or copying them.
+
+| Content | Sent | Shown | Delay | Since delivery | CPU sender / receiver |
+|---|---|---|---|---|---|
+| Clip that changes every pixel, 60 s | 59 to 61 fps | 50 to 61 fps, mean 56.9 | 13 to 36 ms, median 19 | 28 to 50 ms, median 34 | 78% / 124% |
+| Scrolling the full screen, 24 s | 59 to 61 fps | 54 to 61 fps, mean 56.8 | 11 to 24 ms, median 21 | 26 to 39 ms, median 36 | 97% / 103% |
+| Part of the screen moves, 3 runs of 12 s | 59 to 61 fps | means 59.0, 57.6 and 54.1 | medians 15, 22 and 27 ms | medians 30, 37 and 42 ms | 133 to 138% / 69 to 70% |
+
+- **The 60 seconds:** one switch to NV12, none back until the pause. 10 of 59 seconds showed fewer than 55 frames. 6 of 58 seconds had a median delay above 30 ms, and since delivery 48 of 58. The worst frame took 66 ms.
+- **This is weaker than the 60 seconds before,** though the sender does less. Alternating runs of 13 seconds with the sender before and after this change showed no difference: 53.4, 56.8 and 57.9 fps shown before, 56.8, 55.0, 58.6 and 56.0 after. The result varies from run to run.
+- **The pause:** first full-color frame after 0.28 seconds in both the 60 seconds and a run with `--verify`, where the paused picture was a `match`.
+- **GPU in use** during the clip: 49% on the MacBook, 7% on the iMac.
+
+**What comparing costs in full motion,** clip, 12 seconds each:
+
+| | Comparing and encoding | Sender CPU |
+|---|---|---|
+| Every tile compared (section above) | 10.4 and 10.5 ms | 96 and 98% |
+| A sample compared | 7.3, 7.4 and 7.3 ms | 79 to 83% |
+| Nothing compared, in the same session | 8.3 and 8.4 ms | not read |
+
+The log still shows about 5 ms for comparing. Nearly all of it is the wait until macOS has finished the captured picture, which the first step to read it always pays. With that wait taken out, comparing took 0.6 ms. While scrolling, about a fifth of the tiles don't change, so there every tile is still compared.
+
+### One small change after 2 to 3 seconds without any
+
+The confirmation takes 50 to 66 ms, but the picture is on the screen about 50 ms earlier.
+
+- **Why the confirmation is late:** after more than about a second without a draw, macOS gives no display time for the next one. The confirmation then comes from the repeat 50 ms later.
+- **Why it was faster in Task 6:** about once a second, macOS delivers a frame in which nothing really changed. The sender used to send it, which kept the iMac drawing. Now such tiles are dropped. With the comparison turned off, 2 of about 37 draws had to be repeated in two runs of 21 seconds, instead of 9 of 12.
+- **When the picture appears:** the iMac releases the surface of the previous picture once the new one is on the screen. In 30 of 35 draws with a known display time, that was within 0.4 ms of it. In the other 5 it was 33 ms later, never earlier.
+
+| Draw without a display time | Picture on the screen | Confirmed |
+|---|---|---|
+| 1 | 13.6 ms after the draw | 64.1 ms |
+| 2 | 13.8 ms | 64.6 ms |
+| 3 | 12.2 ms | 62.6 ms |
+| 4 | 6.2 ms | 56.8 ms |
+| 5 | 6.1 ms | 56.2 ms |
