@@ -28,8 +28,8 @@ final class SenderBrightness {
     private var iMac: Data?
     private var isDisplayOn = false
     private var lookTimer: Timer?
-    /// Without a window, macOS would slow the timers down. One of them watches over the permission for the keys.
-    private var activity: NSObjectProtocol?
+    /// The iMac's app is too old for `brightness` messages.
+    private var isOutdated = false
 
     /// `asksForPermission` shows macOS's question about Accessibility once, after the first connection.
     init(settings: UserDefaults, asksForPermission: Bool, send: @escaping (BrightnessMessage) -> Void) {
@@ -47,7 +47,7 @@ final class SenderBrightness {
         return FollowSituation(
             isOn: isFollowing, hasScreen: display != nil || isLidClosed != nil,
             isAvailable: PanelBrightness.canReadLevel && display.map { PanelBrightness.level($0) != nil } ?? true,
-            isLidClosed: isLidClosed ?? false, automatic: setup.automatic, following: setup.following,
+            isOutdated: isOutdated, isLidClosed: isLidClosed ?? false, automatic: setup.automatic, following: setup.following,
             mayTurnOnAgain: setup.mayTurnOnAgain)
     }
 
@@ -69,13 +69,16 @@ final class SenderBrightness {
                 setup.pictureEnded()
             }
         case .received(.state(let automatic, let following)):
-            setup.received(automatic: automatic, following: following)
+            setup.received(automatic: automatic, following: following).forEach(send)
         case .received(.hideSettings):
             setup.iMacShowsPicture()
         case .received:
             break
+        case .outdated(let isOutdated):
+            self.isOutdated = isOutdated
         case .ended:
             iMac = nil
+            isOutdated = false
             isDisplayOn = false
             news.disconnected()
             setup.disconnected()
@@ -133,14 +136,10 @@ final class SenderBrightness {
 
     private func update() {
         if isDisplayOn {
-            if activity == nil {
-                activity = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep, reason: "Brightness")
-            }
+            // This also keeps macOS from slowing down the timers here.
             keys.start()
         } else {
             keys.stop()
-            activity.map(ProcessInfo.processInfo.endActivity)
-            activity = nil
         }
         news.isWatching ? source.start() : source.stop()
         sendNews()
@@ -166,6 +165,8 @@ final class SenderBrightness {
     private func decided(_ decision: BrightnessKeyRouter.Decision) {
         switch decision {
         case .step(let count, let fine):
+            // The connection can have ended since the press.
+            guard isDisplayOn else { return }
             send(.step(count: count, fine: fine))
         case .passFromMacBook where news.isWatching:
             news.keyPressed(at: Self.now)

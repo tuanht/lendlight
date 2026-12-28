@@ -11,10 +11,10 @@ final class SettingsHelp {
 
     private init() {}
 
-    /// `name` as the Mac sent it. `onBack` is called when the user clicked to see the picture again, and it is on its way.
-    func show(for name: String, onBack: @escaping () -> Void) {
+    /// `name` as the Mac sent it. With `comesBack`, the picture returns by itself once the setting is off. `onBack` is called when the user clicked to see the picture again, and it is on its way.
+    func show(for name: String, comesBack: Bool, onBack: @escaping () -> Void) {
         panel?.close()
-        let panel = SettingsHelpPanel(name: name) { [weak self] in
+        let panel = SettingsHelpPanel(name: name, comesBack: comesBack) { [weak self] in
             self?.end(showsPicture: true)
             onBack()
         }
@@ -44,7 +44,7 @@ final class SettingsHelpPanel: NSPanel {
     private let back: () -> Void
     private var isClosed = false
 
-    init(name: String, back: @escaping () -> Void) {
+    init(name: String, comesBack: Bool, back: @escaping () -> Void) {
         self.back = back
         super.init(contentRect: .zero, styleMask: [.titled, .fullSizeContentView, .nonactivatingPanel],
                    backing: .buffered, defer: false)
@@ -56,7 +56,7 @@ final class SettingsHelpPanel: NSPanel {
         titlebarAppearsTransparent = true
         level = .floating
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        contentView = makeContent(name)
+        contentView = makeContent(PeerName.shown(name), comesBack: comesBack)
     }
 
     func show() {
@@ -73,12 +73,13 @@ final class SettingsHelpPanel: NSPanel {
 
     @objc private func goBack() { back() }
 
-    private func makeContent(_ name: String) -> NSView {
-        let label = NSTextField(wrappingLabelWithString: "Turn off “Automatically adjust brightness”. The picture then comes back.")
+    private func makeContent(_ name: String, comesBack: Bool) -> NSView {
+        let label = NSTextField(wrappingLabelWithString: "Turn off “Automatically adjust brightness”. "
+            + (comesBack ? "The picture then comes back." : "Then click Back to \(name)."))
         label.isSelectable = false
         label.preferredMaxLayoutWidth = Self.textWidth
         label.widthAnchor.constraint(equalToConstant: Self.textWidth).isActive = true
-        let button = NSButton(title: "Back to \(PeerName.shown(name))", target: self, action: #selector(goBack))
+        let button = NSButton(title: "Back to \(name)", target: self, action: #selector(goBack))
         let stack = NSStackView(views: [label, button])
         stack.orientation = .vertical
         stack.alignment = .trailing

@@ -134,6 +134,7 @@ An approved iMac that isn't found keeps its name in the window, with the "No dir
 | Off, or following | None | |
 | No built-in screen | "This Mac has no built-in screen to follow." The switch is greyed out | |
 | macOS doesn't offer the needed functions | "Not available on this version of macOS." The switch is greyed out | |
+| Connected to an iMac whose app is too old for this | "Update Lendlight Display on the iMac to use this." The switch is greyed out, and keeps its setting | |
 | The iMac's setting can't be read | "Lendlight can't check the iMac's automatic brightness. Make sure it's off there." Following goes on | **Show How…** |
 | Lid closed | "Continues when the lid is open." | |
 | The iMac's automatic brightness couldn't be turned off | "Turn off automatic brightness on the iMac first." | **Show How…** |
@@ -187,7 +188,7 @@ An approved iMac that isn't found keeps its name in the window, with the "No dir
 - If the setting can't be read, the first sentence is "Lendlight can't check this setting." and **Done** replaces **Not Now**. Following has already started then, as in the existing plan. **Done** only closes the sheet, and it doesn't open by itself for that iMac again.
 - If the main window is on the iMac's picture, it moves to one of the Mac's own screens before the picture hides.
 
-On the iMac, meanwhile, a small floating panel sits at the bottom right of the screen: "Turn off “Automatically adjust brightness”. The picture then comes back." with a **Back to {name}** button.
+On the iMac, meanwhile, a small floating panel sits at the bottom right of the screen: "Turn off “Automatically adjust brightness”. The picture then comes back." with a **Back to {name}** button. If the setting can't be read, the picture can't come back by itself, and the last sentence is "Then click Back to {name}."
 
 ## Control panel (on the Mac)
 

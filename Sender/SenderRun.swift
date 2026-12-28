@@ -42,6 +42,8 @@ final class SenderRun: @unchecked Sendable {
         /// The iMac with this key takes `brightness` messages, and shows this Mac's picture or not. Again when that changed.
         case ready(iMac: Data, isDisplayOn: Bool)
         case received(BrightnessMessage)
+        /// The connected iMac has an app that knows nothing of brightness, or it does after all.
+        case outdated(Bool)
         /// The connection ended.
         case ended
         /// This Mac's displays went to sleep, or woke.
@@ -438,6 +440,12 @@ final class SenderRun: @unchecked Sendable {
             self?.onQueue {
                 guard let channel, $0.channel === channel else { return }
                 $0.onBrightness?(.ready(iMac: channel.iMac.publicKey, isDisplayOn: isDisplayOn))
+            }
+        }
+        channel.onOutdated = { [weak self, weak channel] isOutdated in
+            self?.onQueue {
+                guard let channel, $0.channel === channel else { return }
+                $0.onBrightness?(.outdated(isOutdated))
             }
         }
         channel.onBrightness = { [weak self, weak channel] message in

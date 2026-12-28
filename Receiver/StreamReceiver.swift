@@ -199,8 +199,8 @@ extension StreamReceiver {
 
     /// Call it when a Mac is allowed. An older one ignores the message, and never asks for anything.
     fileprivate func offerBrightness(to session: ReceiverSession) {
+        session.tellFeatures(IMacFeatures(brightness: brightness != nil))
         guard brightness != nil, let publicKey = session.publicKey else { return }
-        session.offerBrightness()
         perform(brightnessOwner.connected(publicKey))
     }
 
@@ -215,7 +215,7 @@ extension StreamReceiver {
             brightness.receive(message)
         case .showSettings:
             guard session.isPictureShown else { return }
-            session.showSettings()
+            session.showSettings(isReadable: brightness.state.automatic != .unknown)
         case .hideSettings:
             endSettings(showsPicture: true)
         case .state:
@@ -291,8 +291,7 @@ private final class ReceiverSession {
     private var leaving: String?
     private var timer: DispatchSourceTimer?
     private var silence = Silence(from: 0)
-    /// The Mac was told that it may send `brightness` messages.
-    private var wasOffered = false
+    private var toldFeatures: IMacFeatures?
     /// The Mac uses them, so it understands them too.
     private(set) var knowsState = false
 
@@ -407,10 +406,10 @@ private final class ReceiverSession {
 
     // MARK: Brightness, on `queue`
 
-    func offerBrightness() {
-        guard !wasOffered else { return }
-        wasOffered = true
-        send(Message(type: .status, payload: IMacFeatures(brightness: true).encoded()))
+    func tellFeatures(_ features: IMacFeatures) {
+        guard publicKey != nil, features != toldFeatures else { return }
+        toldFeatures = features
+        send(Message(type: .status, payload: features.encoded()))
     }
 
     /// True the first time, when the Mac needs the present state.
@@ -424,14 +423,14 @@ private final class ReceiverSession {
         send(Message(type: .brightness, payload: message.encoded()))
     }
 
-    func showSettings() {
+    func showSettings(isReadable: Bool) {
         guard let peer else { return }
         log("showing the display settings instead of the picture")
         let onBack = { [weak self] in
             guard let self else { return }
             self.queue.async { self.send(BrightnessMessage.hideSettings) }
         }
-        DispatchQueue.main.async { SettingsHelp.shared.show(for: peer.name, onBack: onBack) }
+        DispatchQueue.main.async { SettingsHelp.shared.show(for: peer.name, comesBack: isReadable, onBack: onBack) }
     }
 
     // MARK: Messages

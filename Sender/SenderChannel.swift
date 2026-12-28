@@ -10,6 +10,8 @@ final class SenderChannel: @unchecked Sendable {
     /// end before it reads the confirmation that has arrived meanwhile.
     private static let partSize = 1 << 20
     private static let mostParts = 2
+    /// The iMac says what it knows right after `allowed`.
+    private static let featuresPatience = DispatchTimeInterval.seconds(2)
 
     // Set these before `start`. Called on `network`.
     /// The user of the iMac wants to see the picture, or not any more.
@@ -18,6 +20,8 @@ final class SenderChannel: @unchecked Sendable {
     /// that goes out, and never for an older iMac app, which would close the connection at the first such message.
     var onBrightnessReady: ((_ isDisplayOn: Bool) -> Void)?
     var onBrightness: ((BrightnessMessage) -> Void)?
+    /// The iMac's app is so old that it doesn't say what it knows. Called with false if it does later.
+    var onOutdated: ((Bool) -> Void)?
     /// The connection ended, and why. Never after `close`.
     var onEnd: ((String) -> Void)?
 
@@ -39,7 +43,8 @@ final class SenderChannel: @unchecked Sendable {
     private var partsUnderWay = 0
     /// The rest of a message is still in `unsent`.
     private var isInMessage = false
-    private var knowsBrightness = false
+    private var features: IMacFeatures?
+    private var isOutdated = false
     /// What the iMac was told last. Before the first one, it takes no `brightness` messages.
     private var mode: ModeMessage?
     /// Said goodbye, and waits for the iMac to close the connection.
@@ -87,6 +92,11 @@ final class SenderChannel: @unchecked Sendable {
             timer.resume()
             self.timer = timer
             read()
+            network.asyncAfter(deadline: .now() + Self.featuresPatience) { [weak self] in
+                guard let self, !self.hasEnded, self.features == nil else { return }
+                self.isOutdated = true
+                self.onOutdated?(true)
+            }
         }
     }
 
@@ -144,6 +154,8 @@ final class SenderChannel: @unchecked Sendable {
         let header = message.encodedHeader, payload = message.payload
         network.async { [self] in
             guard !hasEnded else { return }
+            // It was meant for the connection before this one. The iMac would close this one.
+            if message.type == .brightness, !takesBrightness { return }
             unsent.append((header, false, nil))
             for start in Swift.stride(from: payload.startIndex, to: payload.endIndex, by: Self.partSize) {
                 unsent.append((payload[start ..< min(start + Self.partSize, payload.endIndex)], false, nil))
@@ -219,7 +231,11 @@ final class SenderChannel: @unchecked Sendable {
             // The screen that sleeps or is locked is the Mac's. Other kinds may come later.
             guard try ScreenStatus(decoding: message.payload) == nil else { throw WireError.malformed }
             guard let features = try IMacFeatures(decoding: message.payload) else { return }
-            knowsBrightness = features.brightness
+            self.features = features
+            if isOutdated {
+                isOutdated = false
+                onOutdated?(false)
+            }
             tellBrightnessReady()
         case .brightness:
             let brightness = try BrightnessMessage(decoding: message.payload)
@@ -235,7 +251,9 @@ final class SenderChannel: @unchecked Sendable {
         }
     }
 
+    private var takesBrightness: Bool { features?.brightness == true && mode != nil }
+
     private func tellBrightnessReady() {
-        if knowsBrightness, let mode { onBrightnessReady?(mode == .display) }
+        if takesBrightness, let mode { onBrightnessReady?(mode == .display) }
     }
 }

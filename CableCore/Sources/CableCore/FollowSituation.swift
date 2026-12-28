@@ -3,6 +3,8 @@ public enum FollowSituation: Equatable, Sendable {
     case off, following
     /// This Mac has no screen of its own, or macOS doesn't tell its brightness.
     case noScreen, unavailable
+    /// The connected iMac has an app that knows nothing of brightness.
+    case outdated
     /// Following goes on, but the iMac could adapt its brightness by itself at the same time.
     case unreadable
     case lidClosed
@@ -14,12 +16,14 @@ public enum FollowSituation: Equatable, Sendable {
     case mayTurnOnAgain
 
     /// `automatic` and `following` are the iMac's last `state`. Without one, `automatic` is nil.
-    public init(isOn: Bool, hasScreen: Bool, isAvailable: Bool, isLidClosed: Bool, automatic: BrightnessMessage.Automatic?,
-                following: BrightnessMessage.Following, mayTurnOnAgain: Bool) {
+    public init(isOn: Bool, hasScreen: Bool, isAvailable: Bool, isOutdated: Bool, isLidClosed: Bool,
+                automatic: BrightnessMessage.Automatic?, following: BrightnessMessage.Following, mayTurnOnAgain: Bool) {
         if !hasScreen {
             self = .noScreen
         } else if !isAvailable {
             self = .unavailable
+        } else if isOutdated {
+            self = .outdated
         } else if !isOn {
             self = mayTurnOnAgain ? .mayTurnOnAgain : .off
         } else if isLidClosed {
@@ -38,6 +42,7 @@ public enum FollowSituation: Equatable, Sendable {
         case .off, .following: nil
         case .noScreen: "This Mac has no built-in screen to follow."
         case .unavailable: "Not available on this version of macOS."
+        case .outdated: "Update Lendlight Display on the iMac to use this."
         case .unreadable: "Lendlight can't check the iMac's automatic brightness. Make sure it's off there."
         case .lidClosed: "Continues when the lid is open."
         case .failed: "Turn off automatic brightness on the iMac first."
@@ -55,7 +60,7 @@ public enum FollowSituation: Equatable, Sendable {
     }
 
     /// Whether the switch can be used.
-    public var isEnabled: Bool { self != .noScreen && self != .unavailable }
+    public var isEnabled: Bool { ![.noScreen, .unavailable, .outdated].contains(self) }
 
     /// The iMac doesn't follow until the user does something.
     public var isProblem: Bool { self == .failed || self == .paused }

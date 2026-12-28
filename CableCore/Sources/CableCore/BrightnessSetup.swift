@@ -79,8 +79,9 @@ public struct BrightnessSetup: Sendable {
         sheet = nil
     }
 
-    /// A `state` of the iMac.
-    public mutating func received(automatic: BrightnessMessage.Automatic, following: BrightnessMessage.Following) {
+    /// A `state` of the iMac. Returns what to tell it.
+    public mutating func received(automatic: BrightnessMessage.Automatic,
+                                  following: BrightnessMessage.Following) -> [BrightnessMessage] {
         // Only the user's own switch gets it going again.
         if self.following == .failed || self.following == .paused, automatic == .off, following == .following {
             wasTurnedOffByHand = true
@@ -93,10 +94,11 @@ public struct BrightnessSetup: Sendable {
         self.following = following
         switch rule.received(automatic: automatic, following: following) {
         case .open: showHow()
-        // The iMac shows the picture again by itself.
-        case .close: sheet = nil
+        // The iMac shows the picture again by itself, unless `showSettings` was still on its way to it.
+        case .close: return close()
         case .stay: break
         }
+        return []
     }
 
     // MARK: The user. These return what to tell the iMac.

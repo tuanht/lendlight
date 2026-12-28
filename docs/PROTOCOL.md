@@ -382,18 +382,18 @@ After the 4 bytes, a JSON object in UTF-8 with one key, `screen`. Readers ignore
 
 ### Kind 3: features of the receiver
 
-The receiver sends it once after `allowed`. It says what the receiver understands beyond the messages that every version knows.
+The receiver sends it right after `allowed`, and again when it changes. It says what the receiver understands beyond the messages that every version knows.
 
 | Offset | Size | Field    | Value                                        |
 |--------|------|----------|----------------------------------------------|
 | 0      | 4    | kind     | 3                                            |
 | 4      | n    | features | A JSON object in UTF-8, at most 4092 bytes   |
 
-- `brightness` is `true` when the receiver takes [`brightness`](#brightness-payload) messages. A missing key means `false`, and
-  readers ignore other keys.
+- `brightness` is `true` when the receiver takes [`brightness`](#brightness-payload) messages now. It can become `true` later.
+  A missing key means `false`, and readers ignore other keys.
 - A receiver without this status is an older one. It closes the connection at a message whose payload it doesn't know, so the
   sender sends it none.
-- The receiver may send it later, when it can change the brightness only then.
+- A sender that has none 2 seconds after `allowed` tells its user that the receiver needs an update.
 
 ## Brightness payload
 

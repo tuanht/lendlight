@@ -36,10 +36,10 @@ final class BrightnessSetupTests: XCTestCase {
     private func failed() -> BrightnessSetup {
         var setup = BrightnessSetup()
         setup.connected(knownUnreadable: false)
-        setup.received(automatic: .on, following: .none)
+        _ = setup.received(automatic: .on, following: .none)
         XCTAssertEqual(setup.switched(isOn: true), [])
         XCTAssertNil(setup.sheet)
-        setup.received(automatic: .on, following: .failed)
+        _ = setup.received(automatic: .on, following: .failed)
         XCTAssertEqual(setup.sheet, .init(isUnreadable: false, isShowingSettings: false))
         return setup
     }
@@ -70,11 +70,13 @@ final class BrightnessSetupTests: XCTestCase {
         }
     }
 
-    /// The iMac shows the picture by itself then.
+    /// The iMac may get `showSettings` only after it reported that, and then nothing else would bring the picture back.
     func testSheetClosesWhenTheSettingIsOff() {
         var setup = failed()
+        XCTAssertEqual(setup.received(automatic: .off, following: .following), [])
+        setup = failed()
         _ = setup.toggleSettings()
-        setup.received(automatic: .off, following: .following)
+        XCTAssertEqual(setup.received(automatic: .off, following: .following), [.hideSettings])
         XCTAssertNil(setup.sheet)
         XCTAssertEqual(setup.windowClosed(), [])
     }
@@ -84,7 +86,7 @@ final class BrightnessSetupTests: XCTestCase {
         setup.showHow()
         XCTAssertNil(setup.sheet, "nothing to show without an iMac")
         setup.connected(knownUnreadable: true)
-        setup.received(automatic: .unknown, following: .following)
+        _ = setup.received(automatic: .unknown, following: .following)
         XCTAssertNil(setup.sheet)
         setup.showHow()
         XCTAssertEqual(setup.sheet, .init(isUnreadable: true, isShowingSettings: false))
@@ -93,15 +95,15 @@ final class BrightnessSetupTests: XCTestCase {
     func testDoneIsRemembered() {
         var setup = BrightnessSetup()
         setup.connected(knownUnreadable: false)
-        setup.received(automatic: .unknown, following: .none)
+        _ = setup.received(automatic: .unknown, following: .none)
         _ = setup.switched(isOn: true)
-        setup.received(automatic: .unknown, following: .following)
+        _ = setup.received(automatic: .unknown, following: .following)
         XCTAssertNotNil(setup.sheet)
         _ = setup.dismiss()
         XCTAssertTrue(setup.knownUnreadable)
         _ = setup.switched(isOn: false)
         _ = setup.switched(isOn: true)
-        setup.received(automatic: .unknown, following: .following)
+        _ = setup.received(automatic: .unknown, following: .following)
         XCTAssertNil(setup.sheet)
     }
 
@@ -116,14 +118,14 @@ final class BrightnessSetupTests: XCTestCase {
         var setup = BrightnessSetup()
         _ = setup.switched(isOn: true)
         setup.connected(knownUnreadable: false)
-        setup.received(automatic: .on, following: .failed)
+        _ = setup.received(automatic: .on, following: .failed)
         XCTAssertNil(setup.sheet)
 
         setup = BrightnessSetup()
         setup.connected(knownUnreadable: false)
         _ = setup.switched(isOn: true)
         _ = setup.windowClosed()
-        setup.received(automatic: .on, following: .failed)
+        _ = setup.received(automatic: .on, following: .failed)
         XCTAssertNil(setup.sheet)
     }
 
@@ -148,7 +150,7 @@ final class BrightnessSetupTests: XCTestCase {
 
     func testMayTurnOnAgainOnlyAfterTurningItOffByHand() {
         var setup = failed()
-        setup.received(automatic: .off, following: .following)
+        _ = setup.received(automatic: .off, following: .following)
         XCTAssertFalse(setup.mayTurnOnAgain)
         _ = setup.switched(isOn: false)
         XCTAssertTrue(setup.mayTurnOnAgain)
@@ -158,20 +160,20 @@ final class BrightnessSetupTests: XCTestCase {
         // Switched off by the app, which also turns it on again.
         setup = BrightnessSetup()
         setup.connected(knownUnreadable: false)
-        setup.received(automatic: .on, following: .none)
+        _ = setup.received(automatic: .on, following: .none)
         _ = setup.switched(isOn: true)
-        setup.received(automatic: .off, following: .following)
+        _ = setup.received(automatic: .off, following: .following)
         _ = setup.switched(isOn: false)
         XCTAssertFalse(setup.mayTurnOnAgain)
     }
 
     func testMayTurnOnAgainEndsWhenItIsOn() {
         var setup = failed()
-        setup.received(automatic: .off, following: .following)
+        _ = setup.received(automatic: .off, following: .following)
         _ = setup.switched(isOn: false)
-        setup.received(automatic: .off, following: .none)
+        _ = setup.received(automatic: .off, following: .none)
         XCTAssertTrue(setup.mayTurnOnAgain)
-        setup.received(automatic: .on, following: .none)
+        _ = setup.received(automatic: .on, following: .none)
         XCTAssertFalse(setup.mayTurnOnAgain)
     }
 }

@@ -26,6 +26,11 @@ public enum BrightnessMessage: Equatable, Sendable {
     /// From the iMac.
     case state(automatic: Automatic, following: Following)
 
+    /// Nil for all but `state`.
+    public var automatic: Automatic? {
+        if case .state(let automatic, _) = self { automatic } else { nil }
+    }
+
     private struct Content: Codable {
         var kind: String
         var level: Double?
