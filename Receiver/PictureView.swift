@@ -17,13 +17,18 @@ import QuartzCore
 final class PictureView: NSView {
     enum Step {
         /// `waiting` is for the GPU to finish the draw before, `uploading` the copying after that.
-        case decoding, waiting, uploading, presenting
+        /// `unreported` is until macOS answers a draw without saying when it was shown, and
+        /// `repeating` until the draw is repeated because it is not known to be shown.
+        case decoding, waiting, uploading, presenting, unreported, repeating
     }
 
     static let pixelWidth = DisplaySizes.standard.pixelWidth, pixelHeight = DisplaySizes.standard.pixelHeight
     private static let stride = pixelWidth * 4
     /// How long a frame may wait for the screen before it is confirmed without having been shown.
     private static let patience = DispatchTimeInterval.milliseconds(500)
+    /// How long after a draw it is repeated when macOS has not reported it as shown. After a pause,
+    /// macOS needs about 30 ms before it reports times again, so an earlier repeat fails as well.
+    private static let repeatDelay = DispatchTimeInterval.milliseconds(50)
 
     /// The frame is on the screen, or could not be shown in time, for example because the screen
     /// is off. Frames before it may have been skipped. Called on any thread.
@@ -47,6 +52,7 @@ final class PictureView: NSView {
     private var lastDraw: MTLCommandBuffer?
     private var uploaded: UInt32 = 0
     private var isFinished = false
+    private var redrawRule = RedrawRule()
 
     private struct Progress {
         var shown: UInt32 = 0, confirmed: UInt32 = 0
@@ -123,7 +129,7 @@ final class PictureView: NSView {
             upload(areas, from: buffer)
             uploaded = number
             freeBuffers.signal()
-            draw(number)
+            drawAndRepeat(number)
             check(number)
         }
     }
@@ -218,8 +224,13 @@ final class PictureView: NSView {
             encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
             encoder.endEncoding()
             drawable.addPresentedHandler { [weak self] drawable in
-                // 0 means that it never reached the screen.
-                guard let self, drawable.presentedTime > 0 else { return }
+                guard let self else { return }
+                // 0 means not presented or skipped, says Apple. But the first frame after about a
+                // second without any gets 0 too, although it appears.
+                guard drawable.presentedTime > 0 else {
+                    self.onStep?(.unreported, start, DispatchTime.now().uptimeNanoseconds)
+                    return
+                }
                 self.onStep?(.presenting, start, UInt64(drawable.presentedTime * 1e9))
                 let wasHidden = self.progress.withLock { progress in
                     progress.shown = max(progress.shown, number)
@@ -232,6 +243,19 @@ final class PictureView: NSView {
             command.present(drawable)
             command.commit()
             lastDraw = command
+        }
+    }
+
+    /// Draws the frame, and again soon if it is not reported as shown. The repeat gets a proper
+    /// report, so the sender has its confirmation without waiting for `check`.
+    private func drawAndRepeat(_ number: UInt32) {
+        let start = DispatchTime.now().uptimeNanoseconds
+        draw(number)
+        render.asyncAfter(deadline: .now() + Self.repeatDelay) { [weak self] in
+            guard let self, !self.isFinished, self.progress.withLock({ $0.shown < number }),
+                  self.redrawRule.repeatsSoon(number, newest: self.uploaded) else { return }
+            self.onStep?(.repeating, start, DispatchTime.now().uptimeNanoseconds)
+            self.drawAndRepeat(number)
         }
     }
 

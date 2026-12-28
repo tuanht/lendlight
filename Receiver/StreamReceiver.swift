@@ -138,6 +138,7 @@ private final class ReceiverSession {
     private struct Statistics {
         var frames = 0, tiles = 0
         var decoding = Durations(), waiting = Durations(), uploading = Durations(), presenting = Durations()
+        var unreported = Durations(), repeats = 0
     }
     private let statistics = OSAllocatedUnfairLock(initialState: Statistics())
 
@@ -280,6 +281,8 @@ private final class ReceiverSession {
                 case .decoding: $0.decoding.add(from: start, to: end)
                 case .waiting: $0.waiting.add(from: start, to: end)
                 case .uploading: $0.uploading.add(from: start, to: end)
+                case .unreported: $0.unreported.add(from: start, to: end)
+                case .repeating: $0.repeats += 1
                 case .presenting:
                     $0.presenting.add(from: start, to: end)
                     $0.frames += 1
@@ -323,7 +326,8 @@ private final class ReceiverSession {
                 return statistics
             }
             log("\(second.frames) fps, \(second.tiles) tiles, median / highest: decoding \(second.decoding.text), "
-                + "waiting for the GPU \(second.waiting.text), uploading \(second.uploading.text), presenting \(second.presenting.text)")
+                + "waiting for the GPU \(second.waiting.text), uploading \(second.uploading.text), presenting \(second.presenting.text), "
+                + "drawn again \(second.repeats) times, answer without a time \(second.unreported.text)")
         }
         timer.resume()
         self.timer = timer
