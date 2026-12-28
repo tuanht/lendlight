@@ -5,13 +5,13 @@ import CableCore
 setvbuf(stdout, nil, _IOLBF, 0)
 
 let arguments = CommandLine.arguments
-if !arguments.contains("--loopback"), !arguments.contains("--window") {
+if !ReceiverApp.isTest(arguments) {
+    HandOver.waitForOldCopy()
     // launchd also starts a copy at once when "Open at login" is turned on, and no window may open then.
-    yieldToFirstCopy(quietly: ReceiverApp.isAgent)
+    yieldToFirstCopy(isTest: ReceiverApp.isTest, quietly: HandOver.isNeeded)
     ReceiverApp.main()
 }
 
-// With one of these flags, it is a test, without the menu and the window.
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
 

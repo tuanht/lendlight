@@ -24,6 +24,9 @@ final class MainWindowController: NSObject, NSWindowDelegate {
         window.setFrameAutosaveName("main")
     }
 
+    /// Also while it is minimized.
+    var isOpen: Bool { hosting != nil }
+
     /// Also brings an open window to the front.
     func show() {
         if hosting == nil {

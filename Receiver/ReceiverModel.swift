@@ -12,6 +12,10 @@ final class ReceiverModel: ObservableObject {
     var macs: [MacLink] { overview.macs }
     var notes: [IMacNote] { overview.notes }
 
+    /// Starts a copy that takes over, when turning off "Open at login" ends this one. Nil otherwise.
+    var handOver: ((@escaping @MainActor (Bool) -> Void) -> Void)?
+    private var isHandingOver = false
+
     private let receiver: StreamReceiver
     private let loginItem: LoginItem
 
@@ -57,7 +61,20 @@ final class ReceiverModel: ObservableObject {
     }
 
     func openAtLogin(_ on: Bool) {
-        loginItem.set(on)
+        if !on, let handOver {
+            guard !isHandingOver else { return }
+            isHandingOver = true
+            handOver { [weak self] in self?.turnOffLogin(hasNewCopy: $0) }
+        } else {
+            loginItem.set(on)
+        }
+        refresh()
+    }
+
+    private func turnOffLogin(hasNewCopy: Bool) {
+        // macOS ends this copy anyway. If it didn't work, this one stays, and the new one ends after a while.
+        if hasNewCopy, loginItem.set(false) { return RunLoop.main.perform { NSApp.terminate(nil) } }
+        isHandingOver = false
         refresh()
     }
 
@@ -67,7 +84,8 @@ final class ReceiverModel: ObservableObject {
         let size = NSScreen.screens.first(where: \.isBuiltIn)?.frame.size
         let screenSize = size.map { DisplaySize(width: Int($0.width), height: Int($0.height)) }
         if overview.screenSize != screenSize { overview.screenSize = screenSize }
-        if opensAtLogin != loginItem.isOn { opensAtLogin = loginItem.isOn }
+        let isOn = loginItem.isOn && !isHandingOver
+        if opensAtLogin != isOn { opensAtLogin = isOn }
         if loginNeedsApproval != loginItem.needsApproval { loginNeedsApproval = loginItem.needsApproval }
     }
 

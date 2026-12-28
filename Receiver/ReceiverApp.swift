@@ -6,8 +6,10 @@ import SwiftUI
 struct ReceiverApp: App {
     @NSApplicationDelegateAdaptor(ReceiverDelegate.self) private var delegate
 
-    /// Whether launchd started this copy, at login or after a crash. The property list of the agent sets the variable.
-    static var isAgent: Bool { ProcessInfo.processInfo.environment["LENDLIGHT_AGENT"] != nil }
+    /// These flags are for tests, without the menu and the window.
+    nonisolated static func isTest(_ arguments: [String]) -> Bool {
+        arguments.contains("--loopback") || arguments.contains("--window")
+    }
 
     var body: some Scene {
         MenuBarExtra {
@@ -31,7 +33,8 @@ final class ReceiverDelegate: NSObject, NSApplicationDelegate {
             self.init(try .saved())
         } catch {
             log("cannot read this iMac's key: \(error)")
-            exit(1)
+            // After any other code, launchd would start the app again and again.
+            exit(HandOver.isNeeded ? 0 : 1)
         }
     }
 
@@ -46,8 +49,11 @@ final class ReceiverDelegate: NSObject, NSApplicationDelegate {
         // `terminate` waits in a run loop of its own, where nothing else on the main queue would run if it came from there.
         signals = onStopSignals { RunLoop.main.perform { NSApp.terminate(nil) } }
         answerSecondCopies { [weak self] in self?.mainWindow.show() }
+        if HandOver.isNeeded {
+            model.handOver = { [weak self] in HandOver.start(opensWindow: self?.mainWindow.isOpen == true, isReady: $0) }
+        }
         model.start()
-        if model.overview.opensWindowAtLaunch { mainWindow.show() }
+        if model.overview.opensWindowAtLaunch || HandOver.opensWindow { mainWindow.show() }
     }
 
     /// The app was opened again, in Finder for example.

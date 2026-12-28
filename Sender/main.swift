@@ -13,8 +13,8 @@ if arguments.contains("--display-test") {
 }
 
 setvbuf(stdout, nil, _IOLBF, 0)
-if !arguments.dropFirst().contains(where: { $0.hasPrefix("--") }) {
-    yieldToFirstCopy()
+if !SenderApp.isTest(arguments) {
+    yieldToFirstCopy(isTest: SenderApp.isTest)
     SenderApp.main()
 }
 

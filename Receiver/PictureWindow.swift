@@ -80,6 +80,8 @@ final class PictureWindow: NSWindow {
         observers = []
         bar?.close()
         bar = nil
+        // It would stay invisible until the next movement.
+        picture.showsPointer = true
         NSApp.presentationOptions = []
         super.close()
     }

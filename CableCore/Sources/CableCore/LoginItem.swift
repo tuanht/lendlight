@@ -27,7 +27,9 @@ public struct LoginItem {
     public var isOn: Bool { service.status == .enabled || needsApproval }
     public var needsApproval: Bool { service.status == .requiresApproval }
 
-    public func set(_ on: Bool) {
+    /// Returns whether macOS did it.
+    @discardableResult
+    public func set(_ on: Bool) -> Bool {
         do {
             if on {
                 try service.register()
@@ -35,8 +37,10 @@ public struct LoginItem {
             } else {
                 try service.unregister()
             }
+            return true
         } catch {
             log("cannot turn Open at login \(on ? "on" : "off"): \(error)")
+            return false
         }
     }
 

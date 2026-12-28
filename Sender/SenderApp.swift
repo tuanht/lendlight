@@ -6,6 +6,11 @@ import SwiftUI
 struct SenderApp: App {
     @NSApplicationDelegateAdaptor(SenderDelegate.self) private var delegate
 
+    /// Every flag is for a test, without the menu and the window. The first argument is the name of the program.
+    nonisolated static func isTest(_ arguments: [String]) -> Bool {
+        arguments.dropFirst().contains { $0.hasPrefix("--") }
+    }
+
     var body: some Scene {
         MenuBarExtra {
             SenderMenu(model: delegate.model) { delegate.mainWindow.show() }

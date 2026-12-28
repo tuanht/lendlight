@@ -15,7 +15,10 @@ final class LoginItemTests: XCTestCase {
             status = .enabled
         }
 
-        func unregister() throws { status = .notRegistered }
+        func unregister() throws {
+            if fails { throw CocoaError(.featureUnsupported) }
+            status = .notRegistered
+        }
     }
 
     private let service = FakeService()
@@ -45,6 +48,16 @@ final class LoginItemTests: XCTestCase {
         service.fails = false
         item.turnOnOnce()
         XCTAssertTrue(item.isOn)
+    }
+
+    /// The iMac's app ends itself only after a success.
+    func testTellsWhetherItWorked() {
+        XCTAssertTrue(item.set(true))
+        service.fails = true
+        XCTAssertFalse(item.set(false))
+        XCTAssertTrue(item.isOn)
+        service.fails = false
+        XCTAssertTrue(item.set(false))
     }
 
     func testTheUsersOwnChoiceCounts() {
