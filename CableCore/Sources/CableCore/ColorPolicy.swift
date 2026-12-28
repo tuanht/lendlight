@@ -18,6 +18,11 @@ public struct ColorPolicy: Sendable {
 
     public init() {}
 
+    /// A picture of another size starts with all of its tiles, so nothing of the one before is left to repair.
+    public mutating func startPicture() {
+        reduced = []
+    }
+
     /// Call it for each captured frame. Returns the format to capture in from now on.
     public mutating func frameArrived(linkBusy: Bool, fitsFullColor: Bool, at time: TimeInterval) -> PixelFormat {
         busyInARow = linkBusy ? busyInARow + 1 : 0

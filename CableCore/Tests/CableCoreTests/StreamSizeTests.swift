@@ -56,4 +56,39 @@ final class StreamSizeTests: XCTestCase {
         XCTAssertEqual(grid.rows, 29)
         XCTAssertEqual(grid.rect(grid.count - 1).height, 8)
     }
+
+    /// The iMac refuses a picture that is larger than its panel, also by one pixel.
+    func testNeverLargerThanAPanelWithOddSides() {
+        let odd = PixelSize(width: 5119, height: 2879)
+        XCTAssertEqual(StreamSize.toSend(drawn: .init(width: 5120, height: 2880), panel: odd), .init(width: 5116, height: 2878))
+        XCTAssertEqual(StreamSize.toSend(drawn: odd, panel: odd), odd, "this one fits")
+        for panel in [odd, .init(width: 1, height: 1), .init(width: 16384, height: 1), .init(width: 3, height: 999)] {
+            for drawn in [PixelSize(width: 6400, height: 3600), .init(width: 5121, height: 2), .init(width: 2, height: 9000)] {
+                let sent = StreamSize.toSend(drawn: drawn, panel: panel)
+                XCTAssertTrue((1 ... panel.width).contains(sent.width) && (1 ... panel.height).contains(sent.height), "\(sent) on \(panel)")
+            }
+        }
+    }
+
+    // MARK: Changed areas
+
+    func testChangedAreasStayExactWithoutShrinking() {
+        for drawn in [panel, PixelSize(width: 4096, height: 2304)] {
+            XCTAssertEqual(StreamSize.changed([CGRect(x: 10, y: 20, width: 30, height: 40)], drawn: drawn, sent: drawn),
+                           [PixelRect(x: 10, y: 20, width: 30, height: 40)])
+        }
+    }
+
+    func testChangedAreasGrowWithShrinking() {
+        let drawn = PixelSize(width: 6400, height: 3600)
+        XCTAssertEqual(StreamSize.changed([CGRect(x: 10.4, y: 20, width: 30, height: 40)], drawn: drawn, sent: panel),
+                       [PixelRect(x: 8, y: 18, width: 35, height: 44)], "outward to whole pixels, then 2 more")
+        XCTAssertEqual(StreamSize.changed([CGRect(x: 0, y: 0, width: 5120, height: 2880)], drawn: drawn, sent: panel),
+                       [PixelRect(x: 0, y: 0, width: 5120, height: 2880)])
+    }
+
+    func testChangedAreasWithoutPixelsAreLeftOut() {
+        let drawn = PixelSize(width: 6400, height: 3600)
+        XCTAssertEqual(StreamSize.changed([.zero, CGRect(x: 6000, y: 0, width: 9, height: 9), .null], drawn: drawn, sent: panel), [])
+    }
 }

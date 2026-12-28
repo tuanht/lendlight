@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 /// What macOS shows on the virtual display, in any of its sizes.
@@ -32,7 +33,7 @@ public struct DisplaySizePolicy: Sendable {
     }
 
     /// How long after a disturbance macOS may still change the size by itself.
-    private static let settlingTime: TimeInterval = 5
+    static let settlingTime: TimeInterval = 5
     private static let maxTries = 5
 
     private let offered: [DisplaySize]
@@ -61,7 +62,8 @@ public struct DisplaySizePolicy: Sendable {
     }
 
     private mutating func shows(_ size: ShownSize, isSettling: Bool) -> [Command] {
-        let hasChanged = size != lastShown
+        // Before the first report and the first disturbance, nobody knows who chose the size.
+        let hasChanged = lastShown != nil && size != lastShown && disturbedAt != nil
         lastShown = size
         let offeredSize = offeredSize(of: size)
         if isSettling, offeredSize != wanted, tries < Self.maxTries {
@@ -70,8 +72,9 @@ public struct DisplaySizePolicy: Sendable {
         }
         guard size != captured else { return [] }
         captured = size
-        // A size that stayed since the 5 seconds is macOS's, not the user's.
-        guard !isSettling, hasChanged, let offeredSize else { return [.capture(size)] }
+        // A size that stayed since the 5 seconds is macOS's, not the user's. The wanted one can stand in for a saved
+        // one that this Mac doesn't offer, and must not replace it.
+        guard !isSettling, hasChanged, let offeredSize, offeredSize != wanted else { return [.capture(size)] }
         wanted = offeredSize
         return [.capture(size), .save(offeredSize)]
     }
@@ -80,5 +83,12 @@ public struct DisplaySizePolicy: Sendable {
     private func offeredSize(of shown: ShownSize) -> DisplaySize? {
         guard shown.isRetina else { return nil }
         return offered.first { $0.width == shown.points.width && $0.height == shown.points.height }
+    }
+}
+
+extension ShownSize {
+    public init(_ mode: CGDisplayMode) {
+        self.init(points: PixelSize(width: mode.width, height: mode.height),
+                  pixels: PixelSize(width: mode.pixelWidth, height: mode.pixelHeight))
     }
 }

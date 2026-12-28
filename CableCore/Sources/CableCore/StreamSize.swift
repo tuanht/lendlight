@@ -1,3 +1,5 @@
+import CoreGraphics
+
 public struct PixelSize: Equatable, Sendable {
     public let width, height: Int
 
@@ -12,7 +14,23 @@ public enum StreamSize {
     /// Never more pixels than the panel has: macOS shrinks a larger picture before it is captured.
     public static func toSend(drawn: PixelSize, panel: PixelSize) -> PixelSize {
         guard drawn.width > panel.width || drawn.height > panel.height else { return drawn }
-        return fit(drawn, into: panel, multipleOf: 2)
+        // Down to even sides first, so that rounding never ends above the panel.
+        func even(_ side: Int) -> Int { max(side / 2 * 2, 1) }
+        let size = fit(drawn, into: PixelSize(width: even(panel.width), height: even(panel.height)), multipleOf: 2)
+        return PixelSize(width: max(size.width, 1), height: max(size.height, 1))
+    }
+
+    /// The changed areas in pixels of the sent picture. macOS lists them in that unit at every size of the display, with
+    /// fractions when it scales. Shrinking spreads a change to the pixels next to it.
+    public static func changed(_ listed: [CGRect], drawn: PixelSize, sent: PixelSize) -> [PixelRect] {
+        let isShrunk = drawn.width > sent.width || drawn.height > sent.height
+        let picture = CGRect(x: 0, y: 0, width: sent.width, height: sent.height)
+        return listed.compactMap {
+            let inside = $0.integral.intersection(picture)
+            guard !inside.isEmpty else { return nil }
+            let area = PixelRect(x: Int(inside.minX), y: Int(inside.minY), width: Int(inside.width), height: Int(inside.height))
+            return isShrunk ? area.grown(by: 2, within: sent) : area
+        }
     }
 
     /// Centered, as large as it fits. The rest of the panel stays free. Neither side of `picture` may be 0.

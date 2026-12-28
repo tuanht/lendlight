@@ -143,7 +143,32 @@ final class DisplaySizePolicyTests: XCTestCase {
         XCTAssertEqual(p.handle(.shows(plain(3200, 1800)), at: 10), [.capture(plain(3200, 1800))])
     }
 
+    /// It would only write what is saved already, or a size that stands in for the saved one.
+    func testTheWantedSizeIsNotSavedAgain() {
+        var p = settledAtMoreSpace()
+        _ = p.handle(.shows(retina(800, 600)), at: 40)
+        XCTAssertEqual(p.handle(.shows(retina(3200, 1800)), at: 41), [.capture(retina(3200, 1800))])
+    }
+
+    /// Nobody knows yet who chose it.
+    func testAFirstReportIsNotSaved() {
+        var early = DisplaySizePolicy(saved: nil, offered: DisplaySizes.all)
+        XCTAssertEqual(early.handle(.shows(retina(3200, 1800)), at: 1), [.capture(retina(3200, 1800))])
+        XCTAssertEqual(early.handle(.shows(retina(2048, 1152)), at: 2), [.capture(retina(2048, 1152))], "still before any disturbance")
+        var late = DisplaySizePolicy(saved: nil, offered: DisplaySizes.all)
+        _ = late.handle(.disturbed, at: 0)
+        XCTAssertEqual(late.handle(.shows(retina(3200, 1800)), at: 6), [.capture(retina(3200, 1800))])
+    }
+
     // MARK: Sizes that this Mac doesn't offer
+
+    func testAStandInIsNeverSaved() {
+        let standIn = DisplaySizes.smallerLargest
+        var p = DisplaySizePolicy(saved: Self.moreSpace, offered: DisplaySizes.all.dropLast() + [standIn])
+        _ = p.handle(.disturbed, at: 0)
+        XCTAssertEqual(p.handle(.shows(plain(5120, 2880)), at: 4.9), [.select(standIn)])
+        XCTAssertEqual(p.handle(.shows(retina(3008, 1692)), at: 5.1), [.capture(retina(3008, 1692))], "macOS took its time")
+    }
 
     func testMissingSizeBecomesTheNearest() {
         let offered: [DisplaySize] = DisplaySizes.all.dropLast() + [DisplaySizes.smallerLargest]

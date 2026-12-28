@@ -212,6 +212,8 @@ public struct SenderHandshake: Sendable {
     public private(set) var sessionKeys: SessionKeys?
     /// Nil until the iMac proved its key.
     public private(set) var peer: Peer?
+    /// The iMac's screen. Nil until its `welcome`.
+    public private(set) var panel: PixelSize?
     /// The iMac shows its question, so an answer can take any time.
     public private(set) var isWaitingForUser = false
 
@@ -245,6 +247,7 @@ public struct SenderHandshake: Sendable {
             let welcome = try m.decoded(as: Welcome.self)
             let sides = 1 ... FramePacket.maxSide
             guard sides.contains(welcome.width), sides.contains(welcome.height) else { throw WireError.malformed }
+            panel = PixelSize(width: welcome.width, height: welcome.height)
             let transcript = try Transcript(hello, welcome)
             state = .proof(transcript, try transcript.keys(with: exchange, for: .sender), name: welcome.name)
             return []

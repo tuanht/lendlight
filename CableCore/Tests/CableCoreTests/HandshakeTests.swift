@@ -19,6 +19,7 @@ final class HandshakeTests: XCTestCase {
         XCTAssertEqual(onMac.last, .start)
         XCTAssertEqual(receiver.peer, Peer(name: "MacBook Pro", publicKey: mac.publicKey))
         XCTAssertEqual(sender.peer, Peer(name: "iMac", publicKey: iMac.publicKey))
+        XCTAssertEqual(sender.panel, PixelSize(width: 5120, height: 2880))
     }
 
     func testUnknownPeerAsksThenStartsOnAllow() throws {

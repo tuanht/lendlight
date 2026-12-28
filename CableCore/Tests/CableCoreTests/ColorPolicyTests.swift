@@ -87,4 +87,13 @@ final class ColorPolicyTests: XCTestCase {
         p.sentReduced([2])
         XCTAssertTrue(p.isWaitingForQuiet)
     }
+
+    /// The numbers of the tiles mean other places then.
+    func testAPictureOfAnotherSizeHasNothingToRepair() {
+        var p = reduced()
+        p.sentReduced([1])
+        p.startPicture()
+        p.sentReduced([2])
+        XCTAssertEqual(p.tilesToRepair(at: 0.25), [2])
+    }
 }

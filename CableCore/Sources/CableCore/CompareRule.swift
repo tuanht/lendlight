@@ -10,7 +10,7 @@ public struct CompareRule: Sendable {
     public static let patience = 3
     /// With fewer candidates, skipping saves nothing.
     private static let fewest = 480
-    /// Every 17th tile, about 6%. It shares no factor with the 80 columns, so the sample covers all of them.
+    /// Every 17th tile, about 6%. It shares no factor with the 50, 64 or 80 columns of the offered sizes, so the sample covers all of them.
     private static let step = 17
 
     private var inMotion = 0
