@@ -46,7 +46,13 @@ final class BrightnessKeys {
 
     private func checkPermission() {
         let isAllowed = AXIsProcessTrusted()
-        if isAllowed, tap == nil { install() } else if !isAllowed { remove() }
+        guard isAllowed else { return remove() }
+        guard let tap else { return install() }
+        // macOS also turns it off for other reasons than a timeout, and doesn't always say so.
+        if !CGEvent.tapIsEnabled(tap: tap) {
+            router = BrightnessKeyRouter()
+            CGEvent.tapEnable(tap: tap, enable: true)
+        }
     }
 
     private func install() {
