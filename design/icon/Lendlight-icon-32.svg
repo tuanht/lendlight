@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
+<title>Lendlight</title>
+<rect x="3" y="3" width="26" height="26" rx="6" fill="#F4EADB"/>
+<path d="M14 20H18V23H21V25H11V23H14Z" fill="#2B2F77"/>
+<rect x="6" y="7" width="20" height="14" rx="2" fill="#2B2F77"/>
+<rect x="8" y="9" width="16" height="8" rx="0.6" fill="#FF9F1C"/>
+<rect x="11" y="17" width="10" height="1" fill="#D9683F"/>
+<rect x="13" y="18" width="6" height="1" fill="#6E3F78"/>
+</svg>

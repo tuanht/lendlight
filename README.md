@@ -21,7 +21,7 @@ The first version is for an M1 MacBook Pro or M1 Mac mini sending to a 2019 Inte
 
 - [Design](docs/superpowers/specs/2026-12-27-lendlight-design.md)
 - [Build plan](docs/superpowers/plans/2026-12-27-lendlight-plan.md), with "How to start" near the end
-- [Icon sketch](design/icon-sketch.svg)
+- [App icon](design/icon/Lendlight-icon.svg)
 
 ## License
 
