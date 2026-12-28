@@ -41,8 +41,6 @@ final class StreamSender: @unchecked Sendable {
     /// A frame goes out in parts of so many tiles, so that the cable and the receiver work on the first
     /// ones while the next ones are still compared and encoded.
     private static let partTiles = 240
-    /// What a tile takes in full color at most.
-    private static let fullColorTile = 12_288
 
     private let connection: NWConnection
     private let capture: ScreenCapture
@@ -76,11 +74,7 @@ final class StreamSender: @unchecked Sendable {
     private var wantedFormat = PixelFormat.bgr24, captureFormat = PixelFormat.bgr24
     private var isChangingFormat = false
     private var formatWantedAt: UInt64 = 0
-    /// The tiles confirmed since frames began to be held back. They show what the link can do.
-    private var busy: (since: UInt64, confirmedTiles: Int)?
-    /// In bytes of full color per second, from the last time that frames were held back before a switch.
-    /// Starts with the 10 Gbit/s of the slowest Thunderbolt network.
-    private var linkSpeed = 1.25e9
+    private var link = LinkEstimate()
 
     // For `verify`.
     private var isCurrentSent = false
@@ -217,12 +211,11 @@ final class StreamSender: @unchecked Sendable {
         let isBusy = isHeld && lastConfirmed > 0
         if isBusy {
             statistics.heldBack += 1
-            busy = busy ?? (DispatchTime.now().uptimeNanoseconds, 0)
+            link.frameHeld(at: Self.seconds)
         } else {
-            busy = nil
+            link.framePassed()
         }
-        let fits = Double(changed * Self.fullColorTile * 60) <= 0.8 * linkSpeed
-        follow(policy.frameArrived(linkBusy: isBusy, fitsFullColor: fits, at: Self.seconds))
+        follow(policy.frameArrived(linkBusy: isBusy, fitsFullColor: link.fitsFullColor(tiles: changed), at: Self.seconds))
     }
 
     private func confirmed(_ number: UInt32, at time: UInt64) {
@@ -238,7 +231,7 @@ final class StreamSender: @unchecked Sendable {
             underWay.removeFirst()
             statistics.delay.add(from: frame.captured, to: time)
             statistics.wholeDelay.add(from: frame.delivered, to: time)
-            busy?.confirmedTiles += frame.tiles
+            link.confirmed(tiles: frame.tiles)
             if let tiles = pacer.acknowledged() {
                 isHeld = false
                 changed += send(tiles)
@@ -341,23 +334,13 @@ final class StreamSender: @unchecked Sendable {
 
     private func follow(_ format: PixelFormat) {
         if format != wantedFormat {
-            if format == .nv12 { measureLink() }
+            if format == .nv12 { link.switchedToReduced(at: Self.seconds) }
             wantedFormat = format
             formatWantedAt = DispatchTime.now().uptimeNanoseconds
-            log("switching to \(format)" + (format == .nv12 ? String(format: ", the link carried %.0f MB/s of full color", linkSpeed / 1e6) : ""))
+            log("switching to \(format)" + (format == .nv12 ? String(format: ", the link carries about %.0f MB/s of full color", link.bytesPerSecond / 1e6) : ""))
             changeFormat()
         }
         watchForQuiet()
-    }
-
-    /// Counts each tile with its full size, as `fitsFullColor` does, also when it was sent compressed.
-    ///
-    /// Frames are also held back when only the receiver was held up for a moment, and that would look like
-    /// a very slow link. So the speed falls by half at most. A link that is slower gets there in a few steps.
-    private func measureLink() {
-        guard let busy else { return }
-        let seconds = Double(DispatchTime.now().uptimeNanoseconds - busy.since) / 1e9
-        linkSpeed = max(Double(busy.confirmedTiles * Self.fullColorTile) / seconds, linkSpeed / 2)
     }
 
     /// One change at a time, so that the last one wins.
