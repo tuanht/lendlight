@@ -98,9 +98,31 @@ final class ConnectionPolicyTests: XCTestCase {
             XCTAssertEqual(p.handle(.found(id: "a", trusted: true)), [.connect(id: "a")])
         }
         _ = p.handle(.connected)
+        _ = p.handle(.lasted)
         XCTAssertTrue(p.handle(.lost).contains(.retry(after: 0.5)))
         _ = p.handle(.found(id: "a", trusted: true))
         XCTAssertEqual(p.handle(.failed), [.retry(after: 1)])
+    }
+
+    /// The iMac allows each connection, and each one ends a moment later.
+    func testAConnectionThatEndsAtOnceIsAFailure() {
+        var p = policy(after: .found(id: "a", trusted: true))
+        for delay in [0.5, 1, 2, 5, 5] {
+            _ = p.handle(.connected)
+            XCTAssertTrue(p.handle(.lost).contains(.retry(after: delay)), "\(delay)")
+            XCTAssertEqual(p.handle(.found(id: "a", trusted: true)), [.connect(id: "a")])
+        }
+        XCTAssertEqual(p.handle(.lasted), [.none], "too late, that connection is over")
+        XCTAssertEqual(p.handle(.failed), [.retry(after: 5)])
+    }
+
+    /// The cable went in again, the Mac woke, or the user clicked.
+    func testAfterAShortConnectionWakingAndAClickStillCount() {
+        for event in [Event.woke, .userConnect(id: "a")] {
+            var p = policy(after: .found(id: "a", trusted: true), .failed, .failed, .failed, .found(id: "a", trusted: true), .connected)
+            _ = p.handle(event)
+            XCTAssertTrue(p.handle(.lost).contains(.retry(after: 0.5)), "\(event)")
+        }
     }
 
     func testWakingLooksAgainAtOnce() {

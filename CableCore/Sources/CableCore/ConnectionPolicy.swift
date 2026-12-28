@@ -11,6 +11,8 @@ public struct ConnectionPolicy: Sendable {
         case lost
         /// The iMac allowed the connection.
         case connected
+        /// The connection has lasted for `timeToLast`.
+        case lasted
         /// A try ended before the iMac allowed anything or asked its user.
         case failed
         case userConnect(id: String)
@@ -59,6 +61,8 @@ public struct ConnectionPolicy: Sendable {
 
     private enum Link: Sendable { case none, connecting, connected }
 
+    /// A fault can end each connection soon after the iMac allowed it, so only one that lasts ends a row of failures.
+    public static let timeToLast: TimeInterval = 10
     private static let retryDelays: [TimeInterval] = [0.5, 1, 2, 5]
     /// How long the virtual display stays without a connection, so that windows don't move at once.
     private static let displayPatience: TimeInterval = 10
@@ -77,6 +81,7 @@ public struct ConnectionPolicy: Sendable {
     private var trusted: Set<String> = []
     /// They refused, so only a click connects to them again.
     private var needClick: Set<String> = []
+    /// In a row, with the connections that didn't last.
     private var failures = 0
     private var hasOtherScreen = true
     private var isCaptureAllowed = true
@@ -103,9 +108,11 @@ public struct ConnectionPolicy: Sendable {
         case .connected:
             link = .connected
             clicked = nil
-            failures = 0
             if let target { trusted.insert(target) }
             return [useWantedMode()]
+        case .lasted:
+            if link == .connected { failures = 0 }
+            return []
         case .failed:
             link = .none
             return retry()

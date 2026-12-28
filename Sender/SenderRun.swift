@@ -441,9 +441,13 @@ final class SenderRun: @unchecked Sendable {
             lastReport = ""
             log("connected to \(connection.endpoint) on \(receiver.interface.name), the iMac allowed this Mac")
             save { try $0.trust(peer) }
-            open(SenderChannel(connection, to: peer, panel: panel, keys: keys), to: receiver.id)
+            let channel = SenderChannel(connection, to: peer, panel: panel, keys: keys)
+            open(channel, to: receiver.id)
             progress.connected()
             apply(.connected)
+            queue.asyncAfter(deadline: .now() + ConnectionPolicy.timeToLast) { [weak self, weak channel] in
+                self?.onQueue { if let channel, $0.channel === channel { $0.apply(.lasted) } }
+            }
         case .refused(let reason):
             report("refused: \(reason)")
             progress.refused(reason)
