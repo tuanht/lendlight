@@ -8,6 +8,8 @@ import os
 final class DisplaySizeWatcher: @unchecked Sendable {
     /// Capture this size from now on. It can be the same as before.
     var onCapture: ((ShownSize) -> Void)?
+    /// The display is new, or something happened that `DisplaySizeWatch` counts as a disturbance.
+    var onDisturbed: (() -> Void)?
     /// The user picked it.
     var onSave: ((DisplaySize) -> Void)?
 
@@ -77,7 +79,9 @@ final class DisplaySizeWatcher: @unchecked Sendable {
         guard let display else { return }
         var commands: [DisplaySizePolicy.Command] = []
         let look = display.look
+        let before = watch.disturbedAt
         update { commands = $0.looked(look, at: Self.seconds) }
+        if watch.disturbedAt != before { onDisturbed?() }
         for command in commands {
             switch command {
             case .select(let size):

@@ -14,12 +14,14 @@ public struct PicturePatience: Sendable {
 
     /// How long macOS may need until all displays are back, and how long to try when only a report is missing.
     private static let timeToWake: TimeInterval = 10
+    /// The same after a change of the displays. A new try can change them again, so there is also an end to all tries together.
+    private static let timeToChange: TimeInterval = 10, mostTime: TimeInterval = 30
     /// Creating a display can take a while, so the next try can fail that much later.
     private static let mostBetweenTries: TimeInterval = 20
 
     /// macOS reported that the displays sleep.
     public private(set) var isAsleep = false
-    private var wokeAt = -TimeInterval.infinity
+    private var wokeAt = -TimeInterval.infinity, changedAt = -TimeInterval.infinity
     private var failingSince: TimeInterval?, lastFailure = -TimeInterval.infinity
 
     public init() {}
@@ -35,6 +37,11 @@ public struct PicturePatience: Sendable {
         failingSince = nil
     }
 
+    /// The virtual display is new or has another size, or another screen came, went or changed its mirroring.
+    public mutating func displayChanged(at time: TimeInterval) {
+        changedAt = time
+    }
+
     /// `displaySleeps` is what macOS says about the display now, which can come before its report or without one.
     public mutating func failed(at time: TimeInterval, displaySleeps: Bool, hasWaited: Bool) -> Answer {
         if isAsleep { return .waitForWaking }
@@ -43,6 +50,7 @@ public struct PicturePatience: Sendable {
         lastFailure = time
         // Not for ever, because the iMac stays awake meanwhile.
         if time - wokeAt < Self.timeToWake || displaySleeps && time - since < Self.timeToWake { return .tryAgain(after: 1) }
+        if time - changedAt < Self.timeToChange, time - since < Self.mostTime { return .tryAgain(after: 1) }
         if !displaySleeps, !hasWaited { return .lookAgain(after: 1) }
         failingSince = nil
         return .giveUp

@@ -6,11 +6,12 @@ import CableCore
 final class PatternWindow {
     private let window: NSWindow
 
-    /// Fails when AppKit doesn't know the display yet.
-    init?(on display: CGDirectDisplayID) {
+    /// Fails when AppKit doesn't know the display yet, or not yet in this size.
+    init?(on display: CGDirectDisplayID, in size: ShownSize) {
         let key = NSDeviceDescriptionKey("NSScreenNumber")
         guard let screen = NSScreen.screens.first(where: { $0.deviceDescription[key] as? CGDirectDisplayID == display }),
-              let image = Self.image(width: DisplaySizes.standard.pixelWidth, height: DisplaySizes.standard.pixelHeight)
+              screen.frame.size == CGSize(width: size.points.width, height: size.points.height),
+              let image = Self.image(width: size.pixels.width, height: size.pixels.height)
         else { return nil }
         window = NSWindow(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -21,7 +22,7 @@ final class PatternWindow {
         window.collectionBehavior = [.canJoinAllSpaces, .stationary]
         let layer = CALayer()
         layer.contents = image
-        layer.contentsScale = 2
+        layer.contentsScale = CGFloat(size.pixels.width) / CGFloat(size.points.width)
         layer.magnificationFilter = .nearest
         layer.minificationFilter = .nearest
         let view = NSView(frame: NSRect(origin: .zero, size: screen.frame.size))

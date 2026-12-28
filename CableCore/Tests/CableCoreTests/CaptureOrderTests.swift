@@ -53,7 +53,8 @@ final class CaptureOrderTests: XCTestCase {
         order.changed()
         XCTAssertTrue(order.isWaiting)
         XCTAssertEqual(order.frame(large, .bgr24), .everything)
-        XCTAssertFalse(order.isWaiting)
+        XCTAssertFalse(order.isWaiting, "a still screen may bring no other")
+        XCTAssertEqual(order.frame(large, .bgr24), .everything, "the one before can still have been an old one")
         XCTAssertEqual(order.frame(large, .bgr24), .listed)
     }
 

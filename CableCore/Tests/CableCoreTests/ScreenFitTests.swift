@@ -77,4 +77,27 @@ final class ScreenFitTests: XCTestCase {
         _ = fit.show(PixelSize(width: 3200, height: 1800), now: smaller, offered: modes)
         XCTAssertEqual(fit.show(nil, now: smaller, offered: modes), normal)
     }
+
+    func testARestoreIsDueUntilItWorks() {
+        var fit = ScreenFit()
+        XCTAssertNil(fit.show(nil, now: normal, offered: modes))
+        XCTAssertFalse(fit.isRestoreDue)
+        _ = fit.show(smaller.pixels, now: normal, offered: modes)
+        XCTAssertFalse(fit.isRestoreDue, "the picture shows")
+        XCTAssertNil(fit.show(nil, now: nil, offered: []), "macOS names no screen")
+        XCTAssertTrue(fit.isRestoreDue)
+        XCTAssertEqual(fit.show(nil, now: smaller, offered: modes), normal)
+        fit.failed()
+        XCTAssertTrue(fit.isRestoreDue)
+        XCTAssertEqual(fit.show(nil, now: smaller, offered: modes), normal)
+        XCTAssertFalse(fit.isRestoreDue)
+    }
+
+    func testANewPictureEndsTheRestore() {
+        var fit = ScreenFit()
+        _ = fit.show(smaller.pixels, now: normal, offered: modes)
+        _ = fit.show(nil, now: nil, offered: [])
+        XCTAssertNil(fit.show(smaller.pixels, now: smaller, offered: modes))
+        XCTAssertFalse(fit.isRestoreDue)
+    }
 }

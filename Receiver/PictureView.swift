@@ -71,7 +71,7 @@ final class PictureView: NSView {
         metalLayer.device = device
         metalLayer.pixelFormat = .bgra8Unorm
         metalLayer.colorspace = CGColorSpace(name: CGColorSpace.displayP3)
-        metalLayer.drawableSize = CGSize(width: Self.panel.width, height: Self.panel.height)
+        metalLayer.drawableSize = drawableSize
         metalLayer.isOpaque = true
         wantsLayer = true
     }
@@ -81,14 +81,22 @@ final class PictureView: NSView {
 
     override func makeBackingLayer() -> CALayer { metalLayer }
 
-    var drawableSize: CGSize { metalLayer.drawableSize }
+    /// Only used on the main thread.
+    private(set) var drawableSize = CGSize(width: panel.width, height: panel.height)
 
     /// Usually the panel's pixels. Another size makes sense only while macOS draws the whole screen in it. Call it on the main thread.
     func draw(in size: PixelSize) {
         let size = CGSize(width: size.width, height: size.height)
-        guard size != metalLayer.drawableSize else { return }
-        // Not while a frame takes its drawable.
-        render.sync { metalLayer.drawableSize = size }
+        guard size != drawableSize else { return }
+        drawableSize = size
+        // Never while a frame waits for its drawable, which can take a second. So the main thread doesn't wait for it.
+        render.async { [self] in
+            // This thread has no run loop that would end a transaction.
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            metalLayer.drawableSize = size
+            CATransaction.commit()
+        }
         redraw()
     }
 
@@ -115,14 +123,16 @@ final class PictureView: NSView {
     func apply(_ packet: FramePacket) throws {
         let store = try store(for: PixelSize(width: packet.width, height: packet.height))
         let start = DispatchTime.now().uptimeNanoseconds
-        let decoded = try store.decode(packet)
+        // Otherwise the memory of a store that is no longer used could stay until the pool of this thread is emptied.
+        let decoded = try autoreleasepool { try store.decode(packet) }
         decoding += DispatchTime.now().uptimeNanoseconds - start
         guard let frame = decoded else { return }
         onStep?(.decoding, 0, decoding)
         decoding = 0
         render.async { [self] in
             self.store = store
-            store.copy(frame)
+            // The command holds the textures, and the pool of this thread may be emptied much later.
+            autoreleasepool { store.copy(frame) }
             stored = frame.number
             planDraw()
             check(frame.number)
@@ -130,9 +140,16 @@ final class PictureView: NSView {
     }
 
     private func store(for size: PixelSize) throws -> PictureStore {
-        if let filling, filling.size == size { return filling }
-        guard let store = PictureStore(grid: TileGrid(width: size.width, height: size.height), device: commands.device,
-                                       commands: commands) else { throw NoGraphics() }
+        if let filling {
+            if filling.size == size { return filling }
+            // Each takes up to 200 MB. Without this, a Mac that keeps changing the size would pile them up while `render` waits
+            // for a drawable. Afterwards `render` holds only this one.
+            render.sync {}
+        }
+        let new = autoreleasepool {
+            PictureStore(grid: TileGrid(width: size.width, height: size.height), device: commands.device, commands: commands)
+        }
+        guard let store = new else { throw NoGraphics() }
         store.onCopied = { [weak self] in self?.onStep?(.copying, $0, $1) }
         filling = store
         return store

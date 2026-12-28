@@ -31,6 +31,8 @@ public struct DisplaySizeWatch: Sendable {
     private var lastLook: TimeInterval
     /// Nil after the first look that is not within the 5 seconds any more.
     private var settlesAt: TimeInterval?
+    /// The last disturbance.
+    public private(set) var disturbedAt: TimeInterval?
     private var captured: ShownSize?
     /// The display showed another size since `captured`, or slept.
     private var isCaptureOld = false
@@ -78,6 +80,7 @@ public struct DisplaySizeWatch: Sendable {
             isDisturbed = false
             screens = look.screens
             settlesAt = time + DisplaySizePolicy.settlingTime
+            disturbedAt = time
             _ = policy.handle(.disturbed, at: time)
         }
         guard let size = look.size else { return [] }

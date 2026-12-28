@@ -6,10 +6,16 @@ import CableCore
 @MainActor
 final class ScreenScaling {
     private var fit = ScreenFit()
+    /// The last change failed, and the log says so.
+    private var hasFailed = false
+
+    /// The iMac doesn't have its own size back yet. Call `fit` again soon.
+    var isRestoreDue: Bool { fit.isRestoreDue }
 
     /// Nil gives the iMac its own size back. Returns whether the screen has exactly the pixels of the picture now.
     func fit(_ picture: PixelSize?) -> Bool {
         guard let display = NSScreen.screens.first(where: \.isBuiltIn)?.displayID, let now = CGDisplayCopyDisplayMode(display) else {
+            _ = fit.show(picture, now: nil, offered: [])
             return false
         }
         let options = [kCGDisplayShowDuplicateLowResolutionModes: kCFBooleanTrue] as CFDictionary
@@ -19,10 +25,12 @@ final class ScreenScaling {
         }
         let matching = modes.filter { ShownSize($0) == size }
         guard let mode = matching.first(where: { $0.refreshRate == now.refreshRate }) ?? matching.first, change(display, to: mode) else {
-            log("macOS did not change this iMac's screen to \(size.points.width) x \(size.points.height)")
+            if !hasFailed { log("macOS did not change this iMac's screen to \(size.points.width) x \(size.points.height)") }
+            hasFailed = true
             fit.failed()
             return picture == fit.present(ShownSize(now)).pixels
         }
+        hasFailed = false
         log("this iMac's screen shows \(size.points.width) x \(size.points.height) now")
         return picture == size.pixels
     }

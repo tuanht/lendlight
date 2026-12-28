@@ -164,9 +164,15 @@ func captureTest(size: String?) async -> Bool {
 /// own size soon, changed everywhere.
 private func captureFollows(_ sizes: [DisplaySize], of display: VirtualDisplay) async -> Bool {
     let first = OSAllocatedUnfairLock<(size: PixelSize, isWhole: Bool, time: UInt64)?>(initialState: nil)
+    // Where the newest frame says that the display lies in it, in pixels, and how many of them one drawn pixel takes.
+    let content = OSAllocatedUnfairLock(initialState: (rect: CGRect.zero, scale: 0.0))
     let capture = ScreenCapture(displayID: display.displayID)
     capture.onFrame = { frame in
         let whole = PixelRect(x: 0, y: 0, width: frame.size.width, height: frame.size.height)
+        let info = ScreenCapture.info(of: frame.sample) ?? [:]
+        let factor = (info[.scaleFactor] as? NSNumber)?.doubleValue ?? 0, scale = (info[.contentScale] as? NSNumber)?.doubleValue ?? 0
+        let rect = info[.contentRect].flatMap(ScreenCapture.rect)?.applying(CGAffineTransform(scaleX: factor, y: factor)) ?? .zero
+        content.withLock { $0 = (rect, scale) }
         first.withLock { $0 = $0 ?? (frame.size, frame.dirty == [whole], DispatchTime.now().uptimeNanoseconds) }
     }
     var passed = true
@@ -186,11 +192,17 @@ private func captureFollows(_ sizes: [DisplaySize], of display: VirtualDisplay) 
             try await capture.setSize(drawn: drawn, sent: sent)
             // After a restart, it can take a moment.
             for _ in 0 ..< 100 where first.withLock({ $0 == nil }) { try await Task.sleep(for: .milliseconds(10)) }
-            let frame = first.withLock { $0 }
-            let isRight = frame?.size == sent && frame?.isWhole == true
+            // Old frames can come first.
+            try await Task.sleep(for: .milliseconds(300))
+            let frame = first.withLock { $0 }, (rect, scale) = content.withLock { $0 }
+            // With the geometry from before the change, the picture would fill only a part, or be scaled wrongly.
+            let fills = abs(rect.minX) < 2 && abs(rect.minY) < 2 && abs(rect.width - CGFloat(sent.width)) < 2
+                && abs(rect.height - CGFloat(sent.height)) < 2 && abs(scale - Double(sent.width) / Double(drawn.width)) < 0.01
+            let isRight = frame?.size == sent && frame?.isWhole == true && fills
             print("\(isRight ? "PASS" : "FAIL"): the capture follows to \(size.width) x \(size.height), first frame "
                 + (frame.map { String(format: "%d x %d after %.0f ms, changed everywhere: \($0.isWhole)", $0.size.width, $0.size.height,
-                                      Double($0.time - start) / 1e6) } ?? "missing"))
+                                      Double($0.time - start) / 1e6) } ?? "missing")
+                + ", display at \(rect) with contentScale \(scale)")
             passed = passed && isRight
         }
     } catch {

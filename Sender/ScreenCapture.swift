@@ -166,8 +166,20 @@ final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate {
             $0.sent = sent
             $0.order.change(to: sent)
         }
-        try await stream.updateConfiguration(configuration)
-        current.withLock { _ in session.order.changed() }
+        do {
+            // The filter holds the display as it was when it was made, also its size.
+            try await stream.updateContentFilter(makeFilter())
+            try await stream.updateConfiguration(configuration)
+        } catch {
+            throw current.withLock { $0 === session } ? error : Failure.stopped
+        }
+        // Behind the frames that wait there, because those are from before.
+        await withCheckedContinuation { done in
+            queue.async { [current] in
+                current.withLock { _ in session.order.changed() }
+                done.resume()
+            }
+        }
         let end = ContinuousClock.now + .seconds(Self.sizePatience)
         while current.withLock({ $0 === session && session.order.isWaiting }) {
             guard ContinuousClock.now < end else {
@@ -202,13 +214,16 @@ final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate {
         return configuration
     }
 
-    private func makeStream(_ configuration: SCStreamConfiguration) async throws -> SCStream {
+    private func makeFilter() async throws -> SCContentFilter {
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
         guard let display = content.displays.first(where: { $0.displayID == displayID }) else {
             throw Failure.displayNotFound(displayID)
         }
-        let filter = SCContentFilter(display: display, excludingWindows: [])
-        let stream = SCStream(filter: filter, configuration: configuration, delegate: self)
+        return SCContentFilter(display: display, excludingWindows: [])
+    }
+
+    private func makeStream(_ configuration: SCStreamConfiguration) async throws -> SCStream {
+        let stream = SCStream(filter: try await makeFilter(), configuration: configuration, delegate: self)
         try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
         return stream
     }

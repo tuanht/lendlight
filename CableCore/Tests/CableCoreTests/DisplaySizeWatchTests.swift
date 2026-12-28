@@ -123,4 +123,14 @@ final class DisplaySizeWatchTests: XCTestCase {
         XCTAssertNotNil(w.nextLook)
         XCTAssertEqual(w.looked(look(DisplaySizes.standard), at: 1.1), [.capture(retina(DisplaySizes.standard))])
     }
+
+    /// The capture may fail for a while after one.
+    func testSaysWhenItWasDisturbedLast() {
+        var w = settled()
+        XCTAssertEqual(w.disturbedAt, 0.1)
+        _ = w.looked(look(Self.moreSpace), at: 10)
+        XCTAssertEqual(w.disturbedAt, 0.1, "a pick is none")
+        _ = w.looked(look(Self.moreSpace, screens: [7: 0]), at: 20)
+        XCTAssertEqual(w.disturbedAt, 20)
+    }
 }

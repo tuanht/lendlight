@@ -35,7 +35,7 @@ final class SenderPicture: @unchecked Sendable {
     private var sizeOwner: Data?
     /// What to capture. Nil until `watcher` has said so, also after a sleep.
     private var size: ShownSize?
-    private var pattern: PatternWindow?
+    private var pattern: (window: PatternWindow, size: ShownSize)?
     /// The connection that has the picture, or gets none.
     private var channel: SenderChannel?
     private var stream: StreamSender?
@@ -253,11 +253,13 @@ final class SenderPicture: @unchecked Sendable {
     private func capture(_ size: ShownSize) {
         log("the display shows \(size.text)")
         self.size = size
+        patience.displayChanged(at: Self.seconds)
         if let stream {
             stream.follow(size)
         } else if isWaitingForSize, let channel {
             startStream(on: channel, size: size)
         }
+        if showsPattern { showPattern(in: size) }
     }
 
     private func save(_ size: DisplaySize?, for publicKey: Data) {
@@ -282,6 +284,10 @@ final class SenderPicture: @unchecked Sendable {
         stopWatching()
         let watcher = DisplaySizeWatcher(display, saved: sizes[publicKey], queue: queue)
         watcher.onCapture = { [weak self] in self?.capture($0) }
+        watcher.onDisturbed = { [weak self] in
+            guard let self else { return }
+            self.patience.displayChanged(at: Self.seconds)
+        }
         watcher.onSave = { [weak self] size in
             guard let self, let owner = self.sizeOwner else { return }
             self.save(size, for: owner)
@@ -315,15 +321,21 @@ final class SenderPicture: @unchecked Sendable {
             log("virtual display \(display.displayID) created")
         }
         if let display { watchSize(of: display, for: publicKey) }
-        if showsPattern, pattern == nil, let id = display?.displayID {
-            // AppKit learns of a new display a little later than Core Graphics.
-            for _ in 0 ..< 20 where pattern == nil {
-                pattern = DispatchQueue.main.sync { PatternWindow(on: id) }
-                if pattern == nil { usleep(100_000) }
-            }
-            if pattern == nil { log("cannot show the pattern on display \(id)") }
-        }
         return true
+    }
+
+    private func showPattern(in size: ShownSize) {
+        guard let id = display?.displayID, pattern?.size != size else { return }
+        closePattern()
+        // AppKit learns of a new display or size a little later than Core Graphics.
+        for _ in 0 ..< 20 {
+            if let window = DispatchQueue.main.sync(execute: { PatternWindow(on: id, in: size) }) {
+                pattern = (window, size)
+                return
+            }
+            usleep(100_000)
+        }
+        log("cannot show the pattern on display \(id)")
     }
 
     private func removeDisplay() {
@@ -338,7 +350,7 @@ final class SenderPicture: @unchecked Sendable {
     }
 
     private func closePattern() {
-        if let pattern { DispatchQueue.main.sync { pattern.close() } }
+        if let pattern { DispatchQueue.main.sync { pattern.window.close() } }
         pattern = nil
     }
 }
