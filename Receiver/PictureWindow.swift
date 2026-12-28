@@ -78,7 +78,7 @@ final class PictureWindow: NSWindow {
     }
 
     private func place() {
-        guard let screen = NSScreen.screens.first(where: { CGDisplayIsBuiltin($0.displayID) != 0 }) ?? .main else { return }
+        guard let screen = NSScreen.builtIn else { return }
         if isSmall {
             setFrameOrigin(NSPoint(x: screen.visibleFrame.minX + 40, y: screen.visibleFrame.minY + 40))
         } else {
@@ -102,7 +102,12 @@ final class PictureWindow: NSWindow {
     }
 }
 
-private extension NSScreen {
+extension NSScreen {
+    /// The iMac's own screen, or another one when that is missing.
+    static var builtIn: NSScreen? {
+        screens.first { CGDisplayIsBuiltin($0.displayID) != 0 } ?? .main
+    }
+
     var displayID: CGDirectDisplayID {
         deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID ?? kCGNullDirectDisplay
     }

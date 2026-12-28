@@ -18,6 +18,12 @@ public struct MessageDecoder: Sendable {
         self.limit = limit
     }
 
+    /// How many bytes to read for the rest of the header or of the payload. A reader that takes no more
+    /// than this stops exactly at the end of a message.
+    public var missing: Int {
+        current.map { $0.length - payload.count } ?? Message.headerSize - header.count
+    }
+
     /// After a throw the stream cannot be trusted or resynchronised, so the caller must close the connection.
     public mutating func append(_ data: Data) throws -> [Message] {
         var messages: [Message] = []

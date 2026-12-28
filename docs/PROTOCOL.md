@@ -3,6 +3,23 @@
 The sender and the receiver exchange messages over one byte stream, in both directions.
 Every integer is little-endian. Nothing here depends on an Apple-only encoding.
 
+The sender is the Mac that sends its picture, and the receiver is the iMac that shows it.
+
+## Finding the receiver
+
+The receiver listens on direct cables only, on any free port, and announces the Bonjour service
+`_lendlight._tcp` there, never on Wi-Fi. Its TXT record has three fields:
+
+| Field   | Value                                                                                  |
+|---------|----------------------------------------------------------------------------------------|
+| `v`     | `1`, the version of this protocol                                                      |
+| `id`    | The first 16 hex digits, in lower case, of the SHA-256 of the receiver's 32-byte key   |
+| `state` | `ready`, or `busy` while a sender is connected or the user is asked about one          |
+
+Anybody on the cable can announce anything. The `id` only tells receivers apart, and the handshake shows who
+it is. A sender ignores an entry with another form of `id` or `state`, but not one with another `v`.
+Bonjour can list a receiver for a while after it is gone, so a sender tries the other entries too.
+
 ## Message
 
 A message is an 8-byte header followed by the payload. Messages follow each other with no gap,
@@ -18,7 +35,7 @@ and one message may arrive split across any number of reads.
 ## Limits
 
 - The largest payload is 67108864 bytes (64 MiB).
-- Until the connection is approved, the largest payload is 4096 bytes (4 KiB).
+- Until the `decision` is `allowed`, the largest payload is 4096 bytes (4 KiB), in both directions.
 - A payload of exactly the limit is allowed.
 - A frame can be one message, so the 64 MiB also limit a frame. A 5120 x 2880 picture in BGR24 with
   every tile stored raw needs 44265628 bytes.
@@ -45,13 +62,77 @@ It does not try to find the next message in the stream.
 | 12     | mode            | Changes the display mode                       |
 | 13     | input           | Carries an input event                         |
 
-The layouts of `frame`, `ack` and `status` are below. `heartbeat` and `goodbye` have no payload.
+The layouts of the first four, and of `frame`, `ack` and `status`, are below. `heartbeat` and `goodbye` have no payload.
 The other payloads are not defined yet.
 
 After `goodbye`, the other side does not connect again by itself. Without a `goodbye`, the sender
 tries again until it works.
 
-There is no handshake yet. The sender starts with a `frame` as soon as it is connected.
+## Handshake
+
+It shows both sides who the other one is, and the receiver lets only senders in that its user allowed.
+The payloads are JSON objects in UTF-8. Writers sort the keys; readers accept any order and ignore keys they
+don't know. Bytes are Base64 strings with padding.
+
+| Step | From     | Message    | Content                                                            |
+|------|----------|------------|--------------------------------------------------------------------|
+| 1    | sender   | `hello`    | `version`, `name`, `key`, `nonce`, `exchange`, `mayAsk`            |
+| 2    | receiver | `welcome`  | `version`, `name`, `key`, `nonce`, `exchange`, `width`, `height`   |
+| 3    | receiver | `proof`    | `signature`, sent directly after the `welcome`                     |
+| 4    | sender   | `proof`    | `signature`, sent only after the receiver's proof was right        |
+| 5    | receiver | `decision` | `result`                                                           |
+
+| Field             | Value                                                                                   |
+|-------------------|-----------------------------------------------------------------------------------------|
+| `version`         | The number 1                                                                            |
+| `name`            | The name of the computer. The other side removes control characters before it shows it  |
+| `key`             | The side's Ed25519 public key, 32 bytes. It stays the same                              |
+| `nonce`           | 32 random bytes, new for each connection                                                |
+| `exchange`        | An X25519 public key, 32 bytes, new for each connection                                 |
+| `mayAsk`          | `true` only when the user of the sender has just clicked to connect. Missing means `false` |
+| `width`, `height` | The receiver's screen in pixels, each 1 to 16384                                        |
+| `signature`       | The Ed25519 signature below, 64 bytes                                                   |
+| `result`          | `allowed`, `waiting`, or a reason for a refusal                                         |
+
+Each side signs these bytes with its `key`, one after the other with no gap:
+
+```
+"lendlight-1", then "sender" or "receiver" for the side that signs,
+sender's nonce, receiver's nonce, sender's key, receiver's key, sender's exchange, receiver's exchange
+```
+
+The receiver checks the sender's proof first, and then decides:
+
+1. Another sender is connected or being asked about: `busy`.
+2. The user allowed this key before: `allowed`.
+3. An unknown key with `mayAsk`: `waiting`, and it asks its user. The click gives `allowed` or `declined`.
+4. An unknown key without `mayAsk`: `unknown`. It shows nothing to its user.
+
+| Reason         | Meaning                                    | What the sender does                                  |
+|----------------|--------------------------------------------|-------------------------------------------------------|
+| `busy`         | Another sender has the screen              | Waits until the receiver announces `ready`            |
+| `declined`     | The user didn't allow it                   | Waits for a click of its user                         |
+| `unknown`      | The key isn't allowed, and nobody clicked  | Removes this receiver from its approved ones, waits for a click |
+| `badSignature` | The proof is wrong                         | Waits for a click                                     |
+| `version`      | `version` is not 1                         | Waits for a click                                     |
+
+After a refusal, both sides close the connection. After `allowed`, the sender starts with a `frame`.
+
+- The sender takes no `decision` before the receiver's proof, except `version`: a receiver that doesn't
+  know the version can't answer with a `welcome`. It looks at `version` before any other field.
+- A sender that isn't allowed to ask gets no `waiting`. It closes the connection when a receiver allows it that its own user
+  has neither approved nor just clicked.
+- The sender saves the receiver's key after `allowed`, and the receiver saves the sender's when its user allows it.
+- When the connection ends while the receiver asks, the question disappears and nothing is saved.
+- Each side closes the connection when the handshake takes longer than 5 seconds. The time after `waiting` doesn't count.
+- A message out of order, one that is not such an object, or a field of the wrong type or length closes the connection.
+
+### Session keys
+
+Both sides derive two 32-byte keys with HKDF-SHA256. The input is the X25519 shared secret of the two `exchange`
+keys, and the salt is the sender's nonce followed by the receiver's. The info is `lendlight-1 to receiver` for what the
+sender sends, and `lendlight-1 to sender` for the other direction. A shared secret of only zeros closes the
+connection. Nothing uses these keys yet.
 
 ## Frame payload
 

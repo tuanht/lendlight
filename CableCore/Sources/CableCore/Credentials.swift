@@ -1,0 +1,57 @@
+import CryptoKit
+import Foundation
+import SystemConfiguration
+
+/// Who this computer is, and whom it trusts.
+public struct Credentials: Sendable {
+    public enum Side: String, Sendable { case sender, receiver }
+
+    public let identity: Identity
+    public private(set) var trusted: TrustedPeers
+    private let store: SecretStore
+
+    public init(name: String, store: SecretStore) throws {
+        self.init(identity: try .loadOrCreate(name: name, in: store), trusted: try .load(from: store), store: store)
+    }
+
+    private init(identity: Identity, trusted: TrustedPeers, store: SecretStore) {
+        self.identity = identity
+        self.trusted = trusted
+        self.store = store
+    }
+
+    /// What the app saved in the login Keychain.
+    public static func saved() throws -> Credentials {
+        guard let keychain = Keychain(bundleIdentifier: Bundle.main.bundleIdentifier) else { throw NoKeychain() }
+        return try Credentials(name: computerName, store: keychain)
+    }
+
+    /// For tests on one Mac. With `isTrusted`, both sides use keys that everybody can read here, and trust
+    /// each other's. Nothing is saved, and `saved` never returns these keys, so a cable never sees them.
+    public static func loopback(_ side: Side, isTrusted: Bool) throws -> Credentials {
+        guard isTrusted else { return try Credentials(name: computerName, store: MemoryStore()) }
+        func identity(_ side: Side) throws -> Identity {
+            let seed = Data(SHA256.hash(data: Data("lendlight loopback \(side.rawValue)".utf8)))
+            return Identity(name: "Loopback \(side.rawValue)", key: try .init(rawRepresentation: seed))
+        }
+        let other = try identity(side == .sender ? .receiver : .sender)
+        var trusted = TrustedPeers()
+        trusted.add(other.publicKey, name: other.name)
+        return Credentials(identity: try identity(side), trusted: trusted, store: MemoryStore())
+    }
+
+    /// Counts until the app ends even when saving throws.
+    public mutating func trust(_ peer: Peer) throws {
+        trusted.add(peer.publicKey, name: peer.name)
+        try trusted.save(to: store)
+    }
+
+    public mutating func forget(_ publicKey: Data) throws {
+        trusted.remove(publicKey)
+        try trusted.save(to: store)
+    }
+
+    private static var computerName: String {
+        SCDynamicStoreCopyComputerName(nil, nil) as String? ?? ""
+    }
+}

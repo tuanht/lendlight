@@ -1,3 +1,4 @@
+import CableCore
 import Foundation
 
 let arguments = CommandLine.arguments
@@ -17,6 +18,7 @@ options.stream.verify = arguments.contains("--verify")
 options.pattern = arguments.contains("--pattern")
 // For tests on one Mac.
 options.loopback = arguments.contains("--loopback")
+options.ask = arguments.contains("--ask")
 // For measuring.
 if let flag = arguments.firstIndex(of: "--in-flight") {
     guard let count = arguments.dropFirst(flag + 1).first.flatMap(Int.init), (1 ... 6).contains(count) else {
@@ -32,4 +34,15 @@ if let flag = arguments.firstIndex(of: "--seconds") {
     }
     options.seconds = seconds
 }
-runSender(options)
+setvbuf(stdout, nil, _IOLBF, 0)
+let credentials: Credentials
+do {
+    // Without `--loopback`, only an iMac whose user allowed this Mac gets the picture.
+    credentials = options.loopback
+        ? try .loopback(.sender, isTrusted: !arguments.contains("--untrusted"))
+        : try .saved()
+} catch {
+    log("cannot read this Mac's key: \(error)")
+    exit(1)
+}
+runSender(options, credentials: credentials)

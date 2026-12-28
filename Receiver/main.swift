@@ -8,8 +8,18 @@ let arguments = CommandLine.arguments
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
 
-// Both are for tests on one Mac.
-let receiver = StreamReceiver(loopback: arguments.contains("--loopback"), smallWindow: arguments.contains("--window"))
+// The flags are for tests on one Mac. Without `--loopback`, only a Mac that the user allowed gets in.
+let loopback = arguments.contains("--loopback")
+let credentials: Credentials
+do {
+    credentials = loopback
+        ? try .loopback(.receiver, isTrusted: !arguments.contains("--untrusted"))
+        : try .saved()
+} catch {
+    log("cannot read this iMac's key: \(error)")
+    exit(1)
+}
+let receiver = StreamReceiver(credentials: credentials, loopback: loopback, smallWindow: arguments.contains("--window"))
 receiver.start()
 
 let stopSignals = onStopSignals {

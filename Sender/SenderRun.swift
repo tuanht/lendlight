@@ -10,6 +10,8 @@ final class SenderRun {
         var stream = StreamSender.Options()
         var pattern = false
         var loopback = false
+        /// Stands in for a click on "Connect display": the first connection may make the iMac ask its user.
+        var ask = false
         /// Ends the run by itself.
         var seconds: Double?
     }
@@ -22,23 +24,34 @@ final class SenderRun {
     private let options: Options
     private struct State {
         var isStopping = false
+        var approval: SenderApproval?
         var stream: StreamSender?
     }
     private let state = OSAllocatedUnfairLock(uncheckedState: State())
 
+    private let browser: ReceiverBrowser
+
     // Only used on the thread of `run`.
+    private var credentials: Credentials
+    private var mayAsk: Bool
+    /// These wait for the next click, by their `FoundReceiver.id`.
+    private var refused: Set<String> = []
     private var display: VirtualDisplay?
     private var pattern: PatternWindow?
     private var lastStatus = ""
 
-    init(_ options: Options) {
+    init(_ options: Options, credentials: Credentials) {
         self.options = options
+        self.credentials = credentials
+        mayAsk = options.ask
+        browser = ReceiverBrowser(loopback: options.loopback)
     }
 
     /// Lets `run` return, from any thread.
     func stop() {
         state.withLockUnchecked {
             $0.isStopping = true
+            $0.approval?.cancel()
             $0.stream?.finish(.stopped)
         }
     }
@@ -47,6 +60,16 @@ final class SenderRun {
 
     /// Returns after `stop`, or when the user closed the picture on the iMac. The virtual display is gone then.
     func run() {
+        var lastProblem: SearchProblem?
+        browser.onChange = { findings in
+            guard findings.problem != lastProblem else { return }
+            lastProblem = findings.problem
+            log(findings.problem.map { "\($0): macOS doesn't let this app use the local network" }
+                ?? "the local network is allowed again")
+        }
+        browser.start()
+        defer { browser.stop() }
+
         var lastConnected = ContinuousClock.now
         while !isStopping {
             guard let connection = connect() else {
@@ -85,48 +108,72 @@ final class SenderRun {
         removeDisplay()
     }
 
+    /// Returns a connection that the iMac allowed.
     private func connect() -> NWConnection? {
-        guard let cable = Cable.find(loopback: options.loopback) else {
+        let findings = browser.findings
+        guard let cables = findings.cables else { return nil }
+        guard !cables.isEmpty else {
             report("no direct cable found, still looking")
             return nil
         }
-        let receiver = options.loopback ? .hostPort(host: "fe80::1%lo0", port: Cable.loopbackPort) : findReceiver(on: cable)
-        guard let receiver else {
-            report("no Lendlight Display found on \(cable.name), still looking")
+        guard !findings.receivers.isEmpty else {
+            report("no Lendlight Display found, still looking")
             return nil
         }
-        let connection = NWConnection(to: receiver, using: cable.parameters)
-        let isDone = DispatchSemaphore(value: 0)
-        connection.stateUpdateHandler = { state in
-            switch state {
-            case .ready, .failed, .waiting: isDone.signal()
-            default: break
-            }
-        }
-        connection.start(queue: DispatchQueue(label: "dev.lendlight.sender.connection", qos: .userInteractive))
-        _ = isDone.wait(timeout: .now() + 3)
-        guard connection.state == .ready, cable.carries(connection) else {
-            report("cannot connect to \(receiver) on \(cable.name) (\(connection.state)), still trying")
-            connection.cancel()
+        // A refused one stays in the list, so it hides that nothing else is there. The log said why.
+        let others = findings.receivers.filter { !refused.contains($0.id) }
+        guard let receiver = others.first(where: { $0.state == Announcement.State.ready.rawValue }) else {
+            if !others.isEmpty { report("the iMac is in use, waiting until it is free") }
             return nil
         }
-        log("connected to \(receiver) on \(cable.name)")
-        return connection
+        return connect(to: receiver)
     }
 
-    private func findReceiver(on cable: Cable) -> NWEndpoint? {
-        let browser = NWBrowser(for: .bonjour(type: Cable.serviceType, domain: nil), using: cable.parameters)
-        let found = OSAllocatedUnfairLock<NWEndpoint?>(initialState: nil)
-        let isDone = DispatchSemaphore(value: 0)
-        browser.browseResultsChangedHandler = { results, _ in
-            guard let first = results.first else { return }
-            found.withLock { $0 = first.endpoint }
-            isDone.signal()
+    private func connect(to receiver: FoundReceiver) -> NWConnection? {
+        let queue = DispatchQueue(label: "dev.lendlight.sender.connection", qos: .userInteractive)
+        let connection: NWConnection
+        do {
+            connection = try ReceiverConnection.open(to: receiver, on: queue)
+            browser.connected(with: nil)
+        } catch {
+            // `browser` logs this one.
+            if case ReceiverConnection.Failure.refusedByMacOS(let problem) = error { browser.connected(with: problem) }
+            report("cannot connect on \(receiver.interface.name) (\(error)), still trying")
+            browser.failed(receiver)
+            return nil
         }
-        browser.start(queue: DispatchQueue(label: "dev.lendlight.sender.browser"))
-        defer { browser.cancel() }
-        _ = isDone.wait(timeout: .now() + 3)
-        return found.withLock { $0 }
+        report("connected to \(connection.endpoint) on \(receiver.interface.name)")
+
+        let approval = SenderApproval(connection, queue: queue, credentials: credentials, mayAsk: mayAsk)
+        // One click is one question, also when the cable is pulled meanwhile.
+        mayAsk = false
+        approval.onWaiting = { log("waiting for a click on Allow on the iMac") }
+        state.withLockUnchecked {
+            $0.approval = approval
+            if $0.isStopping { approval.cancel() }
+        }
+        defer { state.withLockUnchecked { $0.approval = nil } }
+        switch approval.run() {
+        case .allowed(let peer):
+            log("the iMac allowed this Mac")
+            if !credentials.trusted.contains(peer.publicKey) { save { try $0.trust(peer) } }
+            return connection
+        case .refused(let reason, let peer):
+            log("refused: \(reason)")
+            // An iMac in use announces when it is free again. After anything else, only a click helps.
+            if reason != .busy { refused.insert(receiver.id) }
+            if reason == .unknown, let peer, credentials.trusted.contains(peer.publicKey) {
+                save { try $0.forget(peer.publicKey) }
+            }
+        case .lost(let text):
+            report("the connection ended before the iMac allowed it: \(text)")
+            browser.failed(receiver)
+        }
+        return nil
+    }
+
+    private func save(_ change: (inout Credentials) throws -> Void) {
+        do { try change(&credentials) } catch { log("cannot save the approved iMacs: \(error)") }
     }
 
     private func prepareDisplay() -> Bool {
@@ -170,10 +217,9 @@ final class SenderRun {
 }
 
 /// Runs the sender until it is stopped, then ends the process.
-func runSender(_ options: SenderRun.Options) -> Never {
-    setvbuf(stdout, nil, _IOLBF, 0)
+func runSender(_ options: SenderRun.Options, credentials: Credentials) -> Never {
     guard mayCaptureScreen() else { exit(1) }
-    let run = SenderRun(options)
+    let run = SenderRun(options, credentials: credentials)
     let stop = {
         run.stop()
         // The virtual display must not stay behind if macOS never answers.

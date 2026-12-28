@@ -19,7 +19,7 @@ public struct FramePacket: Sendable {
     private static let tileSize = 64
     private static let keyframeFlag: UInt8 = 1, continuesFlag: UInt8 = 2
     /// Far above any real screen, and low enough that no size computed from it can overflow.
-    private static let maxSide = 16384
+    static let maxSide = 16384
 
     public let number: UInt32
     public let captureNanos: UInt64

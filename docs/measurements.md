@@ -255,3 +255,19 @@ In the new receiver's one second below 55, the sender itself paused for 0.18 sec
 
 **Not done:** frames are still dropped when they arrive 4 to 9 ms before a refresh. Not catching up there would save most of them, 35 down to 3 in a replay of the worst run, for up to 1.4 ms more delay in the median. The delay has no room for that.
 
+## Local network access refused
+
+Seen on December 28, 2026 on the MacBook with macOS 27.0.1, with a signed Release build of Sender. Nobody had changed the
+permission since the last build that connected, but macOS refused the new one, as it had for 8 minutes after an earlier build.
+
+- **Looking:** `NWBrowser` stays `ready` and finds the iMac with its TXT record. Resolving the service works too.
+- **Connecting to the Bonjour service:** the path of the connection is satisfied, and it stays in `preparing` without an error.
+  The system log shows "Local network prohibited" only for the addresses under it.
+- **Connecting to the address:** `unsatisfiedReason` is `localNetworkDenied` at once. So Sender resolves the service itself, and
+  logs `localNetworkRefused` within a second of its start.
+- **Not measured yet:** the switch turned off, for each of the two apps.
+
+## Finding the iMac
+
+Measured over the cable with the classes of Sender in a test program, because macOS refused Sender itself. The iMac was found
+18 to 28 ms after the start, with the cable already in, and connected after 31 to 51 ms.

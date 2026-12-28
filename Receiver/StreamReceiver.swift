@@ -3,101 +3,75 @@ import CableCore
 import Network
 import os
 
-/// Listens on the direct cable and shows the picture of one sender at a time.
-///
-/// There is no approval yet: until Task 8, any computer at the other end of the cable is accepted.
+/// Shows the picture of one Mac at a time, and lets only Macs in that the user allowed.
 final class StreamReceiver {
-    private let loopback: Bool
+    /// Whoever is on the cable can open connections. Only one of them gets the screen.
+    private static let mostSessions = 8
+
     private let smallWindow: Bool
     private let queue = DispatchQueue(label: "dev.lendlight.receiver.network", qos: .userInteractive)
 
     // Only used on `queue`.
-    private var cable: Cable?
-    private var listener: NWListener?
-    private var session: ReceiverSession?
-    private var timer: DispatchSourceTimer?
-    private var lastStatus = ""
+    private let listener: CableListener
+    private var sessions: [ReceiverSession] = []
+    fileprivate private(set) var credentials: Credentials
 
-    init(loopback: Bool, smallWindow: Bool) {
-        self.loopback = loopback
+    init(credentials: Credentials, loopback: Bool, smallWindow: Bool) {
+        self.credentials = credentials
         self.smallWindow = smallWindow
+        listener = CableListener(id: Identity.id(of: credentials.identity.publicKey), loopback: loopback, queue: queue)
     }
 
     func start() {
-        let timer = DispatchSource.makeTimerSource(queue: queue)
-        timer.schedule(deadline: .now(), repeating: 2, leeway: .milliseconds(200))
-        timer.setEventHandler { [weak self] in self?.followCable() }
-        timer.resume()
-        queue.async { self.timer = timer }
+        queue.async { [self] in
+            listener.onConnection = { [weak self] in self?.accept($0, on: $1) }
+            listener.onProblem = { problem in
+                log(problem.map { "\($0): macOS doesn't let this app use the local network" } ?? "the local network is allowed again")
+            }
+            listener.start()
+        }
     }
 
-    /// Ends the connection and takes the name off the network.
+    /// Ends the connections and takes the name off the network.
     func stop() {
         queue.sync {
-            timer?.cancel()
-            session?.end("the receiver was stopped")
-            listener?.cancel()
+            sessions.forEach { $0.end("the receiver was stopped") }
+            listener.stop()
         }
-    }
-
-    /// Cables come and go, and each time the interface can be another one.
-    private func followCable() {
-        guard session == nil else { return }
-        let found = Cable.find(loopback: loopback)
-        if found?.interface != cable?.interface {
-            listener?.cancel()
-            listener = nil
-        }
-        cable = found
-        guard let found else { return report("no direct cable found, still looking") }
-        if listener == nil { listen(on: found) }
-    }
-
-    private func listen(on cable: Cable) {
-        let made = loopback
-            ? try? NWListener(using: cable.parameters, on: Cable.loopbackPort)
-            : try? NWListener(using: cable.parameters)
-        guard let listener = made else { return report("cannot listen on \(cable.name), trying again") }
-        self.listener = listener
-        if !loopback { listener.service = NWListener.Service(type: Cable.serviceType) }
-        listener.newConnectionHandler = { [weak self] in self?.accept($0, on: cable) }
-        listener.stateUpdateHandler = { [weak self, weak listener] state in
-            guard let self, let listener, self.listener === listener else { return }
-            switch state {
-            case .ready:
-                self.report("listening on \(cable.name), port \(listener.port?.rawValue ?? 0)")
-            case .waiting(let error):
-                self.report("waiting to listen on \(cable.name): \(error)")
-            case .failed(let error):
-                self.report("listening on \(cable.name) failed: \(error)")
-                listener.cancel()
-                self.listener = nil
-            default:
-                break
-            }
-        }
-        listener.start(queue: queue)
     }
 
     private func accept(_ connection: NWConnection, on cable: Cable) {
-        guard session == nil else {
-            log("refused a second connection from \(connection.endpoint)")
+        guard sessions.count < Self.mostSessions else {
+            log("too many connections, refused one from \(connection.endpoint)")
             return connection.cancel()
         }
-        let session = ReceiverSession(connection, cable: cable, queue: queue, smallWindow: smallWindow)
-        self.session = session
-        session.onEnd = { [weak self, weak session] in
-            guard let self, self.session === session else { return }
-            self.session = nil
-            self.lastStatus = ""
-        }
+        let session = ReceiverSession(connection, cable: cable, queue: queue, smallWindow: smallWindow, receiver: self)
+        sessions.append(session)
         session.start()
     }
 
-    /// Repeats nothing, so that waiting for a cable doesn't fill the log.
-    private func report(_ status: String) {
-        if status != lastStatus { log(status) }
-        lastStatus = status
+    fileprivate func isBusy(for session: ReceiverSession) -> Bool {
+        sessions.contains { $0 !== session && $0.hasScreen }
+    }
+
+    /// Call it when `hasScreen` of a session may have changed.
+    fileprivate func updateBusy() {
+        listener.isBusy = sessions.contains(where: \.hasScreen)
+    }
+
+    fileprivate func allowed(_ peer: Peer) {
+        guard !credentials.trusted.contains(peer.publicKey) else { return }
+        do {
+            try credentials.trust(peer)
+            log("saved the Mac's key")
+        } catch {
+            log("cannot save the Mac's key, so this iMac will ask again: \(error)")
+        }
+    }
+
+    fileprivate func ended(_ session: ReceiverSession) {
+        sessions.removeAll { $0 === session }
+        updateBusy()
     }
 }
 
@@ -106,23 +80,26 @@ private final class ReceiverSession {
     /// A sender may have up to 6 frames under way. Only this many are kept here before decoding, each
     /// up to 44 MB. Nothing more is read meanwhile, so the others wait in the sender.
     private static let mostWaiting = 4
+    /// For a Mac that connects and then says nothing. The user's answer may take any time.
+    private static let handshakePatience = DispatchTimeInterval.seconds(5)
 
-    /// Called once, on `queue`.
-    var onEnd: (() -> Void)?
-
+    private weak var receiver: StreamReceiver?
     private let connection: NWConnection
     private let cable: Cable
     private let smallWindow: Bool
 
     // Only used on `queue`, the queue of the connection.
     private let queue: DispatchQueue
-    private var decoder = MessageDecoder(limit: FramePacket.maxEncodedSize(
-        width: PictureView.pixelWidth, height: PictureView.pixelHeight, format: .bgr24))
+    /// Only an approved Mac may send more.
+    private var decoder = MessageDecoder(limit: 4096)
+    /// Nil once the Mac is allowed or refused.
+    private var approval: ReceiverApproval?
+    private var isAllowed = false
     private var waiting = 0
     private var isReading = false
     private var hasEnded = false
-    /// The user closed the picture. Whatever still arrives is dropped.
-    private var isLeaving = false
+    /// Why this side ends the connection. The other side was told, and whatever still arrives is dropped.
+    private var leaving: String?
     private var timer: DispatchSourceTimer?
 
     // Only used on `work`, where messages are handled in order.
@@ -143,12 +120,16 @@ private final class ReceiverSession {
     }
     private let statistics = OSAllocatedUnfairLock(initialState: Statistics())
 
-    init(_ connection: NWConnection, cable: Cable, queue: DispatchQueue, smallWindow: Bool) {
+    init(_ connection: NWConnection, cable: Cable, queue: DispatchQueue, smallWindow: Bool, receiver: StreamReceiver) {
         self.connection = connection
         self.cable = cable
         self.queue = queue
         self.smallWindow = smallWindow
+        self.receiver = receiver
     }
+
+    /// Shows the picture, or the question whether it may.
+    var hasScreen: Bool { !hasEnded && (isAllowed || approval?.isAsking == true) }
 
     func start() {
         connection.stateUpdateHandler = { [weak self] state in
@@ -159,7 +140,7 @@ private final class ReceiverSession {
                     return self.end("it does not come over \(self.cable.name)")
                 }
                 log("connected: \(self.connection.endpoint)")
-                self.startStatistics()
+                self.startHandshake()
                 self.read()
             case .waiting(let error), .failed(let error):
                 self.end("\(error)")
@@ -170,18 +151,57 @@ private final class ReceiverSession {
         // False when the cable is pulled.
         connection.viabilityUpdateHandler = { [weak self] in if !$0 { self?.end("the cable is gone") } }
         connection.start(queue: queue)
+        queue.asyncAfter(deadline: .now() + Self.handshakePatience) { [weak self] in
+            guard let self, !self.hasScreen, self.leaving == nil else { return }
+            self.end("no handshake within 5 seconds")
+        }
     }
 
     /// Call it on `queue`.
     func end(_ reason: String) {
         guard !hasEnded else { return }
         hasEnded = true
-        log("connection closed: \(isLeaving ? "closed with Control-Option-Command-D" : reason)")
+        log("connection closed: \(leaving ?? reason)")
+        approval?.withdraw()
+        approval = nil
         timer?.cancel()
         connection.cancel()
         dropPicture()
         DispatchQueue.main.async { self.closeWindow() }
-        onEnd?()
+        receiver?.ended(self)
+    }
+
+    private func startHandshake() {
+        guard let receiver else { return }
+        approval = ReceiverApproval(identity: receiver.credentials.identity, queue: queue) { [weak self] in
+            self?.connection.send(content: $0.encoded(), completion: .idempotent)
+        } finished: { [weak self] in
+            self?.finishHandshake($0)
+        }
+    }
+
+    private func finishHandshake(_ outcome: ReceiverApproval.Outcome) {
+        approval = nil
+        switch outcome {
+        case .allowed(let peer):
+            log("allowed")
+            isAllowed = true
+            decoder.limit = FramePacket.maxEncodedSize(
+                width: PictureView.pixelWidth, height: PictureView.pixelHeight, format: .bgr24)
+            startStatistics()
+            receiver?.allowed(peer)
+        case .refused(let reason):
+            leave("refused the Mac: \(reason)", within: .seconds(1))
+        }
+        receiver?.updateBusy()
+    }
+
+    /// Call it after telling the other side. Closing with unread data resets the connection, and the Mac may
+    /// then see only that. So keep reading until the Mac closes, which `read` notices.
+    private func leave(_ reason: String, within time: DispatchTimeInterval) {
+        leaving = reason
+        read()
+        queue.asyncAfter(deadline: .now() + time) { [weak self] in self?.end("") }
     }
 
     private func dropPicture() {
@@ -200,15 +220,15 @@ private final class ReceiverSession {
     }
 
     private func read() {
-        guard !hasEnded, !isReading, isLeaving || waiting < Self.mostWaiting else { return }
+        guard !hasEnded, !isReading, leaving != nil || waiting < Self.mostWaiting else { return }
         isReading = true
         connection.receive(minimumIncompleteLength: 1, maximumLength: 4 << 20) { [weak self] data, _, isComplete, error in
             guard let self else { return }
             self.isReading = false
             guard !self.hasEnded else { return }
             do {
-                if !self.isLeaving {
-                    for message in try data.map({ try self.decoder.append($0) }) ?? [] { self.pass(message) }
+                if self.leaving == nil {
+                    for message in try data.map({ try self.decoder.append($0) }) ?? [] { try self.pass(message) }
                 }
             } catch {
                 return self.end("bad data: \(error)")
@@ -220,14 +240,19 @@ private final class ReceiverSession {
         }
     }
 
-    private func pass(_ message: Message) {
+    private func pass(_ message: Message) throws {
+        guard leaving == nil else { return }
+        if let approval, let receiver {
+            try approval.receive(message, trusted: receiver.credentials.trusted, isBusy: receiver.isBusy(for: self))
+            return receiver.updateBusy()
+        }
         waiting += 1
         work.async { [self] in
             var failure: Error?
             do { try handle(message) } catch { failure = error }
             queue.async { [self] in
                 waiting -= 1
-                if let failure, !isLeaving { end("bad \(message.type): \(failure)") } else { read() }
+                if let failure, leaving == nil { end("bad \(message.type): \(failure)") } else { read() }
             }
         }
     }
@@ -304,14 +329,10 @@ private final class ReceiverSession {
     private func closeByUser() {
         DispatchQueue.main.async { self.closeWindow() }
         queue.async { [self] in
-            guard !hasEnded, !isLeaving else { return }
-            isLeaving = true
+            guard !hasEnded, leaving == nil else { return }
             dropPicture()
             connection.send(content: Message(type: .goodbye, payload: Data()).encoded(), completion: .idempotent)
-            // Closing with unread data resets the connection, and the sender may then see only that
-            // and connect again. So keep reading until the sender closes, which `read` notices.
-            read()
-            queue.asyncAfter(deadline: .now() + 0.3) { [weak self] in self?.end("") }
+            leave("closed with Control-Option-Command-D", within: .milliseconds(300))
         }
     }
 
