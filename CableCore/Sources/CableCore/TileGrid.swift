@@ -14,7 +14,7 @@ public struct PixelRect: Equatable, Sendable {
 /// Numbers the tiles of a picture row by row, from the top left. The numbers are the wire format.
 public struct TileGrid: Sendable {
     public let width, height, tileSize: Int
-    private let columns, rows: Int
+    public let columns, rows: Int
 
     public init(width: Int, height: Int, tileSize: Int = 64) {
         self.width = width

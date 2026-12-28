@@ -1,4 +1,3 @@
-import Accelerate
 import CryptoKit
 import Foundation
 
@@ -37,18 +36,17 @@ public struct PictureChecksum: Equatable, Sendable {
         hash = Data(data.suffix(Self.hashSize))
     }
 
-    /// SHA-256 over blue, green and red of each pixel, row by row from the top, without padding.
-    public static func hash(bgra: UnsafeRawPointer, stride: Int, width: Int, height: Int) -> Data {
+    /// SHA-256 over the raw bytes of all tiles in the order of their numbers. `pixels` says for each
+    /// tile where it lies and in which format.
+    public static func hash(grid: TileGrid, pixels: (Int) -> PicturePixels) -> Data {
         var hash = SHA256()
-        withUnsafeTemporaryAllocation(byteCount: width * 3, alignment: 16) { row in
-            for y in 0 ..< height {
-                var source = vImage_Buffer(data: UnsafeMutableRawPointer(mutating: bgra + y * stride),
-                                           height: 1, width: vImagePixelCount(width), rowBytes: stride)
-                var packed = vImage_Buffer(data: row.baseAddress!, height: 1, width: vImagePixelCount(width),
-                                           rowBytes: width * 3)
-                // vImage names these RGB, but it only drops the fourth byte.
-                vImageConvert_RGBA8888toRGB888(&source, &packed, vImage_Flags(kvImageDoNotTile))
-                hash.update(bufferPointer: UnsafeRawBufferPointer(row))
+        withUnsafeTemporaryAllocation(byteCount: PixelFormat.bgr24.rawSize(width: grid.tileSize, height: grid.tileSize),
+                                      alignment: 16) { raw in
+            for tile in 0 ..< grid.count {
+                let rect = grid.rect(tile), pixels = pixels(tile)
+                pixels.writeRaw(rect, to: raw.baseAddress!)
+                let size = pixels.format.rawSize(width: rect.width, height: rect.height)
+                hash.update(bufferPointer: UnsafeRawBufferPointer(rebasing: raw[..<size]))
             }
         }
         return Data(hash.finalize())

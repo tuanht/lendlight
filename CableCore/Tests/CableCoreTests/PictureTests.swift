@@ -14,14 +14,16 @@ final class PictureTests: XCTestCase {
         }
     }
 
-    func testHashCoversColorsOnly() {
-        // 2 x 2 pixels with alpha, and one more pixel of padding per row.
-        let bgra: [UInt8] = [1, 2, 3, 77, 4, 5, 6, 78, 99, 99, 99, 99,
-                             7, 8, 9, 79, 10, 11, 12, 80, 98, 98, 98, 98]
-        let hash = bgra.withUnsafeBytes {
-            PictureChecksum.hash(bgra: $0.baseAddress!, stride: 12, width: 2, height: 2)
+    /// 65 x 2 pixels make two tiles, and the second one has a single column.
+    func testHashCoversTheRawBytesTileByTile() {
+        let grid = TileGrid(width: 65, height: 2)
+        let bgra = (0 ..< 2 * 66 * 4).map { UInt8($0 % 251) }   // one more pixel of padding per row
+        func colors(_ x: Int, _ y: Int) -> ArraySlice<UInt8> { bgra[(y * 66 + x) * 4 ..< (y * 66 + x) * 4 + 3] }
+        let raw = (0 ..< 2).flatMap { y in (0 ..< 64).flatMap { colors($0, y) } } + colors(64, 0) + colors(64, 1)
+        let hash = bgra.withUnsafeBytes { bytes in
+            PictureChecksum.hash(grid: grid) { _ in .bgra(bytes.baseAddress!, stride: 66 * 4) }
         }
-        XCTAssertEqual(hash, Data(SHA256.hash(data: Data(1 ... 12))))
+        XCTAssertEqual(hash, Data(SHA256.hash(data: Data(raw))))
     }
 
     func testAckHoldsTheFrameNumber() throws {

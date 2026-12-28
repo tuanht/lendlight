@@ -20,7 +20,7 @@ and one message may arrive split across any number of reads.
 - The largest payload is 67108864 bytes (64 MiB).
 - Until the connection is approved, the largest payload is 4096 bytes (4 KiB).
 - A payload of exactly the limit is allowed.
-- A frame is one message, so the 64 MiB also limit a frame. A 5120 x 2880 picture in BGR24 with
+- A frame can be one message, so the 64 MiB also limit a frame. A 5120 x 2880 picture in BGR24 with
   every tile stored raw needs 44265628 bytes.
 
 Each side judges the header alone, before it reserves memory for the payload.
@@ -35,7 +35,7 @@ It does not try to find the next message in the stream.
 | 2      | welcome         | Answers hello                                  |
 | 3      | proof           | Proves who a side is                           |
 | 4      | decision        | Says whether the connection is approved        |
-| 5      | frame           | Carries one video frame                        |
+| 5      | frame           | Carries one video frame, or a part of one      |
 | 6      | ack             | Confirms that a frame was shown                |
 | 7      | heartbeat       | Shows that the other side is still there       |
 | 8      | requestKeyframe | Asks for a frame that needs no earlier frame   |
@@ -57,21 +57,39 @@ There is no handshake yet. The sender starts with a `frame` as soon as it is con
 
 One `frame` message carries the tiles of a picture that changed since the frame before,
 or every tile. The receiver writes them over its own picture and keeps the rest.
+A frame may also be split into several messages, see [Frames in parts](#frames-in-parts).
 
 | Offset | Size      | Field        | Value                                                    |
 |--------|-----------|--------------|----------------------------------------------------------|
 | 0      | 4         | frame number | Unsigned 32-bit                                          |
 | 4      | 1         | pixel format | 0 = BGR24, 1 = NV12 full range, BT.709 matrix            |
-| 5      | 1         | keyframe     | 1 = keyframe, holding every tile; otherwise 0            |
+| 5      | 1         | flags        | 1 = keyframe, 2 = more parts follow, 3 = both; otherwise 0 |
 | 6      | 2         | tile size    | 64                                                       |
 | 8      | 4         | width        | Picture width in pixels, 1 to 16384                      |
 | 12     | 4         | height       | Picture height in pixels, 1 to 16384                     |
-| 16     | 4         | tile count   | Number of tiles in this frame, may be 0                  |
+| 16     | 4         | tile count   | Number of tiles in this message, may be 0                |
 | 20     | 8         | capture time | Nanoseconds, on the sender's own clock                   |
 | 28     | 8 each    | tile table   | Per tile: index (`UInt32`), then stored size (`UInt32`)  |
 | then   |           | tile bytes   | The tiles' stored bytes, in table order, with no gap     |
 
 The payload ends with the last tile byte.
+
+A keyframe holds every tile of the picture, so it needs no earlier frame.
+
+### Frames in parts
+
+A sender may split a frame into several `frame` messages. The receiver can then decode the first tiles
+while the next ones are still on their way, which saves several milliseconds for a whole picture.
+
+- All parts repeat the same frame number, pixel format, keyframe flag, width, height and capture time.
+- All but the last one have the flag 2. The last one doesn't, and ends the frame.
+- Tile indexes go on ascending from one part to the next.
+- A part with the flag 2 holds at least one tile. The last one may be empty, because a sender may find
+  out only at the end that no other tile changed.
+- No other frame starts before the last part.
+
+The receiver changes its picture only after the last part, and sends one `ack` for the whole frame.
+This sender puts up to 240 tiles into a part.
 
 ### Tile grid
 
@@ -89,7 +107,7 @@ The raw bytes of a tile hold only its own clipped `w` x `h` pixels, rows top to 
 - BGR24: each pixel is blue, green, red, left to right. The raw size is `w * h * 3`.
   There is no alpha; the receiver treats every pixel as opaque.
 - NV12: `w * h` luma bytes, then `ceil(h / 2)` rows of `ceil(w / 2)` Cb, Cr byte pairs.
-  The raw size is `w * h + 2 * ceil(w / 2) * ceil(h / 2)`.
+  The raw size is `w * h + 2 * ceil(w / 2) * ceil(h / 2)`. The next section says what they mean.
 
 Each tile is stored on its own, in one of two ways, told apart by its stored size:
 
@@ -101,18 +119,60 @@ Each tile is stored on its own, in one of two ways, told apart by its stored siz
 A stored size of 0 or above the raw size is not allowed.
 A sender uses the LZ4 block only when it saves at least 10% of the raw size.
 
+This sender stores NV12 tiles always raw, because video rarely compresses. A receiver has to read both.
+
+### NV12 colors
+
+Each 2 x 2 pixels share one Cb, Cr pair. Tiles start at multiples of 64, so the pixels of a pair always
+lie in one tile. In a tile with an odd width or height, which only the right and bottom edge of the
+picture can have, the last pair covers the one column or row that is left. A tile of 3 x 3 pixels has 9 luma
+bytes and 2 x 2 pairs, together 17 bytes.
+
+**Range:** full. Y goes from 0 (black) to 255 (white). Cb and Cr go from 0 to 255, and 128 means no color.
+
+**Matrix:** BT.709. With R, G, B and Y from 0 to 255:
+
+```
+Y  = 0.2126 R + 0.7152 G + 0.0722 B
+Cb = (B - Y) / 1.8556 + 128
+Cr = (R - Y) / 1.5748 + 128
+
+R = Y                         + 1.5748 (Cr - 128)
+G = Y - 0.1873 (Cb - 128)     - 0.4681 (Cr - 128)
+B = Y + 1.8556 (Cb - 128)
+```
+
+Results are rounded and limited to 0 to 255. R, G and B are the same values as in BGR24. The matrix is only
+a way to write them, so it doesn't change their color space.
+
+**Place of the chroma samples:** "left", as is usual for 4:2:0 video. Horizontally, a sample lies exactly on the
+left column of its two, and vertically in the middle between its two rows. So for the pair of the pixels
+(2i, 2j) to (2i + 1, 2j + 1), take the mean of the colors of (2i, 2j) and (2i, 2j + 1).
+
+The receiver interpolates between the samples at these places. It never uses samples of another tile, because
+that one can be older or in the other format. At the edge of a tile, the nearest sample of the tile counts.
+
+### Changing the format
+
+Every frame names its own format, and the sender may change it with any frame. That needs no keyframe:
+the receiver keeps each tile as it was last sent, so its picture can hold tiles of both formats.
+
+This sender uses NV12 while more changes than the link can carry in BGR24. When it returns to BGR24, it sends
+the tiles again that it had last sent in NV12.
+
 ### Rejected frames
 
 The receiver rejects a frame that breaks any rule above: a truncated payload or one with bytes left over,
-an unknown pixel format, a keyframe byte other than 0 or 1, a tile size other than 64,
+an unknown pixel format, flags above 3, a tile size other than 64,
 a width or height outside 1 to 16384, a tile count above the number of tiles in the grid,
 an index outside the grid, out of order or repeated, a stored size of 0 or above the raw size,
-a keyframe that does not hold every tile, or an LZ4 block that does not decompress to the raw size.
+a keyframe that does not hold every tile, parts that do not fit together, or an LZ4 block that does not decompress to the raw size.
 
 It also rejects a first frame that is not a keyframe, a frame number that is not above the one before,
-and a picture size or pixel format it cannot show. So far it shows only 5120 x 2880 in BGR24.
+and a picture size it cannot show. So far it shows only 5120 x 2880.
 
-On a rejected frame the receiver changes nothing in its picture and closes the connection.
+On a rejected frame the receiver changes nothing in its picture and closes the connection. That is also so when
+only the last part of a frame is bad.
 
 ## Order of frames
 
@@ -152,6 +212,6 @@ This is a debugging aid, which a sender needs only for tests. It follows directl
 | 4      | 4    | frame number | The number of the frame just sent     |
 | 8      | 32   | hash         | SHA-256 of the whole picture          |
 
-The hash covers the picture as the receiver should have it after that frame: blue, green and red of
-each pixel, row by row from the top left, with no padding and no alpha. The receiver compares it
-with its own picture and logs the result. It sends no answer.
+The hash covers the picture as the receiver should have it after that frame: the raw bytes of every tile,
+in ascending index order, each in the format in which it was last sent. The receiver compares it with
+its own picture and logs the result. It sends no answer.

@@ -128,6 +128,7 @@ private final class ReceiverSession {
     // Only used on `work`, where messages are handled in order.
     private let work = DispatchQueue(label: "dev.lendlight.receiver.work", qos: .userInteractive)
     private var picture: PictureView?
+    private var order = FrameOrder()
     private var lastNumber: UInt32 = 0
     private var isOver = false
 
@@ -137,7 +138,7 @@ private final class ReceiverSession {
 
     private struct Statistics {
         var frames = 0, tiles = 0
-        var decoding = Durations(), waiting = Durations(), uploading = Durations(), presenting = Durations()
+        var decoding = Durations(), copying = Durations(), presenting = Durations()
         var unreported = Durations(), repeats = 0
     }
     private let statistics = OSAllocatedUnfairLock(initialState: Statistics())
@@ -239,8 +240,8 @@ private final class ReceiverSession {
         case .status:
             guard let expected = try PictureChecksum(decoding: message.payload) else { return }
             // The hash belongs to the picture after exactly this frame.
-            guard let picture, expected.number == lastNumber else { throw WireError.malformed }
-            let isEqual = picture.checksum() == expected.hash.map { String(format: "%02x", $0) }.joined()
+            guard let picture, order.isComplete, expected.number == lastNumber else { throw WireError.malformed }
+            let isEqual = picture.checksum() == expected.hash
             log("frame \(expected.number): \(isEqual ? "match" : "MISMATCH")")
         case .heartbeat:
             break
@@ -252,16 +253,15 @@ private final class ReceiverSession {
     }
 
     private func show(_ packet: FramePacket) throws {
-        // The first frame has to fill the whole picture.
-        guard packet.number > lastNumber, picture != nil || packet.isKeyframe else { throw WireError.malformed }
-        let isFirst = self.picture == nil
+        try order.accept(packet)
         let picture = try self.picture ?? makePicture()
         self.picture = picture
         try picture.apply(packet)
         statistics.withLock { $0.tiles += packet.tiles.count }
-        lastNumber = packet.number
+        guard order.isComplete else { return }
         // Only now, so that bad data never covers the screen.
-        if isFirst { DispatchQueue.main.async { self.openWindow(with: picture) } }
+        if lastNumber == 0 { DispatchQueue.main.async { self.openWindow(with: picture) } }
+        lastNumber = packet.number
     }
 
     private func makePicture() throws -> PictureView {
@@ -279,8 +279,7 @@ private final class ReceiverSession {
             self?.statistics.withLock {
                 switch step {
                 case .decoding: $0.decoding.add(from: start, to: end)
-                case .waiting: $0.waiting.add(from: start, to: end)
-                case .uploading: $0.uploading.add(from: start, to: end)
+                case .copying: $0.copying.add(from: start, to: end)
                 case .unreported: $0.unreported.add(from: start, to: end)
                 case .repeating: $0.repeats += 1
                 case .presenting:
@@ -326,7 +325,7 @@ private final class ReceiverSession {
                 return statistics
             }
             log("\(second.frames) fps, \(second.tiles) tiles, median / highest: decoding \(second.decoding.text), "
-                + "waiting for the GPU \(second.waiting.text), uploading \(second.uploading.text), presenting \(second.presenting.text), "
+                + "copying to the GPU \(second.copying.text), presenting \(second.presenting.text), "
                 + "drawn again \(second.repeats) times, answer without a time \(second.unreported.text)")
         }
         timer.resume()

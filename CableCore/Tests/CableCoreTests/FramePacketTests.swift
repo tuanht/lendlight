@@ -4,7 +4,7 @@ import CableCore
 /// Builds payloads by hand, so that the layout is checked against docs/PROTOCOL.md and not against `encoded()`.
 private struct Payload {
     var format: UInt8 = 0
-    var keyframe: UInt8 = 0
+    var flags: UInt8 = 0
     var tileSize: UInt16 = 64
     var width: UInt32 = 128
     var height: UInt32 = 64
@@ -19,7 +19,7 @@ private struct Payload {
         }
         put(UInt32(7))
         put(format)
-        put(keyframe)
+        put(flags)
         put(tileSize)
         put(width)
         put(height)
@@ -82,7 +82,7 @@ final class FramePacketTests: XCTestCase {
     }
 
     func testKeyframeAndNV12() throws {
-        let raw = Payload(format: 1, keyframe: 1, width: 65, height: 3, entries: [(0, 319), (1, 6)]).data
+        let raw = Payload(format: 1, flags: 1, width: 65, height: 3, entries: [(0, 319), (1, 6)]).data
         let packet = try FramePacket(decoding: raw)
         XCTAssertEqual(packet.format, .nv12)
         XCTAssertTrue(packet.isKeyframe)
@@ -91,6 +91,15 @@ final class FramePacketTests: XCTestCase {
         let edge = try FramePacket(decoding: Payload(format: 1, width: 65, height: 3, entries: [(1, 7)]).data)
         XCTAssertEqual(edge.tiles[0].isCompressed, false)
         assertMalformed(Payload(format: 1, width: 65, height: 3, entries: [(1, 8)]).data, "above NV12 raw size")
+    }
+
+    func testPartOfAFrame() throws {
+        for (flags, isKeyframe, continues) in [(0, false, false), (1, true, false), (2, false, true), (3, true, true)] {
+            let packet = try FramePacket(decoding: Payload(flags: UInt8(flags)).data)
+            XCTAssertEqual(packet.isKeyframe, isKeyframe)
+            XCTAssertEqual(packet.continues, continues)
+            XCTAssertEqual(packet.encoded(), Payload(flags: UInt8(flags)).data)
+        }
     }
 
     func testLargestPictureAndNoTiles() throws {
@@ -118,7 +127,7 @@ final class FramePacketTests: XCTestCase {
 
     func testBadHeaderThrows() {
         assertMalformed(Payload(format: 2).data, "unknown format")
-        assertMalformed(Payload(keyframe: 2).data, "keyframe byte")
+        assertMalformed(Payload(flags: 4).data, "unknown flag")
         assertMalformed(Payload(tileSize: 32).data, "tile size")
         assertMalformed(Payload(width: 0, entries: []).data, "zero width")
         assertMalformed(Payload(height: 0, entries: []).data, "zero height")
@@ -133,6 +142,5 @@ final class FramePacketTests: XCTestCase {
         assertMalformed(Payload(count: .max, entries: []).data, "huge count")
         assertMalformed(Payload(entries: [(0, 5), (0, 5)]).data, "duplicate index")
         assertMalformed(Payload(entries: [(1, 5), (0, 5)]).data, "descending index")
-        assertMalformed(Payload(keyframe: 1, entries: [(0, 5)]).data, "keyframe missing a tile")
     }
 }

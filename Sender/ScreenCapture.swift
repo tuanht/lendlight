@@ -13,11 +13,30 @@ import ScreenCaptureKit
 /// `onFrame`. With all 5 held, the capture stalls.
 struct CapturedFrame {
     let surface: IOSurface
+    let format: PixelFormat
     /// The changed areas in pixels of `surface`, inside its bounds.
     let dirty: [PixelRect]
-    /// When macOS showed the frame, on the clock of `DispatchTime.uptimeNanoseconds`.
+    /// When macOS shows the frame, on the clock of `DispatchTime.uptimeNanoseconds`. That can be up to
+    /// a refresh after it delivered it.
     let captureNanos: UInt64
+    let deliveredNanos: UInt64
     let sample: CMSampleBuffer
+
+    /// Hands over the pixels, readable by the processor until `body` returns.
+    func withPixels<T>(_ body: (PicturePixels) throws -> T) rethrows -> T {
+        IOSurfaceLock(surface, .readOnly, nil)
+        defer { IOSurfaceUnlock(surface, .readOnly, nil) }
+        switch format {
+        case .bgr24:
+            return try body(.bgra(UnsafeRawPointer(IOSurfaceGetBaseAddress(surface)), stride: IOSurfaceGetBytesPerRow(surface)))
+        case .nv12:
+            func plane(_ index: Int) -> (UnsafeRawPointer, Int) {
+                (UnsafeRawPointer(IOSurfaceGetBaseAddressOfPlane(surface, index)), IOSurfaceGetBytesPerRowOfPlane(surface, index))
+            }
+            let (y, yStride) = plane(0), (cbcr, cbcrStride) = plane(1)
+            return try body(.nv12(NV12Planes(y: y, yStride: yStride, cbcr: cbcr, cbcrStride: cbcrStride)))
+        }
+    }
 }
 
 /// Captures one display. Needs the Screen Recording permission.
@@ -54,7 +73,13 @@ final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     /// One start of the capture. `stream` is protected by the lock of `current`.
     private final class Session: @unchecked Sendable {
         var stream: SCStream?
+        /// Of the last frame. Only used on `queue`.
+        var lastFormat: PixelFormat?
     }
+
+    private static let pixelFormats: [PixelFormat: OSType] = [
+        .bgr24: kCVPixelFormatType_32BGRA, .nv12: kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
+    ]
 
     init(displayID: CGDirectDisplayID) {
         self.displayID = displayID
@@ -103,40 +128,59 @@ final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate {
         await withCheckedContinuation { done in queue.async { done.resume() } }
     }
 
+    /// Lets macOS deliver the picture in another format. A few frames in the old one can still follow.
+    /// Every start begins with `.bgr24`. Wait for one change before asking for the next.
+    func setFormat(_ format: PixelFormat) async throws {
+        guard let stream = current.withLock({ $0?.stream }) else { throw Failure.stopped }
+        try await stream.updateConfiguration(Self.configuration(format))
+    }
+
+    private static func configuration(_ format: PixelFormat) -> SCStreamConfiguration {
+        let configuration = SCStreamConfiguration()
+        configuration.width = DisplaySizes.standard.pixelWidth
+        configuration.height = DisplaySizes.standard.pixelHeight
+        configuration.pixelFormat = pixelFormats[format]!
+        if format == .nv12 { configuration.colorMatrix = CGDisplayStream.yCbCrMatrix_ITU_R_709_2 }
+        configuration.colorSpaceName = CGColorSpace.displayP3
+        // The screen has 60 a second. With an interval of exactly that, macOS leaves out about 3 of them.
+        configuration.minimumFrameInterval = CMTime(value: 1, timescale: 120)
+        configuration.queueDepth = queueDepth
+        configuration.showsCursor = true
+        return configuration
+    }
+
     private func makeStream() async throws -> SCStream {
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
         guard let display = content.displays.first(where: { $0.displayID == displayID }) else {
             throw Failure.displayNotFound(displayID)
         }
-        let configuration = SCStreamConfiguration()
-        configuration.width = DisplaySizes.standard.pixelWidth
-        configuration.height = DisplaySizes.standard.pixelHeight
-        configuration.pixelFormat = kCVPixelFormatType_32BGRA
-        configuration.colorSpaceName = CGColorSpace.displayP3
-        configuration.minimumFrameInterval = CMTime(value: 1, timescale: 60)
-        configuration.queueDepth = Self.queueDepth
-        configuration.showsCursor = true
-
         let filter = SCContentFilter(display: display, excludingWindows: [])
-        let stream = SCStream(filter: filter, configuration: configuration, delegate: self)
+        let stream = SCStream(filter: filter, configuration: Self.configuration(.bgr24), delegate: self)
         try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
         return stream
     }
 
     func stream(_ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer, of type: SCStreamOutputType) {
-        guard type == .screen, current.withLock({ $0?.stream === stream }), let info = Self.info(of: sample),
+        guard type == .screen, let session = current.withLock({ $0?.stream === stream ? $0 : nil }), let info = Self.info(of: sample),
               let status = (info[.status] as? Int).flatMap(SCFrameStatus.init) else { return }
         onSample?(sample, status)
         guard status == .complete, let buffer = sample.imageBuffer,
-              let surface = CVPixelBufferGetIOSurface(buffer)?.takeUnretainedValue() else { return }
+              let surface = CVPixelBufferGetIOSurface(buffer)?.takeUnretainedValue(),
+              let format = Self.pixelFormats.first(where: { $0.value == CVPixelBufferGetPixelFormatType(buffer) })?.key
+        else { return }
         let width = CVPixelBufferGetWidth(buffer), height = CVPixelBufferGetHeight(buffer)
-        // Without a list of changes, all of it may have changed.
-        let dirty = Self.deliveredRects(info)?.compactMap { Self.pixels(delivered: $0, width: width, height: height) }
+        // Without a list of changes, all of it may have changed. In the first frame after a start or in
+        // another format, macOS lists nothing, although the screen can have changed meanwhile.
+        let listed = session.lastFormat == format ? Self.deliveredRects(info) : nil
+        session.lastFormat = format
+        let dirty = listed?.compactMap { Self.pixels(delivered: $0, width: width, height: height) }
             ?? [PixelRect(x: 0, y: 0, width: width, height: height)]
         onFrame?(CapturedFrame(
             surface: unsafeBitCast(surface, to: IOSurface.self), // The two types are toll-free bridged.
+            format: format,
             dirty: dirty,
             captureNanos: machNanos(info[.displayTime] as? UInt64 ?? mach_absolute_time()),
+            deliveredNanos: DispatchTime.now().uptimeNanoseconds,
             sample: sample))
     }
 
