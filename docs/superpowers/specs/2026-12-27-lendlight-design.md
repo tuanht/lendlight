@@ -2,7 +2,7 @@
 
 Dec 27, 2026 · @Tuan Ha
 
-Lendlight is a pair of small Mac apps that turn the 2019 iMac 5K into a screen for the M1 MacBook Pro or the M1 Mac mini over one Thunderbolt cable. Below, “the Mac” means whichever of those two is sending the picture. The picture skips video encoding, and the brightness keys work on the iMac too. With the picture off, the Mac’s keyboard and trackpad can control the iMac’s own desktop. The design was approved on December 27, 2026, and extended and reviewed on December 28. Nothing is built yet.
+Lendlight is a pair of small Mac apps that turn the 2019 iMac 5K into a screen for the M1 MacBook Pro or the M1 Mac mini over one Thunderbolt cable. Below, “the Mac” means whichever of those two is sending the picture. The picture skips video encoding, and the brightness keys work on the iMac too. With the picture off, the Mac’s keyboard and trackpad can control the iMac’s own desktop. The design was approved on December 27, 2026, and extended and reviewed on December 28. Everything you see of it is described in the [UI design](2026-12-28-lendlight-ui-design.md), which counts where the two differ.
 
 ## What matters most
 
@@ -113,11 +113,13 @@ If a scaled size turns out badly in Tuan’s test on the iMac, it is taken off t
 3. The first time, you click the iMac’s name on the Mac, then click **Allow** once on the iMac.
 4. Both Macs save each other’s key. The same first exchange also sets up the encryption that the keyboard and trackpad use later. From then on, plugging in the cable or waking the Macs connects them.
 
+The iMac asks only after a click on the Mac. After **Don’t Allow** or **Forget…**, the Mac waits for your next click on **Connect display** and doesn’t ask by itself.
+
 | Situation | What happens |
 | --- | --- |
 | Cable unplugged | The iMac returns to its own desktop. The Mac keeps the virtual screen for 10 seconds, then moves its windows to its other screen. With no other screen, as on a mini, it keeps the virtual one |
 | Connection lost | Noticed within 3 seconds, then retried until it works |
-| You click **Disconnect display** | The picture stays off until you click **Connect display**. The keyboard and trackpad stay shared, unless you turned that off |
+| You click **Disconnect display** | The picture stays off until you click **Connect display**. The keyboard and trackpad stay shared, unless you turned that off. A Mac with no other screen stays connected in any case, so that the iMac can bring the picture back |
 | No direct cable connection found | The menu says so and points to network settings |
 | Unknown computer connects | Refused until you click Allow on the iMac |
 
@@ -135,21 +137,21 @@ The keys need the Accessibility permission for Lendlight on the Mac. Without it,
 
 ### Following the MacBook’s automatic brightness
 
-“Follow the MacBook’s brightness” is in the menu of the Mac’s app, because the iMac’s own menu is hidden behind the picture.
+“Follow the MacBook’s brightness” is a switch in the main window of the Mac’s app, because the iMac’s own menu is hidden behind the picture.
 
 1. When you turn it on, the iMac’s app notes the iMac’s level and automatic setting on disk. Then it turns the iMac’s own automatic brightness off, because two light sensors would pull against each other.
 2. It checks that the change worked. The iMac then eases to the MacBook’s level over about a second, and does so again each time the MacBook’s level changes.
 3. When following ends, the iMac gets its earlier automatic setting back.
 
-If the app can’t turn it off, a window on the Mac shows how to turn off “Automatically adjust brightness” by hand. Its button **Show the iMac’s display settings** hides the picture and opens that page on the iMac. Following starts by itself once the setting is off.
+If the app can’t turn it off, a sheet on the main window shows how to turn off “Automatically adjust brightness” by hand. It opens by itself only right after you turn the switch on. If the problem comes up later, the window and the menu say so, and a button there opens the sheet. The sheet’s button **Show the iMac’s display settings** hides the picture and opens that page on the iMac. Following starts by itself once the setting is off.
 
 While following, a brightness key press on the iMac becomes your adjustment. It stays on top of later automatic changes and after reconnecting.
 
 | Situation | What happens |
 | --- | --- |
 | The setting is off | The iMac’s automatic brightness stays as you have it. Only you or macOS changes the iMac’s level |
-| The app can’t turn the iMac’s automatic brightness off | The instructions open, and the iMac doesn’t follow yet. The keys still work |
-| You turn the iMac’s automatic brightness on yourself while following | Following pauses, and the menu says so. The app doesn’t turn it off again until you click that line |
+| The app can’t turn the iMac’s automatic brightness off | The window and menu say so, the instructions open if you have just turned the switch on, and the iMac doesn’t follow yet. The keys still work |
+| You turn the iMac’s automatic brightness on yourself while following | Following pauses, and the window and menu say so. The app doesn’t turn it off again until you click **Follow Again** |
 | Following, and the room gets darker or brighter | Both screens change |
 | Following, and you press a key with the pointer on the MacBook | Only the MacBook changes |
 | Following, and you drag the MacBook’s brightness slider | The iMac follows, because macOS doesn’t tell the app whether you or the light sensor moved it |
@@ -166,7 +168,7 @@ While following, a brightness key press on the iMac becomes your adjustment. It 
 
 ## Keyboard and trackpad
 
-With the cable in and the display disconnected, the iMac shows its own desktop, and the MacBook’s keyboard and trackpad can control it. This is ready by itself after **Disconnect display**. A setting in the Mac’s menu, **Share keyboard and trackpad**, turns it off.
+With the cable in and the display disconnected, the iMac shows its own desktop, and the MacBook’s keyboard and trackpad can control it. This is ready by itself after **Disconnect display**. A switch in the main window of the Mac’s app, **Share keyboard and trackpad**, turns it off.
 
 ### Moving between the two
 
@@ -252,8 +254,8 @@ The iMac could show the login screen in a later version. An Apple engineer confi
 
 | Part | Runs on | Job |
 | --- | --- | --- |
-| Sender | MacBook Pro or Mac mini, macOS 14 or later | Menu bar app, virtual display and its sizes, capture, change tiles, connection, reading brightness, catching keys and trackpad movements |
-| Receiver | iMac, macOS 13 or later | Announces itself, approves the Mac, draws the full-screen picture, sets the iMac’s brightness, plays keys and movements |
+| Sender | MacBook Pro or Mac mini, macOS 14 or later | Small menu and a main window, virtual display and its sizes, capture, change tiles, connection, reading brightness, catching keys and trackpad movements |
+| Receiver | iMac, macOS 13 or later | Small menu and a main window, announces itself, approves the Mac, draws the full-screen picture, sets the iMac’s brightness, plays keys and movements |
 | Shared code | Both | Message format, tile packing, approval keys, and the rules for reconnecting, brightness, input and display sizes |
 | Link test | Both | Command-line tool for speed and delay, kept for troubleshooting |
 

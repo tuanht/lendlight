@@ -8,7 +8,9 @@
 
 **Tech Stack:** Swift 5.9 or later, Xcode 16 or later, XcodeGen, Network, ScreenCaptureKit, Metal, Compression, CryptoKit, XCTest.
 
-**Spec:** `docs/superpowers/specs/2026-12-27-lendlight-design.md`
+**Spec:** `docs/superpowers/specs/2026-12-27-lendlight-design.md`, and `docs/superpowers/specs/2026-12-28-lendlight-ui-design.md` for everything visible (“the UI design”)
+
+**UI plan:** `docs/superpowers/plans/2026-12-28-lendlight-ui-plan.md`. Its Tasks U1 to U7 are carried out inside Tasks 8 to 12, as its table says. Where it replaces a step here, the step says so.
 
 This plan covers version 1 only. The Linux sender (phase 2) gets its own plan after version 1 works.
 
@@ -73,10 +75,10 @@ Tasks keep their numbers, but Task 14 comes before Task 11: **1 to 10, 14, 11, 1
 | 1. Cable | 1, 2, 3 | Gate 1: stop and show the numbers |
 | 2. Bare picture at 2560 x 1440 | 4, 5, 6 | Gate 2: stop and show the numbers |
 | 3. Full color that keeps up | 7 | |
-| 4. Daily use | 8, 9, 10 | Gate 3: Tuan uses it as the normal screen |
+| 4. Daily use | 8 with U1; 9 with U2, U3, U4, U5; 10 with U5 step 7 | Gate 3: Tuan uses it as the normal screen |
 | 5. Display sizes | 14 | Tuan decides which scaled sizes stay |
-| 6. Brightness | 11 | |
-| 7. Keyboard and trackpad | 12, 13 | |
+| 6. Brightness | 11 with U6 | |
+| 7. Keyboard and trackpad | 12 with U7, 13 | |
 | 8. Final checks | 15 | |
 
 ## What needs the real Macs
@@ -150,8 +152,9 @@ CableCore/Tests/CableCoreTests/     one test file per source file
 linktest/main.swift                 command-line speed and delay test
 Shared/PanelBrightness.swift        the private brightness functions, used by both apps
 Shared/GestureEvent.swift           Apple's private gesture events, used by both apps
-Sender/                             virtual display, capture, menu bar app, brightness reading and keys, input capture
-Receiver/                           listener, Metal view, approval windows, brightness control, input player
+(files of the UI)                   listed in the UI plan
+Sender/                             virtual display, capture, menu and main window, brightness reading and keys, input capture
+Receiver/                           listener, Metal view, menu and main window, approval windows, brightness control, input player
 ```
 
 ---
@@ -392,7 +395,7 @@ func testResetAsksForEveryTile()          // after reset(all: 0..<9), next offer
 
 - [ ] **Step 2:** Run `swift test --package-path CableCore --filter FramePacerTests`, expected to fail to compile. Implement, then run again, expected to pass.
 - [ ] **Step 3:** Implement `PictureView`: one `bgra8Unorm` texture of 5120 x 2880, a `CAMetalLayer` with `colorspace = displayP3` and `drawableSize` 5120 x 2880. Decode tiles in parallel, upload each with `replace(region:)`, draw 1:1 with nearest sampling, and call `onPresented` from the drawable's presented handler. Reject a packet as a whole before touching the texture, so no half-frame shows. Never write into a texture that the GPU is still drawing: wait until the last draw has finished, or alternate between textures and bring each one up to date. `--verify` can't see such tearing. Use managed storage on the Intel iMac, whose GPU has its own memory.
-- [ ] **Step 4:** Implement `StreamReceiver`: listen on the direct cable, no approval yet, borderless full-screen window. Send `ack` with the frame number once the frame is presented. Control-Option-Command-D closes the window.
+- [ ] **Step 4:** Implement `StreamReceiver`: listen on the direct cable, no approval yet, borderless full-screen window. Send `ack` with the frame number once the frame is presented. Control-Option-Command-D closes the window. From Task 9 on it also sends `hideDisplay`.
 - [ ] **Step 5:** Implement `StreamSender`: one keyframe, then the dirty tiles only. Encode tiles in parallel with `DispatchQueue.concurrentPerform`. Log once a second: fps, Mbit/s, and capture-to-ack delay.
 - [ ] **Step 6:** Add `--whole-frames` (send every tile each frame) and `--verify` (once a second the sender sends a SHA-256 of the picture as it stands after that frame; the receiver compares its texture and logs `match` or `MISMATCH`).
 - [ ] **Step 7:** Write `scripts/deploy-receiver.sh`: build Release and copy to `$IMAC_HOST:~/Applications/` with `scp`. Run both apps. Expected: the virtual desktop shows on the iMac, and `--verify` prints only `match` for 60 seconds of normal use.
@@ -476,22 +479,24 @@ If Step 7 misses its target, find the slow stage before changing anything: log t
 
 ### Task 8: Discovery and approval
 
+Carry out Task U1 of the UI plan with this task.
+
 **Files:**
 - Create: `CableCore/Sources/CableCore/Identity.swift`, `Handshake.swift` (same folder), `Sender/ReceiverBrowser.swift`, `Receiver/ApprovalWindow.swift`
 - Modify: `Sender/StreamSender.swift`, `Receiver/StreamReceiver.swift`, `docs/PROTOCOL.md`
 - Test: `CableCore/Tests/CableCoreTests/HandshakeTests.swift`
 
 **Interfaces:**
-- Produces: `struct Identity { let name: String; let publicKey: Data; func sign(_ data: Data) throws -> Data; static func loadOrCreate(name: String) throws -> Identity }`, `struct TrustedPeers { func contains(_ publicKey: Data) -> Bool; mutating func add(_ publicKey: Data, name: String); mutating func remove(_ publicKey: Data) }`, `struct SessionKeys { let send: SymmetricKey; let receive: SymmetricKey }`, `struct ReceiverHandshake { var sessionKeys: SessionKeys? { get }; mutating func receive(_ m: Message, trusted: TrustedPeers, isBusy: Bool) throws -> [Action]; mutating func answer(allowed: Bool) -> [Action] }`, and `struct SenderHandshake { var sessionKeys: SessionKeys? { get }; mutating func begin() -> [Action]; mutating func receive(_ m: Message, trusted: TrustedPeers) throws -> [Action] }`, where `enum Action: Equatable { case send(Message), askUser(name: String), start, refuse(Reason) }` and `enum Reason: String { case busy, declined, badSignature, version }`
+- Produces: `struct Identity { let name: String; let publicKey: Data; func sign(_ data: Data) throws -> Data; static func loadOrCreate(name: String) throws -> Identity }`, `struct TrustedPeers { func contains(_ publicKey: Data) -> Bool; mutating func add(_ publicKey: Data, name: String); mutating func remove(_ publicKey: Data) }`, `struct SessionKeys { let send: SymmetricKey; let receive: SymmetricKey }`, `struct ReceiverHandshake { var sessionKeys: SessionKeys? { get }; mutating func receive(_ m: Message, trusted: TrustedPeers, isBusy: Bool) throws -> [Action]; mutating func answer(allowed: Bool) -> [Action] }`, and `struct SenderHandshake { var sessionKeys: SessionKeys? { get }; mutating func begin(mayAsk: Bool) -> [Action]; mutating func receive(_ m: Message, trusted: TrustedPeers) throws -> [Action] }`, where `enum Action: Equatable { case send(Message), askUser(name: String), start, refuse(Reason) }` and `enum Reason: String { case busy, declined, badSignature, version, unknown }`
 
 Keys are Ed25519 (`Curve25519.Signing`), kept in the Keychain. Messages are JSON with sorted keys:
 
-1. `hello` from the sender: `version` 1, `name`, `key`, 32-byte `nonce`, and `exchange`, a fresh `Curve25519.KeyAgreement` public key.
-2. `welcome` from the receiver: the same fields plus `width` and `height`.
+1. `hello` from the sender: `version` 1, `name`, `key`, 32-byte `nonce`, `exchange`, a fresh `Curve25519.KeyAgreement` public key, and `mayAsk`, a boolean that is true only after a click on the Mac. A missing `mayAsk` counts as false.
+2. `welcome` from the receiver: the same fields without `mayAsk`, plus `width` and `height`.
 3. `proof` from each side: a signature over `"lendlight-1" + role + sender nonce + receiver nonce + sender key + receiver key + sender exchange + receiver exchange`.
 4. `decision` from the receiver: `allowed`, `waiting`, or a refusal reason.
 
-`begin` gives the `hello` to send. After `askUser`, the receiver answers `waiting`, and `answer` takes the click in `ApprovalWindow`: **Allow** gives the `allowed` decision and `start`, **Don't Allow** gives `refuse(.declined)`. Without an open question, `answer` gives nothing.
+`begin` gives the `hello` to send. The receiver checks the proof first. Then a known key starts, an unknown key with `mayAsk` gives `askUser`, and an unknown key without it gives `refuse(.unknown)` and no window. The sender then removes that iMac from its approved ones. After `askUser`, the receiver answers `waiting`, and `answer` takes the click in `ApprovalWindow`: **Allow** gives the `allowed` decision and `start`, **Don't Allow** gives `refuse(.declined)`. Without an open question, `answer` gives nothing.
 
 `sessionKeys` is `nil` until `start`. It comes from HKDF-SHA256 over the shared secret, with both nonces as salt, sender's first, and `"lendlight-1 to receiver"` or `"lendlight-1 to sender"` as info. Only Task 12 uses it. It is here so that the handshake doesn't change after Macs have been paired.
 
@@ -510,13 +515,15 @@ func testBothSidesGetMatchingKeys()           // sender.send == receiver.receive
 ```
 
 - [ ] **Step 2:** Run `swift test --package-path CableCore --filter HandshakeTests`, expected to fail to compile. Implement, then run again, expected to pass.
-- [ ] **Step 3:** Receiver: advertise `_lendlight._tcp` with one `NWListener` per direct cable (`requiredInterface` from `DirectCable.networkInterface(for:)`). TXT record: `v=1`, `id` = first 16 hex digits of the SHA-256 of the key, `state` = `ready` or `busy`. Rebuild the listeners when `NWPathMonitor` reports a change. Keep the decoder limit at 4 KiB until `start`.
-- [ ] **Step 4:** Sender: `ReceiverBrowser` publishes `[FoundReceiver]`, where `struct FoundReceiver: Identifiable { let id: String; let name: String; let state: String; let endpoint: NWEndpoint; let interface: NWInterface }`, keeping only results seen on a direct cable. Connect with `requiredInterface` set to that interface.
-- [ ] **Step 5:** `ApprovalWindow` text: "Let “{name}” use this iMac as its display?" with buttons **Allow** and **Don't Allow**.
-- [ ] **Step 6:** Check on both Macs. Expected: the iMac is found within 2 seconds of plugging in the cable; it asks once and never again; and with the cable out and both on the same Wi-Fi, nothing is found.
+- [ ] **Step 3:** Receiver: advertise `_lendlight._tcp` with one `NWListener` per direct cable (`requiredInterface` from `DirectCable.networkInterface(for:)`). TXT record: `v=1`, `id` = first 16 hex digits of the SHA-256 of the key, `state` = `ready` or `busy`. Rebuild the listeners when `NWPathMonitor` reports a change. Report when local network access was refused (U1 step 5). Keep the decoder limit at 4 KiB until `start`.
+- [ ] **Step 4:** Sender: `ReceiverBrowser` publishes `[FoundReceiver]`, where `struct FoundReceiver: Identifiable { let id: String; let name: String; let state: String; let endpoint: NWEndpoint; let interface: NWInterface }`, keeping only results seen on a direct cable. It also reports when local network access was refused (U1 step 5). Connect with `requiredInterface` set to that interface.
+- [ ] **Step 5:** Replaced by Task U1: `ApprovalWindow` as in the UI design. It wakes the iMac's screen when it asks, and closes when the connection ends.
+- [ ] **Step 6:** Check on both Macs. Expected: the iMac is found within 2 seconds of plugging in the cable; it asks once, after a click on the Mac, and never again; and with the cable out and both on the same Wi-Fi, nothing is found.
 - [ ] **Step 7:** Add the handshake to `docs/PROTOCOL.md`. Commit: `git commit -am "Add discovery and approval"`
 
 ### Task 9: Auto-connect and the menu bar app
+
+Carry out Task U2 of the UI plan with steps 1 to 3, then U3. U4 replaces step 4, and U5 the menu in step 5.
 
 **Files:**
 - Create: `CableCore/Sources/CableCore/ConnectionPolicy.swift`, `Sender/SenderApp.swift`, `Receiver/ReceiverApp.swift`, `Receiver/dev.lendlight.receiver.agent.plist`
@@ -524,9 +531,9 @@ func testBothSidesGetMatchingKeys()           // sender.send == receiver.receive
 - Test: `CableCore/Tests/CableCoreTests/ConnectionPolicyTests.swift`
 
 **Interfaces:**
-- Produces: `struct ConnectionPolicy { enum Event { case found(id: String, trusted: Bool), lost, connected, failed, userConnect(id: String), userDisconnect, woke, otherScreens(present: Bool) }; enum Command: Equatable { case connect(id: String), disconnect, retry(after: TimeInterval), removeDisplay(after: TimeInterval), keepDisplay, none }; var isPaused: Bool; mutating func handle(_ event: Event) -> [Command] }`
+- Produces: `struct ConnectionPolicy { enum Event { case found(id: String, trusted: Bool), lost, connected, failed, userConnect(id: String), userDisconnect, woke, otherScreens(present: Bool), cancel, refused(Reason), mayCapture(Bool), captureFailed }; enum Mode { case display, input, idle }; enum Command: Equatable { case connect(id: String), disconnect, retry(after: TimeInterval), removeDisplay(after: TimeInterval), keepDisplay, use(Mode), forget(id: String), none }; var isPaused: Bool; mutating func handle(_ event: Event) -> [Command] }`
 
-Rules: retry after 0.5, 1, 2, then every 5 seconds. A lost connection removes the virtual display after 10 seconds when another screen is present, and keeps it when none is, because a mini would otherwise be left with no screen at all. `userDisconnect` while connected gives `disconnect` and removes the virtual display at once, or keeps it when there is no other screen. `isPaused` means that you disconnected the display. It is saved, so it survives sleep and a restart of the app.
+Rules: retry after 0.5, 1, 2, then every 5 seconds. A lost connection removes the virtual display after 10 seconds when another screen is present, and keeps it when none is, because a mini would otherwise be left with no screen at all. `userDisconnect` while connected gives `disconnect` and removes the virtual display at once. With no other screen, it keeps the display and gives `use(.idle)` instead, so the connection stays, and a paused Mac still connects, in `idle`. After `refused` with `declined`, `version`, `badSignature` or `unknown`, nothing is retried until `userConnect`. After `busy`, the Mac connects once the iMac is announced as `ready`. Until Screen Recording is allowed, the mode is `idle` and no virtual display is created. U2 has these rules in full, and the `mode` messages `display`, `idle`, `showDisplay` and `hideDisplay`. `isPaused` means that you disconnected the display. It is saved, so it survives sleep and a restart of the app.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -552,8 +559,8 @@ func testUnpluggingTheOtherScreenCancelsRemoval()        // .lost, then .otherSc
 
 - [ ] **Step 2:** Run `swift test --package-path CableCore --filter ConnectionPolicyTests`, expected to fail to compile. Implement, then run again, expected to pass.
 - [ ] **Step 3:** Both sides send `heartbeat` every second and drop the connection after 3 seconds of silence. On every new connection, reset the decoder and call `FramePacer.reset(all:)`, so the first frame is a keyframe.
-- [ ] **Step 4:** Sender menu (`MenuBarExtra`): one row per found iMac with its state, **Connect display** or **Disconnect display**, **Forget this iMac**, **Open at login** (`SMAppService.mainApp`), **Quit**. With no direct cable: "No cable connection found. Check Thunderbolt Bridge in Network settings."
-- [ ] **Step 5:** Receiver menu: the connected computer's name, **Disconnect display**, **Forget…**, **Open at login**, **Quit**. Here **Open at login** is a login agent (`SMAppService.agent`) with `KeepAlive` set to `SuccessfulExit: false`, so launchd also opens the app again after a crash. Its property list is `dev.lendlight.receiver.agent.plist`, with `Label` and `BundleProgram` pointing to the app's own executable, and `project.yml` copies it into the app at `Contents/Library/LaunchAgents`. A second copy exits at once with code 0. If the screen is not at 2560 x 1440, add "Set this iMac's display to Default for a sharp picture."
+- [ ] **Step 4:** Replaced by Task U4: a small menu and a main window. **Open at login** is `SMAppService.mainApp`.
+- [ ] **Step 5:** The menu, the main window and the bar over the picture are Task U5. **Disconnect display** is on the bar, not in the menu. On the iMac, **Open at login** is a login agent (`SMAppService.agent`) with `KeepAlive` set to `SuccessfulExit: false`, so launchd also opens the app again after a crash. Its property list is `dev.lendlight.receiver.agent.plist`, with `Label` and `BundleProgram` pointing to the app's own executable, and `project.yml` copies it into the app at `Contents/Library/LaunchAgents`. A second copy exits at once with code 0. launchd may watch only a copy that it started itself, so U5 step 6 checks whether the app is reopened after a crash in the session in which **Open at login** was turned on.
 - [ ] **Step 6:** Check: pull and replug the cable 20 times. Expected: each reconnect takes under 5 seconds, no crash, windows stay in place when the cable returns within 10 seconds, windows move to another screen when it doesn't and one is present, and the iMac shows its own desktop while unplugged.
 - [ ] **Step 7:** Commit: `git commit -am "Add auto-connect and menu bar apps"`
 
@@ -564,7 +571,7 @@ func testUnpluggingTheOtherScreenCancelsRemoval()        // .lost, then .otherSc
 - Modify: `Sender/StreamSender.swift`, `Sender/ScreenCapture.swift`, `Receiver/StreamReceiver.swift`
 
 **Interfaces:**
-- Produces: `status` message payload, JSON: `{"screen": "active" | "locked" | "asleep"}`
+- Produces: `status` message payload, JSON: `{"screen": "active" | "locked" | "asleep" | "noPicture"}`. `noPicture` means that Screen Recording is missing or the capture failed. The iMac then shows its own desktop and a note (U5 step 7)
 
 - [ ] **Step 1:** Sender: watch `com.apple.screenIsLocked` and `com.apple.screenIsUnlocked` (`DistributedNotificationCenter`), and `screensDidSleep` and `screensDidWake` (`NSWorkspace`). Send `status` on each change.
 - [ ] **Step 2:** Sender: while locked, connected and on mains power, hold `kIOPMAssertionTypePreventUserIdleDisplaySleep` for 10 minutes (`UserDefaults` key `lockedDisplayMinutes`), then release it. Release it at once when the charger is unplugged (`IOPSNotificationCreateRunLoopSource`), so battery use follows macOS's own sleep times. A Mac without a battery always counts as on mains power. In one published test, capture stopped about a minute after locking without this.
@@ -682,15 +689,17 @@ func testGridForLargerText()                    // 3200 x 1800: 50 x 29 tiles, a
 
 ### Task 11: Brightness
 
+Carry out Task U6 of the UI plan with steps 7, 9 and 10. It replaces the menu parts, and the setup window becomes a sheet.
+
 **Files:**
-- Create: `CableCore/Sources/CableCore/BrightnessDefaults.swift`, `BrightnessMessage.swift`, `BrightnessPolicy.swift`, `BrightnessKeyRouter.swift` (same folder), `Shared/PanelBrightness.swift`, `Sender/BrightnessSource.swift`, `Sender/BrightnessKeys.swift`, `Sender/BrightnessSetupWindow.swift`, `Receiver/BrightnessControl.swift`, `Receiver/BrightnessIndicator.swift`
+- Create: `CableCore/Sources/CableCore/BrightnessDefaults.swift`, `BrightnessMessage.swift`, `BrightnessPolicy.swift`, `BrightnessKeyRouter.swift` (same folder), `Shared/PanelBrightness.swift`, `Sender/BrightnessSource.swift`, `Sender/BrightnessKeys.swift`, `Sender/BrightnessSetupSheet.swift`, `Receiver/BrightnessControl.swift`, `Receiver/BrightnessIndicator.swift`
 - Modify: `project.yml`, `Sender/StreamSender.swift`, `Sender/SenderApp.swift`, `Receiver/StreamReceiver.swift`, `Receiver/ReceiverApp.swift`, `docs/PROTOCOL.md`
 - Test: `CableCore/Tests/CableCoreTests/BrightnessMessageTests.swift`, `BrightnessPolicyTests.swift`, `BrightnessKeyRouterTests.swift`
 
 **Interfaces:**
 - Consumes: `Message`, `WireError`, `VirtualDisplay.displayID`, the `status` message from Task 10
 - Produces:
-  - `enum BrightnessMessage: Equatable { enum Automatic: String { case on, off, unknown }; enum Following: String { case none, following, failed, paused }; case source(level: Double, byKey: Bool), noSource, step(count: Int, fine: Bool), showSettings, state(automatic: Automatic, following: Following); func encoded() -> Data; init(decoding: Data) throws }`
+  - `enum BrightnessMessage: Equatable { enum Automatic: String { case on, off, unknown }; enum Following: String { case none, following, failed, paused }; case source(level: Double, byKey: Bool), noSource, step(count: Int, fine: Bool), showSettings, hideSettings, state(automatic: Automatic, following: Following); func encoded() -> Data; init(decoding: Data) throws }`
   - `enum BrightnessDefaults { static let followMacBook = false }`
   - `struct BrightnessPolicy { enum Event { case source(level: Double, byKey: Bool), noSource, automatic(isOn: Bool), switchFailed, step(count: Int, fine: Bool, current: Double), changedOnIMac(level: Double), disconnected }; enum Command: Equatable { case save, setAutomatic(Bool), askUser, ease(to: Double, over: TimeInterval), show(Double), restore, forget }; var following: BrightnessMessage.Following { get }; private(set) var offset: Double; init(offset: Double = 0, automaticIsOn: Bool); mutating func handle(_ event: Event) -> [Command] }`
   - `struct BrightnessKeyRouter { enum Key { case up, down }; enum Modifiers { case none, shiftOption, other }; enum Decision: Equatable { case pass, passFromMacBook, step(count: Int, fine: Bool), swallow }; mutating func keyDown(_ key: Key, isRepeat: Bool, modifiers: Modifiers, pointerOnIMac: Bool) -> Decision; mutating func keyUp(_ key: Key) -> Decision }`
@@ -704,6 +713,7 @@ A level is the position of macOS's own brightness slider, from 0 to 1. Message t
 | `{"kind":"noSource"}` | Mac | Following is off, or there is no built-in screen that is on: a mini, a closed lid, or a later Linux PC. Sent once after connecting and when this becomes true |
 | `{"count":1,"fine":false,"kind":"step"}` | Mac | A brightness key was pressed with the pointer on the iMac. `count` is 1 or -1. Sent whether following is on or off |
 | `{"kind":"showSettings"}` | Mac | You clicked **Show the iMac's display settings** |
+| `{"kind":"hideSettings"}` | Both | You clicked **Show the picture again** on the Mac, or **Back to {name}** on the iMac |
 | `{"automatic":"off","following":"following","kind":"state"}` | iMac | Once after connecting, and when either value changes. `automatic` is `on`, `off`, or `unknown` when it can't be read. `following` is `none`, `following`, `failed` when automatic brightness couldn't be switched off, or `paused` when it was turned on by hand |
 
 A level outside 0 to 1, a `count` other than 1 or -1, or an unknown `kind`, `automatic` or `following` is `WireError.malformed`.
@@ -777,7 +787,7 @@ func testClosedLidKeepsTheLevel()                 // automatic off from the star
 func testOpenedLidFollowsAgain()                  // source 0.5, noSource, source 0.25: [.ease(to: 0.25, over: 1)], no second save
 func testDisconnectRestoresOnce()                 // source, disconnected: [.restore]; disconnected again: []
 func testLevelChosenAfterFollowingStays()         // source, noSource, step: [.forget, .ease, .show]; disconnected: []
-func testMessagesRoundTrip()                      // all five kinds
+func testMessagesRoundTrip()                      // all six kinds
 func testBadMessagesThrow()                       // level 1.5, level -0.1, count 40, unknown kind, automatic "maybe", not JSON
 func testPressOnTheIMacIsSwallowedToTheEnd() {
     var r = BrightnessKeyRouter()
@@ -799,7 +809,7 @@ func testOtherModifiersPass()                     // macOS uses Option or Contro
   - Record all of it in `docs/measurements.md`. If the sensor changes nothing, leave following out and keep the keys. If the switch works but System Settings doesn't show it, or automatic brightness doesn't adapt again afterwards, treat it as a `FAIL`. If the iMac's level can't be set, stop and report. Don't work around either.
 - [ ] **Step 5:** `BrightnessSource`, active only while following is on: watch the built-in screen with `PanelBrightness.observe`, plus a check once a second in case a message is missed. Send at most 20 levels a second, always the newest. Mark a change `byKey` during the second after `passFromMacBook`. Send `noSource` when the built-in screen leaves the active display list or `AppleClamshellState` on `IOPMrootDomain` becomes true. Hold back a level below 0.02 for one second first, because a closing lid can report 0 before macOS says it is closed. Send nothing while `status` is `asleep`, and the current state after waking.
 - [ ] **Step 6:** `BrightnessKeys`: a `CGEvent` tap at `.cgSessionEventTap`, `.headInsertEventTap`, `.defaultTap`, for system-defined events only (type 14, subtype 8, key codes `NX_KEYTYPE_BRIGHTNESS_UP` and `NX_KEYTYPE_BRIGHTNESS_DOWN`). Add `keyDown` and `keyUp` for codes 144 and 145 only if Step 4 showed that a keyboard sends those, because that means seeing every key typed. The pointer is on the iMac when `NSEvent.mouseLocation` is inside the `NSScreen` of `VirtualDisplay.displayID`. Task 12 adds a second case, controlling the iMac with the display off. Return `nil` from the tap for `step` and `swallow`, and do the sending outside the callback. Turn the tap on again after `.tapDisabledByTimeout`.
-- [ ] **Step 7:** The tap needs the Accessibility permission. Ask once, after the first connection, with `AXIsProcessTrustedWithOptions`. While it is missing, show **Allow brightness keys…** in the sender's menu, which opens that settings page. Keep the tap only while connected, and check `AXIsProcessTrusted()` every second: remove the tap as soon as it is false. A report to Apple describes the keyboard and mouse freezing when the permission is taken from an app whose tap is still on.
+- [ ] **Step 7:** The tap needs the Accessibility permission. Ask once, after the first connection, with `AXIsProcessTrustedWithOptions`. While it is missing, show it in the Accessibility row of the main window (U6 step 3), whose button opens that settings page. Keep the tap only while connected, and check `AXIsProcessTrusted()` every second: remove the tap as soon as it is false. A report to Apple describes the keyboard and mouse freezing when the permission is taken from an app whose tap is still on.
 - [ ] **Step 8:** `BrightnessControl` carries out the policy's commands on the iMac:
   - `save`: write the present level and automatic setting to `UserDefaults` before anything is changed. `forget` deletes them.
   - `setAutomatic(false)`: switch, then read the setting back at once and after one second. Pass `automatic(isOn: false)` when it reads off. Pass `switchFailed` when the call doesn't return 0 or it still reads on after that second. Call `setAutomatic(true)` just before, so that a late switch can't leave it off.
@@ -811,21 +821,19 @@ func testOtherModifiersPass()                     // macOS uses Option or Contro
   - Read the automatic setting once a second. Pass each change that the app didn't make to the policy, and send `state`.
   - Report a level that differs by more than 0.02 from the last one set, while no ease is running, as `changedOnIMac`.
   - Keep `offset` per sender, under its public key.
-- [ ] **Step 9:** The setting and its instructions:
-  - Sender's menu: **Follow the MacBook's brightness**, a checkmark that starts from `BrightnessDefaults.followMacBook`. On a Mac without a built-in screen it is greyed out. While it is on, the line under it depends on the newest `state`:
-    - `failed`: "Turn off automatic brightness on the iMac". A click opens the window below.
-    - `paused`: "Paused: the iMac's automatic brightness was turned on. Click to follow again." A click sends `noSource`, then `source`.
-  - `BrightnessSetupWindow` is the fallback. It opens on the Mac's own screen when `following` becomes `failed`, or when `automatic` is `unknown` as following starts. Text: "Lendlight couldn't turn off the iMac's automatic brightness. On the iMac, open System Settings, choose Displays, and turn off “Automatically adjust brightness”. Otherwise both Macs would try to set the iMac's brightness." Buttons: **Show the iMac's display settings** and **Not now**. It closes by itself when `automatic` becomes `off`. On `unknown`, it adds "Lendlight can't check this setting" and a **Done** button.
-  - Turning the setting off sends `noSource`. If the iMac's automatic brightness was turned off by hand through the window, the menu then shows once: "You can turn the iMac's automatic brightness on again."
-  - Receiver, on `showSettings`: hide the picture window, open the Displays page of System Settings, and float a small **Back to {name}** button. The picture returns on that button, or when automatic brightness goes off.
+- [ ] **Step 9:** The setting and its instructions. The UI design has the texts:
+  - Sender's main window: **Follow the MacBook's brightness**, a switch that starts from `BrightnessDefaults.followMacBook`. On a Mac without a built-in screen it is greyed out. The line under it depends on the newest `state`, as `FollowSituation` in U6 says. **Show How…** opens the sheet below. **Follow Again** sends `noSource`, then `source`.
+  - `BrightnessSetupSheet` is the fallback, a sheet on the main window (U6 step 4). It opens by itself only right after the switch was turned on, when `following` becomes `failed` or `automatic` is `unknown`. It closes by itself when `automatic` becomes `off`.
+  - Turning the setting off sends `noSource`. If the iMac's automatic brightness was turned off by hand through the sheet, the line under the switch says that it can be turned on again, until the window closes.
+  - Receiver, on `showSettings`: hide the picture window, open the Displays page of System Settings, and float a small **Back to {name}** button. The picture returns on that button, on `hideSettings`, or when automatic brightness goes off.
   - `StreamReceiver` passes `disconnected` to the policy at once after `goodbye` or a **Disconnect display** click, and 10 seconds after a lost connection unless the same sender comes back. If another sender connects within those 10 seconds, pass `disconnected` first.
 - [ ] **Step 10:** `BrightnessIndicator`: a sun symbol and 16 segments, low in the middle of the iMac's screen, for one second after `show`. Draw it in its own layer above the picture, so that `--verify` still prints `match`.
 - [ ] **Step 11:** Check each and record the result in `docs/measurements.md`:
   - New installation, nothing changed in settings: the iMac keeps adapting by itself, its automatic setting is never touched, and no `source` is sent. Check this with the mini too.
   - Following off, pointer on the iMac, both keys, pressed and held: the iMac moves within 0.2 seconds and shows the indicator, and the MacBook's level does not change. Repeat with the iMac's automatic brightness on and off, and on the mini with an external keyboard.
   - Turn following on with the iMac's automatic brightness on: it goes off by itself, System Settings on the iMac shows that, and the iMac eases to the MacBook's level. Turn following off: it is on again, and the iMac adapts to the room.
-  - Fallback, with a debug flag that makes `setAutomatic` fail: the instructions open and the iMac doesn't follow. The button brings up the iMac's Displays page. Turn the switch off there: the picture returns and following starts, without another click.
-  - While following, turn the iMac's automatic brightness on by hand: following pauses within 2 seconds, the menu says why, and the switch stays on. Click the line: following starts again.
+  - Fallback, with a debug flag that makes `setAutomatic` fail: turn the switch on, and the sheet opens and the iMac doesn't follow. The button brings up the iMac's Displays page. Turn the switch off there: the picture returns and following starts, without another click.
+  - While following, turn the iMac's automatic brightness on by hand: following pauses within 2 seconds, the window and menu say why, and the iMac's setting stays on. Click **Follow Again**: following starts again.
   - Following: shine a light on the MacBook's sensor, then cover it. The iMac follows within 2 seconds, with no jump or flicker.
   - Following: put both screens side by side at 25%, 50%, 75% and 100% with a white window. Record whether they look alike.
   - Following, pointer on the MacBook, both keys: the iMac does not change.
@@ -834,13 +842,15 @@ func testOtherModifiersPass()                     // macOS uses Option or Contro
   - Following: close the MacBook's lid. The iMac does not go dark, and its automatic brightness is on again if it was on before.
   - Turn the Accessibility permission off while connected, with a remote login open in case input stops. Keyboard and mouse still work, and the iMac still follows.
   - Lock the Mac and press the keys. This is a finding, not a pass or fail.
-- [ ] **Step 12:** Add the five messages to `docs/PROTOCOL.md`. Commit: `git commit -am "Add brightness keys and optional following"`
+- [ ] **Step 12:** Add the six messages to `docs/PROTOCOL.md`. Commit: `git commit -am "Add brightness keys and optional following"`
 
 ---
 
 ## Milestone 7: keyboard and trackpad
 
 ### Task 12: Share the keyboard and trackpad
+
+Carry out Task U7 of the UI plan with steps 6 to 8. It replaces the menu parts and the panel's layout.
 
 **Files:**
 - Create: `CableCore/Sources/CableCore/InputDefaults.swift`, `InputEvent.swift`, `SealedInput.swift`, `EdgeCrossing.swift`, `InputRouter.swift`, `HeldInput.swift`, `RemotePointer.swift`, `KeyMap.swift`, `FeelReport.swift` (same folder), `Sender/InputCapture.swift`, `Sender/ControlPanel.swift`, `Receiver/InputPlayer.swift`
@@ -864,22 +874,23 @@ func testOtherModifiersPass()                     // macOS uses Option or Contro
   - `enum KeyMap { static func usage(forKeyCode: UInt16) -> UInt32?; static func keyCode(forUsage: UInt32) -> UInt16? }`
   - `struct FeelReport { init(sent: [InputPacket], played: [InputPacket], playedAt: [UInt64]); var missing: Int; var outOfOrder: Int; var distanceError: Double; var unevenness99: TimeInterval }`
   - On `TrustedPeers`: `func mayControl(_ publicKey: Data) -> Bool?; mutating func setMayControl(_ allowed: Bool, _ publicKey: Data)`. `nil` means never asked.
-  - On `ConnectionPolicy`: `init(sharesInput: Bool = false)`, `Event.sharing(isOn: Bool)`, `enum Mode { case display, input, idle }`, `Command.use(Mode)`
+  - On `ConnectionPolicy`: `init(sharesInput: Bool = false)`, `Event.sharing(isOn: Bool)`. `Mode` and `Command.use(Mode)` are there since Task 9
 
 **Connection.** The cable carries either the picture or the input, never both. `ConnectionPolicy` keeps the Task 9 rules while sharing is off. With sharing on:
 
 - `userDisconnect` while connected gives `use(.input)` and removes the virtual display at once, or `keepDisplay` with no other screen. The connection stays.
 - While `isPaused`, a trusted iMac is still connected to, and `connected` gives `use(.input)`. It never gives `use(.display)`.
 - `userConnect` gives `use(.display)`.
-- `sharing(isOn: false)` while paused gives `disconnect`, as in Task 9.
+- `sharing(isOn: false)` while paused gives `disconnect`, as in Task 9, or `use(.idle)` with no other screen.
 
-Message type `mode` carries JSON with sorted keys, only after `start`:
+Message type `mode` carries JSON with sorted keys, only after `start`. `display`, `idle`, `showDisplay` and `hideDisplay` are there since Task 9 (`ModeMessage`). This task adds `input` and `state`:
 
 | Message | From | Meaning |
 |---|---|---|
 | `{"kind":"display"}`, `{"kind":"input"}`, `{"kind":"idle"}` | Mac | What the connection is used for now. Before `input`, the sender stops capture and drops frames it hasn't sent |
 | `{"input":"ready","kind":"state"}` | iMac | Answer to `input`, sent once the picture is hidden: `ready`, `asking`, `refused`, `stopped` (from the iMac's menu) or `noPermission`. The sender takes no input until `ready` |
 | `{"kind":"showDisplay"}` | iMac | You chose **Show {name}'s screen** in the iMac's menu |
+| `{"kind":"hideDisplay"}` | iMac | You disconnected the display on the iMac. The Mac handles it like `userDisconnect` |
 
 **Input on the wire.** Message type `input` holds one sealed `InputPacket`: event kind `UInt8`, sequence `UInt32`, sender's time in nanoseconds `UInt64`, then the fields in the order above, little-endian. Keys are USB usage codes, page in the upper 16 bits, so a Linux sender can use the same messages. A packet is at most 256 bytes. An unknown kind, a value that isn't finite or leftover bytes is `WireError.malformed`, and `input` before `ready` closes the connection.
 
@@ -971,13 +982,13 @@ func testDisplayApprovalDoesNotAllowInput()       // add(key): contains is true,
   - On `enter`, and every 30 seconds of use, call `IOPMAssertionDeclareUserActivity`, which also wakes the screen. The sender does the same, so that it doesn't lock while you work on the iMac. Answer each packet with `played`.
 - [ ] **Step 6:** Secure input: on switching over, and every half second while controlling, check `IsSecureEventInputEnabled()`. If it is on, activate the sender and make `ControlPanel` key, which takes the focus from the password field. If it is still on after half a second, the panel says "A password field on this Mac is holding the keyboard. The trackpad works, but typing doesn't reach the iMac." Keys that macOS withholds can't be caught.
 - [ ] **Step 7:** Permission and approval:
-  - The first `input` from a sender whose `mayControl` is `nil` gives `asking` and this window on the iMac: "Let “{name}” control this iMac with its keyboard and trackpad? It will be able to type and click in every app here." Buttons **Allow** and **Don't Allow**. The choice is saved with the key. **Don't Allow** is not asked again until you use **Allow {name} to control this iMac** in the iMac's menu.
-  - The iMac needs Accessibility to post events. Ask after **Allow**, with `AXIsProcessTrustedWithOptions`. Until it is given, answer `noPermission`, and the sender's menu says "Allow Lendlight Display under Accessibility on the iMac".
+  - The first `input` from a sender whose `mayControl` is `nil` gives `asking` and this window on the iMac: "Let “{name}” control this iMac with its keyboard and trackpad? It will be able to type and click in every app here." Buttons **Allow** and **Don't Allow**. The choice is saved with the key. **Don't Allow** is not asked again until you turn on **Allow it to control this iMac** in the iMac's window.
+  - The iMac needs Accessibility to post events. Ask after **Allow**, with `AXIsProcessTrustedWithOptions`. Until it is given, answer `noPermission`, and the sender's window and menu say so, as in the UI design.
   - On the sender, the permission from Task 11 step 7 covers this too. From macOS 27.3 it is under System & App Protection Override, and one developer found that the narrower **Choose Apps** isn't enough. If `AXIsProcessTrustedWithOptions` shows no prompt, open that settings page and show the steps in a window.
-- [ ] **Step 8:** Menus and panel:
-  - Sender: **Share keyboard and trackpad**, a checkmark that starts from `InputDefaults.share`. Under it, while the display is off: "Push the pointer through the {side} edge, or press Control-Option-Command-K".
+- [ ] **Step 8:** Windows, menus and panel, as in U7:
+  - Sender: **Share keyboard and trackpad** is a switch in the main window that starts from `InputDefaults.share`, with a line under it. The menu gets **Control iMac** while the display is off and the iMac is `ready`.
   - `ControlPanel`: a small floating window on the MacBook, "Controlling {iMac}. Control-Option-Command-K brings you back.", shown while controlling.
-  - Receiver: **Show {name}'s screen**, and the checkmark **Allow {name} to control this iMac**. The menu bar icon changes while a sender is in control.
+  - Receiver: **Show {name}'s screen** is in the menu since Task 9, and **Stop {name} controlling this iMac** joins it while a sender is in control. **Allow it to control this iMac** is a switch in the window. The menu bar icon changes while a sender is in control.
   - In input mode the iMac follows its own sleep settings: release the display assertion from Task 10 step 4, and ignore the sender's `asleep`.
   - In input mode the sender sends no brightness levels. The iMac passes `disconnected` to `BrightnessPolicy` when `mode` leaves `display`, and shows `BrightnessIndicator` in a small window of its own.
   - With no other screen on the sender, control starts at once after `ready`. There, the shortcut connects the display again instead of giving the input back to a Mac without a screen.
@@ -995,7 +1006,7 @@ func testDisplayApprovalDoesNotAllowInput()       // add(key): contains is true,
   - The iMac's own mouse and keyboard, used while controlling and during a drag.
   - Brightness keys while controlling, with following on and off before the disconnect: only the iMac changes.
   - Mac mini, with and without a monitor. MacBook on battery and in Low Power Mode.
-  - The iMac denies control: no input arrives, and the sender's menu says so. A display-only approval gives no input.
+  - The iMac denies control: no input arrives, and the sender's window says so. A display-only approval gives no input.
 - [ ] **Step 10:** Add `mode`, `input`, the encryption and the approval to `docs/PROTOCOL.md`. Commit: `git commit -am "Share the keyboard and trackpad while the display is off"`
 
 **Pass condition:** the trackpad targets in the design's "How we'll know it works" table. Until they pass on the MacBook, sharing stays off in the released app and the README doesn't promise it.
@@ -1067,9 +1078,9 @@ func testGestureRoundTrip()                       // every kind and phase; an am
 
 The design and this plan were reviewed together on December 28, 2026. Work through one milestone at a time, and start a new session for each, so it begins with a clear head. The superpowers plugin must be installed in Claude Code. Say:
 
-> Use superpowers:subagent-driven-development to carry out docs/superpowers/plans/2026-12-27-lendlight-plan.md, Milestone 1 only. Read the design in docs/superpowers/specs and docs/measurements.md first. Check the open points under "Before you start" that Milestone 1 needs, and tell me if one fails. Work on a branch named milestone-1 and push nothing. Stop at Gate 1 and show me the numbers.
+> Use superpowers:subagent-driven-development to carry out docs/superpowers/plans/2026-12-27-lendlight-plan.md, Milestone 1 only. Read the design in docs/superpowers/specs and docs/measurements.md first. Check the open points under "Before you start" that Milestone 1 needs, and tell me if one fails. Work and commit on master, with no other branch, and push nothing. Stop at Gate 1 and show me the numbers.
 
-Repeat for each milestone in the order above, each on its own branch. Merge a milestone into `master` when Tuan agrees, so that the next one starts from it. Stop at every gate.
+Repeat for each milestone in the order above, always on `master`. Stop at every gate.
 
 ## Open questions
 
