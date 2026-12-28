@@ -4,10 +4,11 @@ import XCTest
 final class InputEventTests: XCTestCase {
     private static let step = ScrollStep(lineX: -1, lineY: 3, pointX: 0.5, pointY: -12.25, fixedX: 0.125, fixedY: -1.75,
                                          isContinuous: true, phase: .changed, momentum: .none)
+    private static let gesture = GestureStep(kind: .swipeSideways, phase: .changed, amount: 0.25, velocityX: -1.5, velocityY: 1)
     private static let events: [InputEvent] = [
         .enter(edge: .right, position: 0.375), .move(dx: 0.25, dy: -1.5), .button(number: 2, isDown: true, clickCount: 3),
         .scroll(step), .key(usage: 0x0700E3, isDown: true, isRepeat: false), .releaseAll, .alive, .played(sequence: .max),
-        .pushedBack(position: 0.625), .stopped,
+        .pushedBack(position: 0.625), .stopped, .gesture(gesture),
     ]
 
     func testSharingDefault() { XCTAssertTrue(InputDefaults.share) }
@@ -16,6 +17,7 @@ final class InputEventTests: XCTestCase {
         XCTAssertEqual(InputDefaults.push, 20)
         XCTAssertEqual(InputDefaults.aliveEvery, 0.1)
         XCTAssertEqual(InputDefaults.silence, 0.4)
+        XCTAssertEqual(InputDefaults.gestures, [])
     }
 
     func testEventsRoundTrip() throws {
@@ -40,6 +42,22 @@ final class InputEventTests: XCTestCase {
         }
     }
 
+    func testGestureRoundTrip() throws {
+        for kind in [GestureKind.magnify, .rotate, .smartMagnify, .swipeSideways, .swipeUpDown, .spread] {
+            for phase in [GesturePhase.none, .mayBegin, .began, .changed, .ended, .cancelled] {
+                let step = GestureStep(kind: kind, phase: phase, amount: -0.375, velocityX: 1234.5, velocityY: -0.1)
+                XCTAssertEqual(try decoded(.gesture(step)), .gesture(step))
+            }
+        }
+        for bad in [Double.nan, .signalingNaN, .infinity, -.infinity, .greatestFiniteMagnitude, -1e300, 1_000_001] {
+            for step in [GestureStep(kind: .magnify, phase: .changed, amount: bad, velocityX: 0, velocityY: 0),
+                         GestureStep(kind: .magnify, phase: .changed, amount: 0, velocityX: bad, velocityY: 0),
+                         GestureStep(kind: .magnify, phase: .changed, amount: 0, velocityX: 0, velocityY: bad)] {
+                assertMalformed(InputPacket(sequence: 1, nanos: 2, event: .gesture(step)).encoded(), "\(step)")
+            }
+        }
+    }
+
     /// The wire format in full, because another program has to be able to send it.
     func testLayout() {
         let head: [UInt8] = [4, 3, 2, 1, 8, 7, 6, 5, 4, 3, 2, 1]
@@ -52,6 +70,8 @@ final class InputEventTests: XCTestCase {
             (.played(sequence: 0x0A0B_0C0D), [8] + head + [0x0D, 0x0C, 0x0B, 0x0A]),
             (.pushedBack(position: 0), [9] + head + [0, 0, 0, 0, 0, 0, 0, 0]),
             (.stopped, [10] + head),
+            (.gesture(Self.gesture), [11] + head + [3, 3, 0, 0, 0, 0, 0, 0, 0xD0, 0x3F, 0, 0, 0, 0, 0, 0, 0xF8, 0xBF,
+                                                    0, 0, 0, 0, 0, 0, 0xF0, 0x3F]),
         ]
         for (event, bytes) in expected {
             let packet = InputPacket(sequence: 0x0102_0304, nanos: 0x0102_0304_0506_0708, event: event)
@@ -71,7 +91,7 @@ final class InputEventTests: XCTestCase {
             for count in 0 ..< good.count { assertMalformed(good.prefix(count), "\(count) bytes of \(event)") }
         }
         let alive = InputPacket(sequence: 1, nanos: 2, event: .alive).encoded()
-        for kind in [0, 11, 255] as [UInt8] { assertMalformed(changing(alive, at: 0, to: kind), "kind \(kind)") }
+        for kind in [0, 12, 255] as [UInt8] { assertMalformed(changing(alive, at: 0, to: kind), "kind \(kind)") }
         assertMalformed(alive + Data(count: 300), "more than 256 bytes")
         assertMalformed(Data(count: 257), "more than 256 bytes")
 
@@ -80,6 +100,9 @@ final class InputEventTests: XCTestCase {
             assertMalformed(changing(scroll, at: 54, to: phase), "phase \(phase)")
             assertMalformed(changing(scroll, at: 55, to: phase), "momentum \(phase)")
             assertMalformed(changing(scroll, at: 53, to: phase), "isContinuous \(phase)")
+            let gesture = InputPacket(sequence: 1, nanos: 2, event: .gesture(Self.gesture)).encoded()
+            assertMalformed(changing(gesture, at: 13, to: phase), "gesture kind \(phase)")
+            assertMalformed(changing(gesture, at: 14, to: phase), "gesture phase \(phase)")
         }
         let enter = InputPacket(sequence: 1, nanos: 2, event: .enter(edge: .left, position: 0)).encoded()
         assertMalformed(changing(enter, at: 13, to: 4), "edge 4")
@@ -116,7 +139,7 @@ final class InputEventTests: XCTestCase {
     func testRandomBytesNeverCrash() {
         for _ in 0 ..< 20_000 {
             var bytes = Data((0 ..< Int.random(in: 0 ... 70)).map { _ in UInt8.random(in: 0 ... 255) })
-            if !bytes.isEmpty { bytes[0] = UInt8.random(in: 0 ... 11) }
+            if !bytes.isEmpty { bytes[0] = UInt8.random(in: 0 ... 12) }
             if let packet = try? InputPacket(decoding: bytes) { XCTAssertEqual(packet.encoded(), bytes) }
         }
     }
@@ -136,6 +159,7 @@ final class InputEventTests: XCTestCase {
             (.button(number: 73, isDown: true, clickCount: 73), "button"), (.scroll(Self.step), "scroll"),
             (.key(usage: 734, isDown: true, isRepeat: true), "key"), (.releaseAll, "releaseAll"), (.alive, "alive"),
             (.played(sequence: 734), "played"), (.pushedBack(position: 0.734), "pushedBack"), (.stopped, "stopped"),
+            (.gesture(GestureStep(kind: .rotate, phase: .changed, amount: 0.734, velocityX: 734, velocityY: -734.5)), "gesture"),
         ]
         for (event, kind) in events {
             let packet = InputPacket(sequence: 734, nanos: 734, event: event)

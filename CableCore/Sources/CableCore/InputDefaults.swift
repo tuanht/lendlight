@@ -9,4 +9,7 @@ public enum InputDefaults {
     public static let aliveEvery: TimeInterval = 0.1
     /// Without a word for this long, the other side counts as gone.
     public static let silence: TimeInterval = 0.4
+    /// The gestures that the Mac sends. A kind gets in only after it has passed the test on both Macs: it follows the fingers
+    /// and never gets stuck.
+    public static let gestures: Set<GestureKind> = []
 }

@@ -29,6 +29,31 @@ public struct ScrollStep: Equatable, Sendable {
     }
 }
 
+public enum GestureKind: UInt8, Sendable {
+    case magnify, rotate
+    /// A double tap with two fingers. It is a single step, so `GestureEvent.read` has to report it with the phase `none`,
+    /// whatever phase macOS puts on it. `GesturePhases` drops it with any other.
+    case smartMagnify
+    case swipeSideways, swipeUpDown, spread
+}
+
+/// One event of a gesture on the trackpad.
+public struct GestureStep: Equatable, Sendable {
+    public let kind: GestureKind
+    public let phase: GesturePhase
+    /// Positive for right, up, zoom in and spread apart, whatever the version of macOS.
+    public let amount: Double
+    public let velocityX, velocityY: Double
+
+    public init(kind: GestureKind, phase: GesturePhase, amount: Double, velocityX: Double, velocityY: Double) {
+        self.kind = kind
+        self.phase = phase
+        self.amount = amount
+        self.velocityX = velocityX
+        self.velocityY = velocityY
+    }
+}
+
 public enum ScreenEdge: UInt8, Sendable {
     case left, right, top, bottom
 
@@ -63,6 +88,7 @@ public enum InputEvent: Equatable, Sendable {
     case pushedBack(position: Double)
     /// From the iMac: its user ended control.
     case stopped
+    case gesture(GestureStep)
 }
 
 extension InputEvent: WithoutContent {
@@ -78,6 +104,7 @@ extension InputEvent: WithoutContent {
         case .played: "played"
         case .pushedBack: "pushedBack"
         case .stopped: "stopped"
+        case .gesture: "gesture"
         }
     }
 }
@@ -152,6 +179,13 @@ public struct InputPacket: Equatable, Sendable {
             put(position)
         case .stopped:
             start(10)
+        case .gesture(let step):
+            start(11)
+            put(step.kind.rawValue)
+            put(step.phase.rawValue)
+            put(step.amount)
+            put(step.velocityX)
+            put(step.velocityY)
         }
         return bytes
     }
@@ -203,6 +237,9 @@ public struct InputPacket: Equatable, Sendable {
         case 8: event = .played(sequence: try get())
         case 9: event = .pushedBack(position: try position())
         case 10: event = .stopped
+        case 11:
+            event = .gesture(GestureStep(kind: try value(), phase: try value(), amount: try distance(),
+                                         velocityX: try distance(), velocityY: try distance()))
         default: throw WireError.malformed
         }
         guard rest.isEmpty else { throw WireError.malformed }
