@@ -6,8 +6,8 @@ import os
 /// The handshake of one connection, until the iMac allows it or not.
 final class SenderApproval: @unchecked Sendable {
     enum Outcome {
-        /// With the pixels of the iMac's panel.
-        case allowed(Peer, panel: PixelSize)
+        /// With the pixels of the iMac's panel, and the keys of this connection for `InputLine`.
+        case allowed(Peer, panel: PixelSize, keys: SessionKeys)
         /// The iMac, once it proved its key.
         case refused(Reason, by: Peer?)
         /// Another computer answered than the announced one, and learned only the content of the `hello`.
@@ -115,7 +115,9 @@ final class SenderApproval: @unchecked Sendable {
                 connection.send(content: message.encoded(), completion: .idempotent)
             case .start:
                 // Always there after the proof.
-                if let peer = handshake.peer, let panel = handshake.panel { finish(.allowed(peer, panel: panel)) }
+                if let peer = handshake.peer, let panel = handshake.panel, let keys = handshake.sessionKeys {
+                    finish(.allowed(peer, panel: panel, keys: keys))
+                }
             case .refuse(let reason):
                 finish(.refused(reason, by: handshake.peer))
             case .askUser:

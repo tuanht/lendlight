@@ -22,6 +22,8 @@ final class SenderChannel: @unchecked Sendable {
     var onBrightness: ((BrightnessMessage) -> Void)?
     /// The iMac's app is so old that it doesn't say what it knows. Called with false if it does later.
     var onOutdated: ((Bool) -> Void)?
+    /// The iMac's answer after `wantsInput`, and again when it changes.
+    var onReadiness: ((InputReadiness) -> Void)?
     /// The connection ended, and why. Never after `close`.
     var onEnd: ((String) -> Void)?
 
@@ -29,6 +31,8 @@ final class SenderChannel: @unchecked Sendable {
         var hasEnded = false
         var lastFrame: UInt32 = 0
         var onAck: ((UInt32, UInt64) -> Void)?
+        var isForInput = false
+        var onInput: ((InputPacket, UInt64) -> Void)?
     }
     private let state = OSAllocatedUnfairLock(uncheckedState: State())
 
@@ -47,16 +51,22 @@ final class SenderChannel: @unchecked Sendable {
     private var isOutdated = false
     /// What the iMac was told last. Before the first one, it takes no `brightness` messages.
     private var mode: ModeMessage?
+    /// The only one for this connection, whatever its mode is.
+    private let input: InputLine
+    private var readiness: InputReadiness?
+    /// The iMac heard of the mode `input` in this connection, so it may answer.
+    private var hasAskedForInput = false
     /// Said goodbye, and waits for the iMac to close the connection.
     private var isLeaving = false
     private var silence = Silence(from: 0)
     private var timer: DispatchSourceTimer?
 
     /// `connection` is ready.
-    init(_ connection: NWConnection, to iMac: Peer, panel: PixelSize) {
+    init(_ connection: NWConnection, to iMac: Peer, panel: PixelSize, keys: SessionKeys) {
         self.connection = connection
         self.iMac = iMac
         self.panel = panel
+        input = InputLine(keys)
     }
 
     var hasEnded: Bool { state.withLockUnchecked { $0.hasEnded } }
@@ -117,6 +127,7 @@ final class SenderChannel: @unchecked Sendable {
             defer {
                 state.hasEnded = true
                 state.onAck = nil
+                state.onInput = nil
             }
             return !state.hasEnded
         }
@@ -151,24 +162,30 @@ final class SenderChannel: @unchecked Sendable {
     /// Returns the number of bytes. `onSent` gets the time when the last of them was handed to the network.
     @discardableResult
     func transmit(_ message: Message, onSent: ((UInt64) -> Void)? = nil) -> Int {
-        let header = message.encodedHeader, payload = message.payload
-        network.async { [self] in
-            guard !hasEnded else { return }
-            // It was meant for the connection before this one. The iMac would close this one.
-            if message.type == .brightness, !takesBrightness { return }
-            unsent.append((header, false, nil))
-            for start in Swift.stride(from: payload.startIndex, to: payload.endIndex, by: Self.partSize) {
-                unsent.append((payload[start ..< min(start + Self.partSize, payload.endIndex)], false, nil))
-            }
-            unsent[unsent.count - 1].onSent = onSent
-            unsent[unsent.count - 1].endsMessage = true
-            sendParts()
-            if message.type == .mode, let mode = try? ModeMessage(decoding: payload) {
-                self.mode = mode
-                tellBrightnessReady()
-            }
+        let header = message.encodedHeader
+        network.async { self.queue(message, header, onSent) }
+        return header.count + message.payload.count
+    }
+
+    /// On `network`.
+    private func queue(_ message: Message, _ header: Data, _ onSent: ((UInt64) -> Void)? = nil) {
+        guard !hasEnded else { return }
+        let payload = message.payload
+        // It was meant for the connection before this one. The iMac would close this one.
+        if message.type == .brightness, !takesBrightness { return }
+        unsent.append((header, false, nil))
+        for start in Swift.stride(from: payload.startIndex, to: payload.endIndex, by: Self.partSize) {
+            unsent.append((payload[start ..< min(start + Self.partSize, payload.endIndex)], false, nil))
         }
-        return header.count + payload.count
+        unsent[unsent.count - 1].onSent = onSent
+        unsent[unsent.count - 1].endsMessage = true
+        sendParts()
+        if message.type == .mode, let mode = try? ModeMessage(decoding: payload) {
+            self.mode = mode
+            readiness = nil
+            tellBrightnessReady()
+            useInputMode()
+        }
     }
 
     private func sendParts() {
@@ -223,8 +240,23 @@ final class SenderChannel: @unchecked Sendable {
             onAck?(number, time)
         case .mode:
             let request = try ModeMessage(decoding: message.payload)
-            guard request == .showDisplay || request == .hideDisplay else { throw WireError.malformed }
-            onRequest?(request)
+            switch request {
+            case .showDisplay, .hideDisplay:
+                onRequest?(request)
+            case .state(let readiness):
+                guard hasAskedForInput else { throw WireError.malformed }
+                // It can cross with another mode of this Mac.
+                guard mode == .input else { return }
+                self.readiness = readiness
+                onReadiness?(readiness)
+            case .display, .idle, .input:
+                throw WireError.malformed
+            }
+        case .input:
+            guard hasAskedForInput else { throw WireError.malformed }
+            let packet = try input.open(message.payload)
+            guard packet.event.isFrom(.receiver) else { throw WireError.malformed }
+            state.withLockUnchecked { $0.onInput }?(packet, time)
         case .goodbye:
             end("Lendlight Display was quit")
         case .status:
@@ -237,6 +269,7 @@ final class SenderChannel: @unchecked Sendable {
                 onOutdated?(false)
             }
             tellBrightnessReady()
+            useInputMode()
         case .brightness:
             let brightness = try BrightnessMessage(decoding: message.payload)
             switch brightness {
@@ -249,6 +282,65 @@ final class SenderChannel: @unchecked Sendable {
         default:
             throw WireError.malformed
         }
+    }
+
+    // MARK: Input
+
+    var isForInput: Bool { state.withLockUnchecked { $0.isForInput } }
+
+    /// Whether the connection is for the keyboard and trackpad while there is no picture. An older iMac app never hears of it,
+    /// because it would close the connection.
+    func wantsInput(_ isOn: Bool) {
+        state.withLockUnchecked { $0.isForInput = isOn }
+        network.async { self.useInputMode() }
+    }
+
+    /// Changes between `idle` and `input`. The picture has to end first, which `SenderPicture` tells the iMac with `idle`.
+    private func useInputMode() {
+        guard !hasEnded else { return }
+        let isForInput = isForInput
+        if isForInput, mode == .idle, features?.input == true {
+            hasAskedForInput = true
+            use(.input)
+        } else if !isForInput, mode == .input {
+            use(.idle)
+        }
+    }
+
+    /// Goes out before whatever still waits for `network`, such as a `display` and its frames.
+    private func use(_ mode: ModeMessage) {
+        let message = Message(type: .mode, payload: mode.encoded())
+        queue(message, message.encodedHeader)
+    }
+
+    /// Called on `network` with each packet of the iMac and the time when it arrived. Nil stops that. It must not wait.
+    func setOnInput(_ onInput: ((InputPacket, UInt64) -> Void)?) {
+        state.withLockUnchecked { if !$0.hasEnded || onInput == nil { $0.onInput = onInput } }
+    }
+
+    /// Returns at once. The event goes out in a message of its own, unless the iMac takes no input now. `nanos` is the time of
+    /// the event. `onSent` gets the packet, and the time when it was handed to the network.
+    func send(_ event: InputEvent, nanos: UInt64, onSent: ((InputPacket, UInt64) -> Void)? = nil) {
+        network.async { [self] in
+            guard !hasEnded, mode == .input, readiness == .ready else { return }
+            do {
+                let (packet, message) = try input.seal(event, nanos: nanos)
+                sendAtOnce(message)
+                onSent?(packet, DispatchTime.now().uptimeNanoseconds)
+            } catch {
+                end("cannot encrypt the input")
+            }
+        }
+    }
+
+    /// Without the limit for parts under way, because an event must not wait for the one before it.
+    private func sendAtOnce(_ message: Message) {
+        guard unsent.isEmpty, !isInMessage else {
+            return unsent.append((message.encoded(), true, nil))
+        }
+        connection.send(content: message.encoded(), completion: .contentProcessed { [weak self] error in
+            if let error { self?.end("\(error)") }
+        })
     }
 
     private var takesBrightness: Bool { features?.brightness == true && mode != nil }

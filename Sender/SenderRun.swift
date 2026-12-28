@@ -15,6 +15,10 @@ final class SenderRun: @unchecked Sendable {
         var ask = false
         /// Ends the run by itself.
         var seconds: Double?
+        /// The connection stays while the display is disconnected, for the keyboard and trackpad.
+        var sharesInput = InputDefaults.share
+        /// Starts as if the user had disconnected the display, whatever `settings` say.
+        var startsPaused = false
     }
 
     /// Everything that the menu and the window show.
@@ -50,12 +54,24 @@ final class SenderRun: @unchecked Sendable {
         case asleep(Bool)
     }
 
+    /// For controlling the iMac, in the order in which it happens. Without `Options.sharesInput`, only `screenOff` comes.
+    enum InputLink {
+        /// The iMac's answer to this Mac, which wants to control it. Only after `ready` does `channel` take input.
+        case answer(InputReadiness, SenderChannel)
+        /// The connection ended, or carries something else now.
+        case ended
+        /// This Mac is locked or its screens sleep, or neither of the two any more.
+        case screenOff(Bool)
+    }
+
     private static let pausedKey = "isPaused"
 
     /// Called on a queue of its own whenever something changed.
     var onChange: ((Status) -> Void)?
     /// Called on the same queue. Set it before `start`.
     var onBrightness: ((BrightnessEvent) -> Void)?
+    /// Called on the same queue. Set it before `start`.
+    var onInput: ((InputLink) -> Void)?
 
     private let options: Options
     private let settings: UserDefaults?
@@ -81,6 +97,7 @@ final class SenderRun: @unchecked Sendable {
     private var wakeObserver: NSObjectProtocol?
     private var screen = MacScreen()
     private var sleepCheck = SleepCheck()
+    private var isLocked = false
     private let lockedDisplay = PowerAssertion(.display, reason: "Lendlight shows the lock screen on the iMac")
     private var lastReport = ""
 
@@ -89,7 +106,8 @@ final class SenderRun: @unchecked Sendable {
         self.options = options
         self.credentials = credentials
         self.settings = settings
-        policy = ConnectionPolicy(isPaused: settings?.bool(forKey: Self.pausedKey) ?? false)
+        policy = ConnectionPolicy(isPaused: options.startsPaused || settings?.bool(forKey: Self.pausedKey) ?? false,
+                                  sharesInput: options.sharesInput)
         browser = ReceiverBrowser(loopback: options.loopback)
         picture = SenderPicture(options.stream, showsPattern: options.pattern, settings: settings)
     }
@@ -230,12 +248,14 @@ final class SenderRun: @unchecked Sendable {
 
     private func use(_ mode: ConnectionPolicy.Mode) {
         guard let channel else { return }
+        channel.wantsInput(mode == .input)
+        if mode != .input { onInput?(.ended) }
         switch mode {
         case .display:
             status.picture = .on
             // The policy has already ended the pause.
             picture.show(on: channel, screen: currentScreen())
-        // Control of the iMac comes later, and nothing asks for `input` until then.
+        // The channel asks for input once the picture is off.
         case .idle, .input:
             picture.showNothing(on: channel)
         }
@@ -265,7 +285,10 @@ final class SenderRun: @unchecked Sendable {
         log("this Mac: \(event)")
         let time = Self.seconds
         screen.handle(event, at: time)
+        defer { onInput?(.screenOff(isLocked || sleepCheck.isAsleep)) }
         switch event {
+        case .locked:
+            isLocked = true
         case .slept:
             sleepCheck.reported(isAsleep: true, at: time)
             // No frame may follow the news.
@@ -281,6 +304,7 @@ final class SenderRun: @unchecked Sendable {
             onBrightness?(.asleep(false))
             apply(.woke)
         case .unlocked:
+            isLocked = false
             if sleepCheck.isWokenByUnlocking { follow(.woke) }
         default:
             break
@@ -395,7 +419,7 @@ final class SenderRun: @unchecked Sendable {
             guard let self else { return }
             self.queue.async {
                 guard self.attempt === attempt, !self.isStopping else {
-                    if case .allowed(let connection, _, _) = outcome { connection.cancel() }
+                    if case .allowed(let connection, _, _, _) = outcome { connection.cancel() }
                     return
                 }
                 self.attempt = nil
@@ -407,11 +431,11 @@ final class SenderRun: @unchecked Sendable {
 
     private func finished(_ outcome: ConnectionAttempt.Outcome, with receiver: FoundReceiver) {
         switch outcome {
-        case .allowed(let connection, let peer, let panel):
+        case .allowed(let connection, let peer, let panel, let keys):
             lastReport = ""
             log("connected to \(connection.endpoint) on \(receiver.interface.name), the iMac allowed this Mac")
             save { try $0.trust(peer) }
-            open(SenderChannel(connection, to: peer, panel: panel), to: receiver.id)
+            open(SenderChannel(connection, to: peer, panel: panel, keys: keys), to: receiver.id)
             progress.connected()
             apply(.connected)
         case .refused(let reason):
@@ -454,6 +478,14 @@ final class SenderRun: @unchecked Sendable {
                 $0.onBrightness?(.received(message))
             }
         }
+        channel.onReadiness = { [weak self, weak channel] readiness in
+            self?.onQueue {
+                // The user may have connected the display meanwhile.
+                guard let channel, $0.channel === channel, channel.isForInput else { return }
+                log("control of the iMac: \(readiness)")
+                $0.onInput?(.answer(readiness, channel))
+            }
+        }
         channel.onEnd = { [weak self, weak channel] reason in
             self?.onQueue {
                 guard let channel, $0.channel === channel else { return }
@@ -461,6 +493,7 @@ final class SenderRun: @unchecked Sendable {
                 $0.channel = nil
                 $0.picture.connectionEnded()
                 $0.onBrightness?(.ended)
+                $0.onInput?(.ended)
                 $0.lost()
             }
         }
@@ -483,6 +516,7 @@ final class SenderRun: @unchecked Sendable {
             channel.close()
             picture.connectionEnded()
             onBrightness?(.ended)
+            onInput?(.ended)
         }
         channel = nil
         progress.stopped()

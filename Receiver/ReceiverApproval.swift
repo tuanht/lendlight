@@ -5,7 +5,8 @@ import IOKit.pwr_mgt
 /// The handshake of one connection, with the question to the user. Use it on `queue` only.
 final class ReceiverApproval: @unchecked Sendable {
     enum Outcome {
-        case allowed(Peer)
+        /// With the keys of this connection for `InputLine`.
+        case allowed(Peer, SessionKeys)
         /// The Mac, once it proved its key.
         case refused(Reason, by: Peer?)
     }
@@ -65,7 +66,7 @@ final class ReceiverApproval: @unchecked Sendable {
             case .start:
                 isAsking = false
                 // Always there after the proof.
-                if let peer = handshake.peer { finished(.allowed(peer)) }
+                if let peer = handshake.peer, let keys = handshake.sessionKeys { finished(.allowed(peer, keys)) }
             case .refuse(let reason):
                 isAsking = false
                 send(.refusal(reason))

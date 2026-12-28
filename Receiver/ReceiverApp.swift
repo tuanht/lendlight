@@ -8,7 +8,7 @@ struct ReceiverApp: App {
 
     /// These flags are for tests, without the menu and the window.
     nonisolated static func isTest(_ arguments: [String]) -> Bool {
-        ["--loopback", "--window", "--brightness-test"].contains { arguments.contains($0) }
+        ["--loopback", "--window", "--brightness-test", "--input-test"].contains { arguments.contains($0) }
     }
 
     var body: some Scene {
@@ -42,7 +42,7 @@ final class ReceiverDelegate: NSObject, NSApplicationDelegate {
     private init(_ credentials: Credentials) {
         let failsSwitch = CommandLine.arguments.contains("--fail-automatic-switch")
         model = ReceiverModel(StreamReceiver(credentials: credentials, loopback: false, smallWindow: false,
-                                             brightness: failsSwitch ? .failingSwitch : .normal),
+                                             brightness: failsSwitch ? .failingSwitch : .normal, input: .normal),
                               approved: credentials.trusted.all,
                               loginItem: LoginItem(SMAppService.agent(plistName: "dev.lendlight.receiver.agent.plist")))
         super.init()

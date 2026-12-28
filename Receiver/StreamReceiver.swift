@@ -23,6 +23,14 @@ final class StreamReceiver {
         case failingSwitch
     }
 
+    enum InputUse {
+        /// The iMac tells no Mac that it could take input.
+        case none
+        case normal
+        /// Reports what was played.
+        case test(InputRecorder)
+    }
+
     /// Whoever is on the cable can open connections. Only one of them gets the screen.
     private static let mostSessions = 8
 
@@ -44,13 +52,19 @@ final class StreamReceiver {
     private var brightnessLock: BrightnessLock?
     private var brightness: BrightnessControl?
     private var brightnessOwner = BrightnessOwner()
+    private let inputUse: InputUse
+    private var player: InputPlayer?
+    private let makePlayer: (InputRecorder?) -> InputPlayer
     private var isListening = false, isStopping = false
     fileprivate private(set) var credentials: Credentials
 
-    init(credentials: Credentials, loopback: Bool, smallWindow: Bool, brightness: BrightnessUse = .none) {
+    init(credentials: Credentials, loopback: Bool, smallWindow: Bool, brightness: BrightnessUse = .none, input: InputUse = .none,
+         makePlayer: @escaping (InputRecorder?) -> InputPlayer = { InputPlayer(recorder: $0) }) {
         self.credentials = credentials
         self.smallWindow = smallWindow
         brightnessUse = brightness
+        inputUse = input
+        self.makePlayer = makePlayer
         power = ScreenPower(queue: queue)
         listener = CableListener(id: Identity.id(of: credentials.identity.publicKey), loopback: loopback, queue: queue)
     }
@@ -68,6 +82,10 @@ final class StreamReceiver {
                 self?.power.keepSystemAwake($0)
                 self?.follow(.tick)
                 self?.update()
+            }
+            // A crash can have left keys pressed. Without a Mac that may control this iMac, there can be none.
+            if credentials.trusted.all.contains(where: { credentials.trusted.mayControl($0.publicKey) == true }) {
+                usePlayer()?.releaseLeftovers()
             }
             startBrightness()
         }
@@ -106,12 +124,16 @@ final class StreamReceiver {
     func stop() {
         queue.sync {
             isStopping = true
+            // First, because the app ends soon after this.
+            player?.stop()
             sessions.forEach { $0.quit() }
             listener.stop()
             power.release()
             brightness?.giveBackNow()
         }
     }
+
+    var isConnected: Bool { queue.sync { status.connected != nil } }
 
     private func sessions(of id: String) -> [ReceiverSession] {
         sessions.filter { $0.mac?.id == id }
@@ -169,6 +191,35 @@ final class StreamReceiver {
     }
 }
 
+// MARK: Input, on `queue`
+
+extension StreamReceiver {
+    /// Nil when this iMac takes no input at all.
+    fileprivate func usePlayer() -> InputPlayer? {
+        if player == nil {
+            switch inputUse {
+            case .none: break
+            case .normal: player = makePlayer(nil)
+            case .test(let recorder): player = makePlayer(recorder)
+            }
+        }
+        return player
+    }
+
+    fileprivate var takesInput: Bool { if case .none = inputUse { false } else { true } }
+
+    /// The approval for the display says nothing about control: only a clear yes counts.
+    fileprivate func readiness(for publicKey: Data) -> InputReadiness {
+        guard credentials.trusted.mayControl(publicKey) == true, let player = usePlayer() else { return .refused }
+        return player.isAllowed ? .ready : .noPermission
+    }
+
+    /// Ends control for now. The Mac gets its keyboard and trackpad back, and may ask again.
+    func stopInput(_ id: String) {
+        queue.async { self.sessions(of: id).forEach { $0.stopInput() } }
+    }
+}
+
 // MARK: Brightness, on `queue`
 
 extension StreamReceiver {
@@ -197,9 +248,10 @@ extension StreamReceiver {
         }
     }
 
-    /// Call it when a Mac is allowed. An older one ignores the message, and never asks for anything.
+    /// Call it when a Mac is allowed. An older one ignores the message, and never asks for anything. It also tells whether this
+    /// iMac understands input.
     fileprivate func offerBrightness(to session: ReceiverSession) {
-        session.tellFeatures(IMacFeatures(brightness: brightness != nil, input: false))
+        session.tellFeatures(IMacFeatures(brightness: brightness != nil, input: takesInput))
         guard brightness != nil, let publicKey = session.publicKey else { return }
         perform(brightnessOwner.connected(publicKey))
     }
@@ -294,6 +346,14 @@ private final class ReceiverSession {
     private var toldFeatures: IMacFeatures?
     /// The Mac uses them, so it understands them too.
     private(set) var knowsState = false
+    /// The only one for this connection, whatever its mode is. Nil until the Mac is allowed.
+    private var input: InputLine?
+    /// What the Mac was told last. Nil while it doesn't want to control this iMac, or has no answer yet.
+    private var readiness: InputReadiness?
+    /// It was `ready` once in this connection.
+    private var hasBeenReady = false
+    /// Counts the modes of the Mac, so that an answer to an earlier one doesn't go out.
+    private var modeCount = 0
 
     // Only used on `work`, where messages are handled in order.
     private let work = DispatchQueue(label: "dev.lendlight.receiver.work", qos: .userInteractive)
@@ -362,6 +422,7 @@ private final class ReceiverSession {
         guard !hasEnded else { return }
         hasEnded = true
         log("connection closed: \(leaving ?? reason)")
+        endInput()
         approval?.withdraw()
         approval = nil
         timer?.cancel()
@@ -392,6 +453,7 @@ private final class ReceiverSession {
     /// The app quits. The Mac connects again when it is back. Call it on `queue`.
     func quit() {
         guard peer != nil, leaving == nil else { return end("the receiver was stopped") }
+        endInput()
         send(Message(type: .goodbye, payload: Data()))
         work.async { self.picture.hide() }
         leave("the receiver was stopped", within: .milliseconds(300))
@@ -433,6 +495,69 @@ private final class ReceiverSession {
         DispatchQueue.main.async { SettingsHelp.shared.show(for: peer.name, comesBack: isReadable, onBack: onBack) }
     }
 
+    // MARK: Input, on `queue`
+
+    /// The Mac wants to control this iMac.
+    private func answerInput() {
+        let count = modeCount
+        // The picture leaves the screen on the main thread.
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.queue.async {
+                guard self.modeCount == count, let key = self.publicKey, let receiver = self.receiver else { return }
+                let readiness = receiver.readiness(for: key)
+                if readiness == .ready { self.startPlayer(receiver) }
+                self.tell(readiness)
+            }
+        }
+    }
+
+    private func startPlayer(_ receiver: StreamReceiver) {
+        hasBeenReady = true
+        receiver.usePlayer()?.start { [weak self] event, nanos in
+            guard let self else { return }
+            self.queue.async { self.send(event, nanos) }
+        }
+    }
+
+    private func tell(_ readiness: InputReadiness) {
+        log("control of this iMac: \(readiness)")
+        self.readiness = readiness
+        send(Message(type: .mode, payload: ModeMessage.state(readiness).encoded()))
+    }
+
+    /// The mode ends, or the connection. Lets go of everything that the Mac holds down here.
+    private func endInput() {
+        modeCount += 1
+        if readiness == .ready { receiver?.usePlayer()?.stop() }
+        readiness = nil
+    }
+
+    func stopInput() {
+        guard readiness == .ready, publicKey != nil else { return }
+        receiver?.usePlayer()?.stop()
+        send(.stopped, DispatchTime.now().uptimeNanoseconds)
+        tell(.stopped)
+    }
+
+    private func take(_ message: Message, at time: UInt64) throws {
+        guard hasBeenReady, let input else { throw WireError.malformed }
+        let packet = try input.open(message.payload)
+        guard packet.event.isFrom(.sender) else { throw WireError.malformed }
+        // What the Mac sent before it heard of another answer is for nobody.
+        guard readiness == .ready else { return }
+        receiver?.usePlayer()?.play(packet, at: time)
+    }
+
+    private func send(_ event: InputEvent, _ nanos: UInt64) {
+        guard publicKey != nil, readiness == .ready, let input else { return }
+        do {
+            send(try input.seal(event, nanos: nanos).message)
+        } catch {
+            end("cannot encrypt the input")
+        }
+    }
+
     // MARK: Messages
 
     private func send(_ message: Message) {
@@ -453,9 +578,10 @@ private final class ReceiverSession {
     private func finishHandshake(_ outcome: ReceiverApproval.Outcome) {
         approval = nil
         switch outcome {
-        case .allowed(let peer):
+        case .allowed(let peer, let keys):
             log("allowed")
             self.peer = peer
+            input = InputLine(keys)
             decoder.limit = FramePacket.maxEncodedSize(
                 width: PictureView.panel.width, height: PictureView.panel.height, format: .bgr24)
             startHeartbeat()
@@ -483,12 +609,13 @@ private final class ReceiverSession {
         // While nothing is read, the Mac can't be heard, so the time starts here.
         silence.heard(at: Self.seconds)
         connection.receive(minimumIncompleteLength: 1, maximumLength: 4 << 20) { [weak self] data, _, isComplete, error in
+            let time = DispatchTime.now().uptimeNanoseconds
             guard let self else { return }
             self.isReading = false
             guard !self.hasEnded else { return }
             do {
                 if self.leaving == nil {
-                    for message in try data.map({ try self.decoder.append($0) }) ?? [] { try self.pass(message) }
+                    for message in try data.map({ try self.decoder.append($0) }) ?? [] { try self.pass(message, at: time) }
                 }
             } catch {
                 return self.end("bad data: \(error)")
@@ -500,13 +627,15 @@ private final class ReceiverSession {
         }
     }
 
-    private func pass(_ message: Message) throws {
+    private func pass(_ message: Message, at time: UInt64) throws {
         guard leaving == nil else { return }
         if let approval, let receiver {
             try approval.receive(message, trusted: receiver.credentials.trusted, isBusy: receiver.isBusy(for: self))
             return receiver.update()
         }
         guard peer != nil else { throw WireError.malformed }
+        // Not by way of `work`, because every step more takes time. The Mac sends none before it has the answer to its mode.
+        if message.type == .input { return try take(message, at: time) }
         waiting += 1
         work.async { [self] in
             var failure: Error?
@@ -535,6 +664,8 @@ private final class ReceiverSession {
                 guard !hasEnded, leaving == nil else { return }
                 log("the Mac's display is \(mode == .display ? "on" : "off")")
                 display = mode == .display ? .on : .off
+                endInput()
+                if mode == .input { answerInput() }
                 changeVisibility { $0.macUses(isOn: mode == .display) }
                 receiver?.follow(.display(isOn: visibility.isShown))
                 receiver?.update()
@@ -587,6 +718,11 @@ private final class ReceiverSession {
             if self.isReading, self.silence.isTooLong(at: Self.seconds) { return self.end("the Mac said nothing for 3 seconds") }
             guard self.leaving == nil else { return }
             self.send(Message(type: .heartbeat, payload: Data()))
+            // The user can take the permission away at any time.
+            if self.readiness == .ready, let key = self.publicKey, let now = self.receiver?.readiness(for: key), now != .ready {
+                self.receiver?.usePlayer()?.stop()
+                self.tell(now)
+            }
             if self.display == .on { self.picture.logStatistics() }
         }
         timer.resume()
