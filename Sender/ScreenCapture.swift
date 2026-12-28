@@ -2,6 +2,7 @@ import CableCore
 import CoreMedia
 import CoreVideo
 import IOSurface
+import os
 import ScreenCaptureKit
 
 /// One new picture of the screen.
@@ -20,30 +21,89 @@ struct CapturedFrame {
 }
 
 /// Captures one display. Needs the Screen Recording permission.
+///
+/// After `stop` returns, no callback is running and none comes any more, not even for samples
+/// that were already waiting. A `stop` during `start` ends the stream as soon as it exists, and
+/// `start` then throws `Failure.stopped`. After `stop` or `onStop` it can be started again.
+///
+/// To stop from a callback, use `Task { await capture.stop() }`. Don't make the callback wait for
+/// that task: `stop` waits until the callback has returned.
 final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     static let queueDepth = 5
 
     enum Failure: Error {
         case displayNotFound(CGDirectDisplayID)
+        case alreadyStarted
+        /// The capture was stopped, or macOS ended it, before `start` was done.
+        case stopped
     }
 
     // Set these before `start`. All are called on `queue`, one call at a time and in order.
     /// Only complete frames.
     var onFrame: ((CapturedFrame) -> Void)?
-    /// macOS ended the capture. Not called after `stop`.
+    /// macOS ended the capture.
     var onStop: ((Error) -> Void)?
     /// Every sample with its status, before `onFrame`. For tests.
     var onSample: ((CMSampleBuffer, SCFrameStatus) -> Void)?
 
     private let displayID: CGDirectDisplayID
     private let queue = DispatchQueue(label: "dev.lendlight.sender.capture", qos: .userInteractive)
-    private var stream: SCStream?
+    /// The current start. A callback runs only for its stream, so clearing this ends them all.
+    private let current = OSAllocatedUnfairLock<Session?>(initialState: nil)
+
+    /// One start of the capture. `stream` is protected by the lock of `current`.
+    private final class Session: @unchecked Sendable {
+        var stream: SCStream?
+    }
 
     init(displayID: CGDirectDisplayID) {
         self.displayID = displayID
     }
 
     func start() async throws {
+        let session = Session()
+        let isFirst = current.withLock { current in
+            guard current == nil else { return false }
+            current = session
+            return true
+        }
+        guard isFirst else { throw Failure.alreadyStarted }
+        do {
+            let stream = try await makeStream()
+            let isWanted = current.withLock { current in
+                guard current === session else { return false }
+                session.stream = stream
+                return true
+            }
+            guard isWanted else { throw Failure.stopped }
+            try await stream.startCapture()
+            guard current.withLock({ $0 === session }) else {
+                // `stop` may have come too early for this stream.
+                try? await stream.stopCapture()
+                throw Failure.stopped
+            }
+        } catch {
+            let wasStopped = current.withLock { current in
+                guard current === session else { return true }
+                current = nil
+                return false
+            }
+            throw wasStopped ? Failure.stopped : error
+        }
+    }
+
+    func stop() async {
+        let stream = current.withLock { current in
+            defer { current = nil }
+            return current?.stream
+        }
+        // This fails only when the capture has already ended or has not begun yet.
+        try? await stream?.stopCapture()
+        // A callback that was running has returned once this block runs. Later ones see no session.
+        await withCheckedContinuation { done in queue.async { done.resume() } }
+    }
+
+    private func makeStream() async throws -> SCStream {
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
         guard let display = content.displays.first(where: { $0.displayID == displayID }) else {
             throw Failure.displayNotFound(displayID)
@@ -60,18 +120,11 @@ final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate {
         let filter = SCContentFilter(display: display, excludingWindows: [])
         let stream = SCStream(filter: filter, configuration: configuration, delegate: self)
         try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
-        try await stream.startCapture()
-        self.stream = stream
-    }
-
-    func stop() async {
-        // This fails only when the capture has already ended.
-        try? await stream?.stopCapture()
-        stream = nil
+        return stream
     }
 
     func stream(_ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer, of type: SCStreamOutputType) {
-        guard type == .screen, let info = Self.info(of: sample),
+        guard type == .screen, current.withLock({ $0?.stream === stream }), let info = Self.info(of: sample),
               let status = (info[.status] as? Int).flatMap(SCFrameStatus.init) else { return }
         onSample?(sample, status)
         guard status == .complete, let buffer = sample.imageBuffer,
@@ -88,7 +141,14 @@ final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     }
 
     func stream(_ stream: SCStream, didStopWithError error: Error) {
-        queue.async { self.onStop?(error) }
+        queue.async {
+            let wasCurrent = self.current.withLock { current in
+                guard current?.stream === stream else { return false }
+                current = nil
+                return true
+            }
+            if wasCurrent { self.onStop?(error) }
+        }
     }
 
     static func info(of sample: CMSampleBuffer) -> [SCStreamFrameInfo: Any]? {

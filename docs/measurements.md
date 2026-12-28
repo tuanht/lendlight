@@ -47,7 +47,7 @@ Measured on December 28, 2026 on the MacBook with macOS 27.0.1, with a signed Re
 
 - **Properties of `CGVirtualDisplayDescriptor`:** `displayInfo` (read-only), `vendorID`, `productID`, `serialNumber`, `serialNum`, `name`, `sizeInMillimeters`, `maxPixelsWide`, `maxPixelsHigh`, `redPrimary`, `greenPrimary`, `bluePrimary`, `whitePoint`, `queue`, `terminationHandler`.
 - **Color:** the primaries and the white point exist. Sender sets Display P3, and the system log shows that macOS takes the values.
-- **`Sender --display-test`:** PASS, four runs in a row, three of them started with `open`.
+- **`--display-test`:** PASS, four runs in a row, three of them started with `open`.
 
 | Step | Result |
 |---|---|
@@ -58,4 +58,5 @@ Measured on December 28, 2026 on the MacBook with macOS 27.0.1, with a signed Re
 | Release while the app runs | The screen disappears after 0.10 to 0.13 seconds. No helper process is needed |
 
 - **The built-in screen** kept its size, its place and its role as main screen.
+- **Mirroring (`--mirror-test`):** PASS. Mirrored onto the main screen on purpose, the virtual screen detached itself within 0.36 seconds.
 - **Main thread:** an app learns of a new screen's sizes only while its main run loop is free. When the waiting code ran on the main thread, one of two starts found no sizes at all, even with a nested run loop. `VirtualDisplay` is therefore created and changed on another thread.

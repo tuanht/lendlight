@@ -5,15 +5,16 @@ import os
 
 /// The iMac as a screen of this Mac. The screen lasts as long as this object.
 ///
-/// Never create it or select a size on the main thread. Both wait for macOS, up to a few seconds,
-/// and Core Graphics learns of the change only if the main run loop is running meanwhile. A run
-/// loop nested in the waiting code is not enough: it misses changes that came while the main
-/// thread was busy.
+/// Never create it, select a size or call `extend` on the main thread. All of them wait for macOS,
+/// up to a few seconds, and Core Graphics learns of the change only if the main run loop is
+/// running meanwhile. A run loop nested in the waiting code is not enough: it misses changes that
+/// came while the main thread was busy.
 final class VirtualDisplay {
     private static let log = Logger(subsystem: "dev.lendlight.sender", category: "VirtualDisplay")
 
     private let screen: CGVirtualDisplay
     private let sizes: [DisplaySize]
+    private let mirrorGuard: MirrorGuard
 
     var displayID: CGDirectDisplayID { screen.displayID }
 
@@ -43,18 +44,36 @@ final class VirtualDisplay {
         }
         self.screen = screen
         self.sizes = sizes
+        mirrorGuard = MirrorGuard(displayID: screen.displayID)
+        mirrorGuard.start()
 
-        extend()
+        _ = extend()
         // macOS may start the screen in a size without Retina.
         if !select(DisplaySizes.standard) {
             Self.log.error("macOS did not select the standard size")
         }
     }
 
-    /// Returns whether the screen now has this size. macOS saves it too.
+    deinit {
+        mirrorGuard.stop()
+    }
+
+    /// Returns whether the screen now has this size. macOS saves it too, even if the screen
+    /// already had it.
     func select(_ size: DisplaySize) -> Bool {
+        dispatchPrecondition(condition: .notOnQueue(.main))
+        return mirrorGuard.queue.sync { change(to: size) }
+    }
+
+    /// Ends any mirroring with this screen. Returns true when it isn't mirrored afterwards.
+    /// The screen also does this by itself whenever macOS mirrors it.
+    func extend() -> Bool {
+        dispatchPrecondition(condition: .notOnQueue(.main))
+        return mirrorGuard.queue.sync { mirrorGuard.detach() }
+    }
+
+    private func change(to size: DisplaySize) -> Bool {
         guard let mode = Self.retinaMode(size, of: displayID) else { return false }
-        if shows(mode) { return true }
         var configuration: CGDisplayConfigRef?
         guard CGBeginDisplayConfiguration(&configuration) == .success else { return false }
         guard CGConfigureDisplayWithDisplayMode(configuration, displayID, mode, nil) == .success else {
@@ -69,23 +88,6 @@ final class VirtualDisplay {
         guard let current = CGDisplayCopyDisplayMode(displayID) else { return false }
         return current.width == mode.width && current.height == mode.height
             && current.pixelWidth == mode.pixelWidth && current.pixelHeight == mode.pixelHeight
-    }
-
-    /// macOS can start a new screen as a mirror, for example when it takes it for a TV.
-    private func extend() {
-        // 1 is mirrored. An unknown screen gives -1.
-        guard CGDisplayIsInMirrorSet(displayID) == 1 else { return }
-        var configuration: CGDisplayConfigRef?
-        guard CGBeginDisplayConfiguration(&configuration) == .success else { return }
-        CGConfigureDisplayMirrorOfDisplay(configuration, displayID, kCGNullDirectDisplay)
-        for other in onlineDisplays() where CGDisplayMirrorsDisplay(other) == displayID {
-            CGConfigureDisplayMirrorOfDisplay(configuration, other, kCGNullDirectDisplay)
-        }
-        // OpenDisplay found that macOS refuses this change with .permanently.
-        let result = CGCompleteDisplayConfiguration(configuration, .forSession)
-        if result != .success || !waitForDisplays(upTo: 2, until: { CGDisplayIsInMirrorSet(displayID) != 1 }) {
-            Self.log.error("the virtual display is still mirrored, result \(result.rawValue)")
-        }
     }
 
     private static func create(name: String, serial: UInt32, sizes: [DisplaySize]) -> CGVirtualDisplay? {
