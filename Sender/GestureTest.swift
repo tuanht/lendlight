@@ -55,7 +55,7 @@ extension InputTest {
         if kind.isForDock, finding.ownWorks == false, !finding.endsHere {
             let answer = await choose("Lendlight can leave the last event of each swipe to this MacBook, without its movement. That may also bring "
                 + "its own gestures back. Try the \(kind.name) that way?", ["Start", "Leave Out"])
-            if answer == 0 { finding = await firstTry(kind, endsHere: true) }
+            if answer == 0 { finding = finding.triedAgain(await firstTry(kind, endsHere: true)) }
             log("NOTE: \(kind.name): this Mac's own gestures stopped when it got nothing of a swipe. With the last event, "
                 + (finding.endsHere ? finding.ownWorks == true ? "they work" : "they don't work either, or there was no answer" : "it was not tried"))
         }

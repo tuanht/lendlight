@@ -193,11 +193,21 @@ public struct GestureFinding: Equatable, Sendable {
         overlaps.merge(tally.overlaps(of: kind), uniquingKeysWith: +)
     }
 
+    /// `second` is the same with the last event left to this Mac. It may have ended before anybody said whether that helps.
+    public func triedAgain(_ second: GestureFinding) -> GestureFinding {
+        var kept = second
+        if ownWorks == false, second.ownWorks != true { kept.ownWorks = false }
+        return kept
+    }
+
     /// The iMac can't follow it well enough.
     public var hasFailed: Bool { follows == false || getsStuck == true || getsStuckAtTheEnd == true }
 
+    /// It stays here, whatever the iMac does with it.
+    private var isRuledOut: Bool { isSeen == false || macReacts == true || ownWorks == false }
+
     public var advice: Advice {
-        guard isSeen != false, macReacts != true, ownWorks != false else { return .leave }
+        guard !isRuledOut else { return .leave }
         guard isSeen == true, macReacts == false, ownWorks == true else { return .unclear }
         if hasFailed {
             guard kind.hasShortcut, shortcutRunsOnce != false else { return .leave }
@@ -220,7 +230,7 @@ public struct GestureFinding: Equatable, Sendable {
         case .unclear: "not every question has an answer"
         }
         if endsHere, advice == .steps || advice == .shortcut { text += ", with its last event left to this Mac" }
-        if hasFailed || getsStuck == nil, let (other, count) = overlaps.max(by: { $0.value < $1.value }) {
+        if !isRuledOut, hasFailed || getsStuck == nil, let (other, count) = overlaps.max(by: { $0.value < $1.value }) {
             text += ". A \(other.name) began during it and cancelled it \(count) times, which can be the cause"
         }
         return InputTestLine(advice == .steps ? .pass : advice == .unclear ? .notTested : .fail, "\(kind.name): \(text)")

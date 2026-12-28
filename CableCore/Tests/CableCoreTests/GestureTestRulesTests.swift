@@ -165,6 +165,34 @@ final class GestureTestRulesTests: XCTestCase {
         XCTAssertFalse(good.line.text.contains("cause"))
     }
 
+    /// Nobody asked whether the iMac follows then, so an overlap has nothing to do with it.
+    func testTheOverlapIsNoCauseWhenTheTestEndedForAnotherReason() {
+        var tally = GestureTally()
+        [step(.magnify, .began), step(.rotate, .began)].forEach { tally.add($0) }
+        for var left in [finding(.magnify, macReacts: true, follows: nil, getsStuck: nil),
+                         finding(.magnify, follows: nil, getsStuck: nil, ownWorks: false),
+                         finding(.magnify, isSeen: false, macReacts: nil, follows: nil, getsStuck: nil, ownWorks: nil)] {
+            left.add(tally)
+            XCTAssertFalse(left.line.text.contains("cause"), left.line.text)
+        }
+        var open = finding(.magnify, getsStuck: nil)
+        open.add(tally)
+        XCTAssertTrue(open.line.text.contains("cause"), open.line.text)
+    }
+
+    /// The swipe was tried again, with its last event left to this Mac.
+    func testOnlyAYesEndsANo() {
+        let first = finding(ownWorks: false)
+        for (answer, expected) in [(nil, false), (false, false), (true, true)] as [(Bool?, Bool)] {
+            var second = finding(follows: nil, ownWorks: answer)
+            second.endsHere = true
+            let kept = first.triedAgain(second)
+            XCTAssertEqual(kept.ownWorks, expected)
+            XCTAssertTrue(kept.endsHere)
+        }
+        XCTAssertNil(finding(ownWorks: nil).triedAgain(finding(ownWorks: nil)).ownWorks)
+    }
+
     // MARK: Control that ends in the middle
 
     func testOnlyAnEndInTheMiddleCounts() {
