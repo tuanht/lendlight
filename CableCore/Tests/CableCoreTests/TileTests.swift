@@ -24,6 +24,13 @@ private func noise(width: Int, height: Int, stride: Int, seed: UInt64) -> [UInt8
     return pixels
 }
 
+/// Noise that repeats every 1024 bytes in part, so that LZ4 saves something but not all.
+private func partlyCompressible(seed: UInt64) -> [UInt8] {
+    var pixels = noise(width: 64, height: 64, stride: 256, seed: seed)
+    for row in 32 ..< 64 { pixels[row * 256 ..< (row + 1) * 256] = pixels[row % 4 * 256 ..< (row % 4 + 1) * 256] }
+    return pixels
+}
+
 private func encode(_ pixels: [UInt8], stride: Int, rect: PixelRect) -> EncodedTile {
     pixels.withUnsafeBytes {
         TileCodec.encode(bgra: $0.baseAddress!, stride: stride, rect: rect, index: 0)
@@ -105,6 +112,16 @@ final class TileTests: XCTestCase {
         XCTAssertEqual(decoded, pixels)
     }
 
+    func testPartlyCompressibleTileSurvivesExactly() throws {
+        let pixels = partlyCompressible(seed: 4)
+        let tile = encode(pixels, stride: 256, rect: square)
+        XCTAssertTrue(tile.isCompressed)
+        XCTAssertGreaterThan(tile.bytes.count, 12_288 / 4)
+        var decoded = [UInt8](repeating: 0, count: pixels.count)
+        try decode(tile, rect: square, into: &decoded, stride: 256)
+        XCTAssertEqual(decoded, pixels)
+    }
+
     func testNoiseTileIsStoredRaw() {
         let tile = encode(noise(width: 64, height: 64, stride: 256, seed: 3), stride: 256, rect: square)
         XCTAssertFalse(tile.isCompressed)
@@ -133,7 +150,8 @@ final class TileTests: XCTestCase {
 
     func testManyThreadsAtOnce() {
         DispatchQueue.concurrentPerform(iterations: 200) { i in
-            let pixels = noise(width: 64, height: 64, stride: 256, seed: UInt64(i))
+            let pixels = i.isMultiple(of: 2) ? noise(width: 64, height: 64, stride: 256, seed: UInt64(i))
+                : partlyCompressible(seed: UInt64(i))
             var decoded = [UInt8](repeating: 0, count: pixels.count)
             do {
                 try decode(encode(pixels, stride: 256, rect: square), rect: square, into: &decoded, stride: 256)

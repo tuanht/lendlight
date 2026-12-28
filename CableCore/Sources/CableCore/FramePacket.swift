@@ -38,9 +38,19 @@ public struct FramePacket: Sendable {
         self.tiles = tiles
     }
 
+    /// The size of the payload when every tile is stored raw.
+    public static func maxEncodedSize(width: Int, height: Int, format: PixelFormat) -> Int {
+        let grid = TileGrid(width: width, height: height, tileSize: tileSize)
+        return (0 ..< grid.count).reduce(headerSize + grid.count * entrySize) {
+            let rect = grid.rect($1)
+            return $0 + format.rawSize(width: rect.width, height: rect.height)
+        }
+    }
+
     /// Tiles may be given in any order, because threads finish them in any order.
     public func encoded() -> Data {
         let sorted = tiles.sorted { $0.index < $1.index }
+        assert(isValid(sorted), "the other side would refuse this packet")
         let size = sorted.reduce(Self.headerSize + sorted.count * Self.entrySize) { $0 + $1.bytes.count }
         var data = Data(capacity: size)
         func put<T: FixedWidthInteger>(_ value: T) {
@@ -62,12 +72,26 @@ public struct FramePacket: Sendable {
         return data
     }
 
-    /// The bytes come from another device, so every size is checked before it is used.
-    public init(decoding data: Data) throws {
-        self = try data.withUnsafeBytes { try Self.parse($0) }
+    /// The rules of `parse`.
+    private func isValid(_ sorted: [EncodedTile]) -> Bool {
+        guard (1 ... Self.maxSide).contains(width), (1 ... Self.maxSide).contains(height) else { return false }
+        let grid = TileGrid(width: width, height: height, tileSize: Self.tileSize)
+        return (!isKeyframe || sorted.count == grid.count)
+            && zip(sorted, sorted.dropFirst()).allSatisfy { $0.index < $1.index }
+            && sorted.allSatisfy {
+                guard $0.index < grid.count else { return false }
+                let rect = grid.rect(Int($0.index))
+                let rawSize = format.rawSize(width: rect.width, height: rect.height)
+                return !$0.bytes.isEmpty && $0.bytes.count <= rawSize && $0.isCompressed == ($0.bytes.count < rawSize)
+            }
     }
 
-    private static func parse(_ bytes: UnsafeRawBufferPointer) throws -> FramePacket {
+    /// The bytes come from another device, so every size is checked before it is used.
+    public init(decoding data: Data) throws {
+        self = try data.withUnsafeBytes { try Self.parse($0, of: data) }
+    }
+
+    private static func parse(_ bytes: UnsafeRawBufferPointer, of data: Data) throws -> FramePacket {
         func get<T: FixedWidthInteger>(_ offset: Int, as type: T.Type = T.self) -> T {
             T(littleEndian: bytes.loadUnaligned(fromByteOffset: offset, as: T.self))
         }
@@ -98,8 +122,9 @@ public struct FramePacket: Sendable {
             let rect = grid.rect(index)
             let rawSize = format.rawSize(width: rect.width, height: rect.height)
             guard size > 0, size <= rawSize, size <= bytes.count - next else { throw WireError.malformed }
-            // Copied, so that a tile neither keeps the whole payload alive nor starts at a nonzero Data index.
-            tiles.append(EncodedTile(index: UInt32(index), bytes: Data(bytes[next ..< next + size]),
+            // Slices of the payload, because copying up to 44 MB would take a good part of a frame's time.
+            let start = data.startIndex + next
+            tiles.append(EncodedTile(index: UInt32(index), bytes: data[start ..< start + size],
                                      isCompressed: size < rawSize))
             next += size
             lowest = index + 1

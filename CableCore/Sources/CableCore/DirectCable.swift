@@ -45,6 +45,12 @@ public enum DirectCable {
         return IPv6Address("\(withoutScope(address))%\(i.name)")?.interface
     }
 
+    static func interfaceName(holding address: String) -> String? {
+        // A listener takes IPv4 on an IPv6 socket, which writes the address with this prefix.
+        let address = address.hasPrefix("::ffff:") ? String(address.dropFirst(7)) : address
+        return allInterfaces().first { $0.addresses.contains(withoutScope(address)) }?.name
+    }
+
     private static func isLinkLocal(_ address: String) -> Bool {
         IPv4Address(address)?.isLinkLocal == true || IPv6Address(address)?.isLinkLocal == true
     }

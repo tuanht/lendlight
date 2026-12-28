@@ -4,6 +4,7 @@ import Foundation
 
 public struct EncodedTile: Equatable, Sendable {
     public let index: UInt32
+    /// After decoding a packet, a slice of its payload, so its indices don't start at 0.
     public let bytes: Data
     /// Not sent: a tile is compressed exactly when it is smaller than its raw size.
     public let isCompressed: Bool
@@ -26,8 +27,10 @@ public enum TileCodec {
         // LZ4 is worth its decoding time only when it saves at least 10%.
         let limit = rawSize * 9 / 10
         let scratchSize = compression_encode_scratch_buffer_size(COMPRESSION_LZ4_RAW)
-        return withUnsafeTemporaryAllocation(byteCount: rawSize + limit + scratchSize, alignment: 16) { buffer in
-            let raw = buffer.baseAddress!
+        return withUnsafeTemporaryAllocation(byteCount: scratchSize + rawSize + limit, alignment: 16) { buffer in
+            // First, because it is the only part that needs the alignment.
+            let scratch = buffer.baseAddress!
+            let raw = scratch + scratchSize
             let compressed = raw + rawSize
             var source = image(of: UnsafeMutableRawPointer(mutating: bgra), stride: stride, rect: rect)
             var packed = vImage_Buffer(data: raw, height: source.height, width: source.width,
@@ -39,13 +42,14 @@ public enum TileCodec {
             let size = compression_encode_buffer(
                 compressed.assumingMemoryBound(to: UInt8.self), limit,
                 raw.assumingMemoryBound(to: UInt8.self), rawSize,
-                compressed + limit, COMPRESSION_LZ4_RAW)
+                scratch, COMPRESSION_LZ4_RAW)
             let bytes = size > 0 ? Data(bytes: compressed, count: size) : Data(bytes: raw, count: rawSize)
             return EncodedTile(index: UInt32(index), bytes: bytes, isCompressed: size > 0)
         }
     }
 
-    /// Writes nothing to `bgra` when it throws.
+    /// Writes nothing to `bgra` when it throws. It checks the tile's bytes, but trusts `rect` and
+    /// `stride`: the caller makes sure that `rect` lies inside the picture at `bgra`.
     public static func decode(_ tile: EncodedTile, rect: PixelRect,
                               into bgra: UnsafeMutableRawPointer, stride: Int) throws {
         let rawSize = PixelFormat.bgr24.rawSize(width: rect.width, height: rect.height)
