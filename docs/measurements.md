@@ -10,8 +10,8 @@ Results from the real Macs. Empty parts are not measured yet.
 | macOS | 27.0.1 (26A434) | Sequoia 15.8.3 (24H241) |
 | Address | | `tuan@192.168.1.117` |
 | Cable interface | `bridge0`, MTU 1500 | `bridge0`, MTU 1500 |
-| Address on `bridge0` | not noted yet | not noted yet |
-| Xcode | not noted yet | |
+| Address on `bridge0` | 169.254.193.142 | 169.254.201.197 |
+| Xcode | 27.3 (27C47) | |
 
 Apple Team ID: `TF8DLLXVAJ`. Remove it and the address before the repository becomes public.
 
@@ -24,4 +24,19 @@ Thunderbolt cable: Belkin F2CD084.
 
 ## Gate 1: cable speed
 
-Not measured yet.
+**Result, December 28, 2026: 22.01 Gbit/s to the iMac over one connection, the median of three runs.** That is above 11 Gbit/s, so the work goes on, and the target for full-screen motion is 55 fps or more.
+
+Measured with `linktest run --seconds 30` in a Release build, over `bridge0` with MTU 1500. The MacBook was on AC power.
+
+| Run | To iMac | From iMac | Delay idle, median / 99% | Delay under load, median / 99% |
+|---|---|---|---|---|
+| 1, one connection | 22.04 Gbit/s | 17.90 Gbit/s | 0.205 / 0.312 ms | 1.592 / 2.015 ms |
+| 2, one connection | 22.01 Gbit/s | 17.51 Gbit/s | 0.205 / 0.319 ms | 1.598 / 1.915 ms |
+| 3, one connection | 22.00 Gbit/s | 17.99 Gbit/s | 0.204 / 0.310 ms | 1.596 / 1.919 ms |
+| Four connections | 21.77 Gbit/s | 13.95 Gbit/s | 0.203 / 0.322 ms | 6.364 / 25.290 ms |
+
+- **Connections:** four are no faster than one, and the delay under load is higher. One is enough.
+- **Tool limit:** over loopback on the MacBook, `linktest` reaches 31.5 Gbit/s with one connection and 35.6 with plain sockets, so the MacBook's side doesn't limit the result. Plain sockets were not measured over the cable, because one connection passed 11 Gbit/s.
+- **Full color:** a whole 5K frame is 354 Mbit, so 60 a second need 21.2 Gbit/s. The cable reaches that only just, without room to spare. Reduced color for full-screen motion is still needed.
+- **"Network is down":** Network.framework on the iMac reports this each time a from-iMac test closes its connections. Neither Mac logged a lost link, so an app must not take this error alone as a pulled cable.
+- **Firewall:** the iMac's firewall drops connections to a program without a code signature, even one that is allowed in its list ("Designated requirement not obtained for flow"). An unsigned build has no signature for Intel. `codesign -s - -i dev.lendlight.linktest` on a copy of `linktest` fixed it, and the iMac allows that program.
