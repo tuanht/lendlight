@@ -87,7 +87,7 @@ Tasks keep their numbers, but Task 14 comes before Task 11: **1 to 10, 14, 11, 1
 |---|---|
 | All `swift test` steps, and building the apps | Any Mac with Xcode, including a rented or cloud one |
 | Task 3 steps 4 and 5, gate 1 | The sending Mac, the iMac and the cable |
-| Tasks 5 and 6, gate 2 | The same, plus TargetBridge |
+| Tasks 5 and 6, gate 2 | The same, plus DisplayBridge |
 | `scripts/display-sizes-test.sh` | The sending Mac only |
 | Checks on two Macs in Tasks 7 to 15 | The same, repeated on the MacBook and the mini in Task 15 |
 
@@ -284,7 +284,7 @@ One reduced-color 5K frame is 0.177 Gbit, so 60 of them need 10.6 Gbit/s before 
 
 ---
 
-## Milestone 2: is it better than TargetBridge?
+## Milestone 2: is it better than DisplayBridge?
 
 ### Task 4: Tiles and picture updates
 
@@ -400,9 +400,9 @@ func testResetAsksForEveryTile()          // after reset(all: 0..<9), next offer
 - [ ] **Step 6:** Add `--whole-frames` (send every tile each frame) and `--verify` (once a second the sender sends a SHA-256 of the picture as it stands after that frame; the receiver compares its texture and logs `match` or `MISMATCH`).
 - [ ] **Step 7:** Write `scripts/deploy-receiver.sh`: build Release and copy to `$IMAC_HOST:~/Applications/` with `scp`. Run both apps. Expected: the virtual desktop shows on the iMac, and `--verify` prints only `match` for 60 seconds of normal use.
 - [ ] **Step 8:** Check that 2560 x 1440 is native. The receiver logs `1:1` only when the packet, the drawable and the window's size in the iMac's real pixels are all 5120 x 2880, and `SCALED` with the three sizes otherwise. Then show a pattern of single-pixel black and white lines on the virtual display, with `--pattern` on the sender. Expected: `1:1`, and an even pattern on the iMac without bands or blur, seen by Tuan.
-- [ ] **Step 9 (gate 2, Tuan runs the `sudo` commands):** with the same Mac, power source and screen brightness each time (a MacBook on its charger with the lid open), run the same three-minute script with TargetBridge at 5120 x 2880, then with this app at its default size, with and without `--whole-frames`: one minute idle, one minute scrolling a long web page full screen, one minute of full-screen video. During each: `sudo powermetrics --samplers gpu_power -i 1000 -n 180`. Record GPU active residency, GPU power and Activity Monitor's CPU use in `docs/measurements.md`. Commit.
+- [ ] **Step 9 (gate 2, Tuan runs the `sudo` commands):** with the same Mac, power source and screen brightness each time (a MacBook on its charger with the lid open), run the same three-minute script (`scripts/gpu-test.py`) with DisplayBridge at 5120 x 2880, then with this app at its default size, with and without `--whole-frames`: one minute idle, one minute scrolling a long web page full screen, one minute of full-screen video. During each: `sudo powermetrics --samplers gpu_power -i 1000 -n 180`. Record GPU active residency, GPU power and Activity Monitor's CPU use in `docs/measurements.md`. Commit.
 
-**Gate 2:** while idle and while scrolling, the sending Mac's average GPU power and its average GPU active residency are each at least a quarter lower than TargetBridge's. Both count, because the GPU changes its clock speed, so the same residency can mean different work. If only one of them passes, show both and let Tuan decide. If neither does, stop and report; the cost is then in drawing the second 5K desktop, and polish won't fix it. The quarter is a proposal for Tuan to adjust.
+**Gate 2:** while idle and while scrolling, the sending Mac's average GPU power and its average GPU active residency are each at least a quarter lower than DisplayBridge's, the app Tuan uses today, in the color mode Tuan uses. Both count, because the GPU changes its clock speed, so the same residency can mean different work. If only one of them passes, show both and let Tuan decide. If neither does, stop and report; the cost is then in drawing the second 5K desktop, and polish won't fix it. The quarter is a proposal for Tuan to adjust.
 
 ---
 
@@ -682,7 +682,7 @@ func testGridForLargerText()                    // 3200 x 1800: 50 x 29 tiles, a
   - Pick a 4:3 size from the list of all resolutions. Expected: black bars left and right, and nothing is stretched.
   - `--verify` prints only `match` at every size, also in the minute after a change.
   - Put a page of small text side by side: Lendlight at a size, and a photo of the iMac's own desktop at the same size. Expected: about as sharp. If the two larger sizes look worse, note it for open question 19.
-  - At every size, repeat the scrolling and motion checks of Task 7 and the GPU measurement of gate 2. 2048 x 1152 must meet the targets, and 1600 x 900 too if it stays. For the two larger ones, record frame rate and GPU use next to TargetBridge's from gate 2.
+  - At every size, repeat the scrolling and motion checks of Task 7 and the GPU measurement of gate 2. 2048 x 1152 must meet the targets, and 1600 x 900 too if it stays. For the two larger ones, record frame rate and GPU use next to DisplayBridge's from gate 2.
   - On the mini with no other screen, change the size from the iMac itself.
 - [ ] **Step 8 (Tuan decides):** Tuan tests each scaled size on the iMac with normal work and says which ones stay. Take the others out of `DisplaySizes.all`, and out of the tests that name them, and record the decision. Remove none before that.
 - [ ] **Step 9:** Run Task 6 step 8 again at 2560 x 1440. Expected: still `1:1` and an even pattern.
@@ -1096,7 +1096,7 @@ Each is answered by the task that meets it. Question 13 is settled: sharing stay
 3. **P3 color:** can the virtual display carry the iMac's P3 range? If not, is standard color good enough?
 4. **Cursor:** should the pointer be sent separately, so it stays quick when the link is full?
 5. **Network:** is one TCP connection enough for 11 Gbit/s, or are several needed? Task 3 measures one and four.
-6. **GPU cost:** how much of TargetBridge's load is encoding, and how much is drawing the desktop? This decides whether Gate 2 can pass.
+6. **GPU cost:** how much of DisplayBridge's load is encoding, and how much is drawing the desktop? This decides whether Gate 2 can pass.
 7. **Frame timing:** the two Macs' screens refresh at slightly different moments. Show frames at once, or hold one back for smoothness?
 8. **Releases:** sign and notarize the free download with the paid Apple developer account, or ask users to build it or allow it by hand?
 9. **Same slider, same look:** do the MacBook and the iMac look equally bright at the same level? If not, is your own adjustment enough, or should the app translate levels with a small curve?

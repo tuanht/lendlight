@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Measures the GPU and CPU use of this Mac for gate 2 of the build plan.
 
-Usage: scripts/gpu-test.py targetbridge | lendlight | lendlight-whole-frames
+Usage: scripts/gpu-test.py displaybridge | lendlight | lendlight-whole-frames
        scripts/gpu-test.py read FILE    shows a recorded powermetrics file again (needs FILE.phases)
 
-For targetbridge, connect it first at 5120 x 2880. For the others, the script starts Lendlight,
+For displaybridge, connect it first at 5120 x 2880. For the others, the script starts Lendlight,
 which has to be built (Release), and Lendlight Display has to run on the iMac.
 Asks for the password, because powermetrics needs it. Takes three and a half minutes.
 Leave the Mac alone while it runs. The results are kept in build/gpu-test/.
@@ -24,7 +24,7 @@ def cpu_seconds():
     for line in subprocess.run(["ps", "-axo", "time=,comm="], capture_output=True, text=True).stdout.splitlines():
         used, _, command = line.strip().partition(" ")
         name = "WindowServer" if command.endswith("/WindowServer") else \
-            "app" if re.search(r"/(TargetBridge|Lendlight)\.app/", command) else None
+            "app" if re.search(r"/(DisplayBridge|Lendlight)\.app/", command) else None
         if name:
             seconds = 0.0
             for part in used.split(":"):
@@ -67,16 +67,16 @@ def report(path):
 def main():
     if len(sys.argv) == 3 and sys.argv[1] == "read":
         return report(sys.argv[2])
-    if len(sys.argv) != 2 or sys.argv[1] not in ("targetbridge", "lendlight", "lendlight-whole-frames"):
+    if len(sys.argv) != 2 or sys.argv[1] not in ("displaybridge", "lendlight", "lendlight-whole-frames"):
         sys.exit(__doc__)
     label = sys.argv[1]
     if "AC Power" not in subprocess.run(["pmset", "-g", "batt"], capture_output=True, text=True).stdout:
         sys.exit("Connect the charger first.")
     running = {name: subprocess.run(["pgrep", "-f", f"/{name}.app/Contents/MacOS"], capture_output=True).returncode == 0
-               for name in ("TargetBridge", "Lendlight")}
-    if running["Lendlight"] or running["TargetBridge"] != (label == "targetbridge"):
+               for name in ("DisplayBridge", "Lendlight")}
+    if running["Lendlight"] or running["DisplayBridge"] != (label == "displaybridge"):
         sys.exit("Only the app that is measured may run. Quit Lendlight" +
-                 (" and start TargetBridge." if label == "targetbridge" else " and TargetBridge."))
+                 (" and start DisplayBridge." if label == "displaybridge" else " and DisplayBridge."))
     videos = sorted(glob.glob(os.path.expanduser(
         "~/Library/Application Support/com.apple.wallpaper/aerials/videos/*.mov")))
     if not videos:
@@ -87,7 +87,7 @@ def main():
     subprocess.run(["swiftc", "-O", os.path.join(ROOT, "scripts/gpu-test.swift"), "-o", content], check=True)
     subprocess.run(["sudo", "-v"], check=True)
     path = os.path.join(OUT, f"{label}-{datetime.now():%H%M%S}.txt")
-    if label != "targetbridge":
+    if label != "displaybridge":
         arguments = ["--seconds", "205"] + (["--whole-frames"] if label.endswith("whole-frames") else [])
         subprocess.run(["open", "-n", "--stdout", path + ".log", APP, "--args"] + arguments, check=True)
         time.sleep(10)  # Until the picture shows and has settled.

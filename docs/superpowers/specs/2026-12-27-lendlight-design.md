@@ -26,7 +26,7 @@ When two parts compete for time, the higher one wins. Everything else below stay
 
 **Left out of version 1:** sound, copying text or files between the Macs, Wi-Fi, a Linux sender, 10-bit, HDR, more than one iMac, and the login screen after a restart.
 
-**It has failed if** GPU use on the Mac is no better than TargetBridge, the iMac’s brightness ever jumps to a level you didn’t choose, the trackpad feels worse on the iMac than on the MacBook, or connecting needs manual steps each day.
+**It has failed if** GPU use on the Mac is no better than DisplayBridge, the iMac’s brightness ever jumps to a level you didn’t choose, the trackpad feels worse on the iMac than on the MacBook, or connecting needs manual steps each day.
 
 ## Approaches
 
@@ -161,7 +161,7 @@ While following, a brightness key press on the iMac becomes your adjustment. It 
 | The iMac app crashes | It opens again by itself and does the same |
 
 - **The iMac’s automatic setting:** the app changes it only while the iMac follows the MacBook. With following off, or with the mini, it never touches it.
-- **No fixed level:** the apps never send a level of their own. TargetBridge starts at 100% and sends that on each connection, which explains the jump to full brightness.
+- **No fixed level:** the apps never send a level of their own. TargetBridge starts at 100% and sends that on each connection, so the iMac jumps to full brightness. That was read in TargetBridge’s source code. DisplayBridge, which Tuan uses, isn’t open source, so whether it does the same is unknown.
 - **Same level, same look:** Apple rates the iMac and every M1 MacBook Pro at 500 nits, so both start at the same slider position. If they don’t look alike, your first adjustment corrects it.
 - **Never black:** Lendlight keeps the iMac at least one step above its lowest level.
 - **On the MacBook:** “Automatically adjust brightness” has to be on there, or there are no automatic changes to follow.
@@ -264,7 +264,7 @@ Version 1 is all Swift, in one Xcode project, using Apple’s frameworks only. T
 ## Order of work
 
 1. **Link test:** measure speed and delay both ways over your cable. Below 8 Gbit/s, stop and rethink. At 11 or more, full-screen motion at 5K and 60 fps is a promise. In between, go on, but expect about 40 to 55 fps when the whole screen changes. One connection decides this. Four at once are measured too, to see whether several would help.
-2. **Bare picture:** virtual display at 2560 × 1440, whole frames, simple window on the iMac. Compare the Mac’s GPU use with TargetBridge doing the same work. If it isn’t clearly lower, stop here.
+2. **Bare picture:** virtual display at 2560 × 1440, whole frames, simple window on the iMac. Compare the Mac’s GPU use with DisplayBridge doing the same work. If it isn’t clearly lower, stop here.
 3. **Changed areas in full color:** tiles, LZ4, and the switch to reduced color for heavy motion.
 4. **Daily use:** discovery, approval, auto-connect, lock, sleep and the menu bar app. After this step, Tuan uses it as the normal screen at 2560 × 1440, and anything that gets in the way is fixed before going on.
 5. **Display sizes:** following a size picked in System Settings, and scaling the picture. 2048 × 1152 comes first. Tuan then tests each scaled size and decides which stay.
@@ -284,7 +284,7 @@ These targets are proposals to adjust after step 2. Version 1 is ready only when
 | Normal desktop work | 55 fps or more while scrolling a full-screen page |
 | Full-screen motion | 55 fps or more at 5K in reduced color, if the link reaches 11 Gbit/s |
 | Delay added | Under 30 ms |
-| Mac’s GPU use | Power and active time both clearly below TargetBridge in the same test, at the default size |
+| Mac’s GPU use | Power and active time both clearly below DisplayBridge in the same test, at the default size |
 | Reconnect after cable or wake | Under 5 seconds, 20 times in a row |
 | Long run | 8 hours with no growing memory use or delay |
 | Brightness following, when on | The iMac settles within 2 seconds of a change on the MacBook, with no visible jump or flicker |
@@ -332,7 +332,7 @@ Buy neither until version 1 passes its step 2 test.
 - **Trackpad smoothness is unproven:** the method is sound on paper, and other apps use parts of it. Nobody has published measurements on these Macs. If slow movements turn out to arrive only in whole points, precise pointing would feel coarser, and that has to be solved first.
 - **Private gesture events:** pinch and swipes between spaces rely on undocumented Apple events, and macOS 26 and 27 both changed them. A macOS update on the MacBook could break them again. Moving, clicking and scrolling don’t depend on them.
 - **Display sizes are only partly proven:** they can be chosen on the MacBook, but no picture has reached the iMac yet, the mini is untested, and which size macOS marks as Default wasn’t noted. Another developer reports that a virtual screen can’t be removed after its size was changed, until the app that made it quits. OpenDisplay changes sizes too, so the plan checks this.
-- **Larger sizes cost the Mac more:** More Space makes macOS draw 1.6 times as many pixels. On a basic M1 that may miss 55 fps, or use as much GPU as TargetBridge does at the default.
+- **Larger sizes cost the Mac more:** More Space makes macOS draw 1.6 times as many pixels. On a basic M1 that may miss 55 fps, or use as much GPU as DisplayBridge does at the default.
 - **Protected video:** Netflix and similar services show as black, as in every app of this kind.
 
 ## Decisions made
