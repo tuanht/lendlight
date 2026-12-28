@@ -2,7 +2,7 @@
 
 Dec 27, 2026 · @Tuan Ha
 
-Lendlight is a pair of small Mac apps that turn the 2019 iMac 5K into a screen for the M1 MacBook Pro or the M1 Mac mini over one Thunderbolt cable. Below, “the Mac” means whichever of those two is sending the picture. The picture skips video encoding, and the iMac keeps control of its own brightness. The design was approved on December 27, 2026. Nothing is built yet.
+Lendlight is a pair of small Mac apps that turn the 2019 iMac 5K into a screen for the M1 MacBook Pro or the M1 Mac mini over one Thunderbolt cable. Below, “the Mac” means whichever of those two is sending the picture. The picture skips video encoding, and the brightness keys work on the iMac too. The design was approved on December 27, 2026. The brightness section was added on December 28, and its details are proposals. Nothing is built yet.
 
 ## What version 1 does
 
@@ -11,11 +11,12 @@ Lendlight is a pair of small Mac apps that turn the 2019 iMac 5K into a screen f
 - **Discovery:** the iMac appears in the Mac’s menu by itself when the cable is plugged in.
 - **Auto-connect:** after the first approval, the two reconnect without a click.
 - **Lock screen:** visible on the iMac, so you can see what you type when unlocking.
-- **Brightness:** the apps never read or change it. The iMac’s automatic brightness stays in charge.
+- **Brightness keys:** they change whichever screen the pointer is on.
+- **Automatic brightness:** the iMac can follow the MacBook’s. This setting is off by default.
 
 **Left out of version 1:** sound, keyboard and mouse sharing, Wi-Fi, a Linux sender, 10-bit, HDR, more than one iMac, and the login screen after a restart.
 
-**It has failed if** GPU use on the Mac is no better than TargetBridge, the iMac’s brightness is ever forced, or connecting needs manual steps each day.
+**It has failed if** GPU use on the Mac is no better than TargetBridge, the iMac’s brightness ever jumps to a level you didn’t choose, or connecting needs manual steps each day.
 
 ## Approaches
 
@@ -67,9 +68,47 @@ Reported speeds for Thunderbolt networking range from about 10 to 20 Gbit/s. You
 | No direct cable connection found | The menu says so and points to network settings |
 | Unknown computer connects | Refused until you click Allow on the iMac |
 
-## Brightness, sleep and lock
+## Brightness
 
-- **Brightness:** neither app contains any brightness code. Turn on “Automatically adjust brightness” once in the iMac’s display settings.
+The brightness keys always work on the iMac. Following the MacBook’s automatic brightness is a setting that starts off.
+
+### Brightness keys
+
+When you press a brightness key with the pointer on the iMac, the Mac’s app catches it and sends it over the cable, so the MacBook doesn’t change. The iMac moves by one of 16 steps and shows an indicator. With Shift and Option held, it moves by a quarter step. With the pointer on the MacBook, the keys work as they do now.
+
+The keys need the Accessibility permission for Lendlight on the Mac. Without it, they keep changing the MacBook.
+
+### Following the MacBook’s automatic brightness
+
+“Follow the MacBook’s brightness” is in the menu of the Mac’s app, because the iMac’s own menu is hidden behind the picture.
+
+1. When you turn it on, a window on the Mac shows how to turn off “Automatically adjust brightness” on the iMac. Two light sensors would pull against each other.
+2. Its button **Show the iMac’s display settings** hides the picture and opens that page on the iMac. You make the change there with the iMac’s own mouse or keyboard.
+3. When the iMac’s automatic brightness goes off, the window closes, the picture returns and following starts.
+
+From then on, the Mac’s app sends the level of the MacBook’s own screen each time it changes, and the iMac eases to it over about a second. A brightness key press on the iMac becomes your adjustment, which stays on top of later automatic changes and after reconnecting.
+
+| Situation | What happens |
+| --- | --- |
+| The setting is off | The iMac’s automatic brightness stays as you have it. Only you or macOS changes the iMac’s level |
+| The setting is on, but the iMac’s automatic brightness is still on | The iMac doesn’t follow yet. The menu says “Waiting: turn off automatic brightness on the iMac”. The keys still work |
+| You turn the iMac’s automatic brightness on again later | Following stops at once, and the menu shows the same line |
+| Following, and the room gets darker or brighter | Both screens change |
+| Following, and you press a key with the pointer on the MacBook | Only the MacBook changes |
+| Following, and you drag the MacBook’s brightness slider | The iMac follows, because macOS doesn’t tell the app whether you or the light sensor moved it |
+| MacBook with its lid closed | The iMac keeps its level until the lid opens, and the keys still work |
+| Mac mini | The setting is greyed out, because there is no level to follow. The keys still work |
+| Disconnect, or the cable is out for 10 seconds | After following, the iMac eases back to the level it had before. Otherwise it keeps the level you chose |
+| The iMac app crashes | It opens again by itself and does the same |
+
+- **Your iMac’s setting is yours:** Lendlight reads whether the iMac’s automatic brightness is on, but never changes it. When you turn following off, the menu reminds you that you can turn it on again.
+- **No fixed level:** the apps never send a level of their own. TargetBridge starts at 100% and sends that on each connection, which explains the jump to full brightness.
+- **Same level, same look:** Apple rates the iMac and every M1 MacBook Pro at 500 nits, so both start at the same slider position. If they don’t look alike, your first adjustment corrects it.
+- **Never black:** Lendlight keeps the iMac at least one step above its lowest level.
+- **On the MacBook:** “Automatically adjust brightness” has to be on there, or there are no automatic changes to follow.
+
+## Sleep and lock
+
 - **While in use:** the iMac app stops the iMac from going to sleep.
 - **Mac locked:** on mains power, the lock screen stays visible for 10 minutes, then both screens sleep. This time can be changed. On battery, macOS’s own sleep times apply.
 - **Waking:** a key press, or opening the MacBook’s lid, wakes its display, and the picture returns.
@@ -90,9 +129,9 @@ The iMac could show the login screen in a later version. An Apple engineer confi
 
 | Part | Runs on | Job |
 | --- | --- | --- |
-| Sender | MacBook Pro or Mac mini, macOS 14 or later | Menu bar app, virtual display, capture, change tiles, connection |
-| Receiver | iMac, macOS 13 or later | Announces itself, approves the Mac, draws the full-screen picture |
-| Shared code | Both | Message format, tile packing, keys, reconnect rules |
+| Sender | MacBook Pro or Mac mini, macOS 14 or later | Menu bar app, virtual display, capture, change tiles, connection, reading brightness and catching its keys |
+| Receiver | iMac, macOS 13 or later | Announces itself, approves the Mac, draws the full-screen picture, sets the iMac’s brightness |
+| Shared code | Both | Message format, tile packing, keys, reconnect and brightness rules |
 | Link test | Both | Command-line tool for speed and delay, kept for troubleshooting |
 
 Version 1 is all Swift, in one Xcode project, using Apple’s frameworks only. The message format is written down separately and holds nothing Mac-only, so a Linux sender can use the same iMac app later.
@@ -103,6 +142,7 @@ Version 1 is all Swift, in one Xcode project, using Apple’s frameworks only. T
 2. **Bare picture:** virtual display, whole frames, simple window on the iMac. Compare the Mac’s GPU use with TargetBridge doing the same work. If it isn’t clearly lower, stop here.
 3. **Changed areas in full color:** tiles, LZ4, and the switch to reduced color for heavy motion.
 4. **Daily use:** discovery, approval, auto-connect, lock, sleep and the menu bar app.
+5. **Brightness:** the keys, then following the MacBook. It starts with a short test on the real Macs, because it relies on private Apple functions.
 
 Steps 1 and 2 are the real test of the idea, and they come before any polish.
 
@@ -119,7 +159,9 @@ These targets are proposals to adjust after step 2. Version 1 is ready only when
 | Mac’s GPU use | Clearly below TargetBridge in the same test |
 | Reconnect after cable or wake | Under 5 seconds, 20 times in a row |
 | Long run | 8 hours with no growing memory use or delay |
-| Brightness | Never changes because of the apps |
+| Brightness following, when on | The iMac settles within 2 seconds of a change on the MacBook, with no visible jump or flicker |
+| Brightness keys | The iMac reacts within 0.2 seconds, and the MacBook’s brightness doesn’t move |
+| Brightness afterwards | After following, the earlier level is back after a disconnect, a pulled cable and a crash |
 
 ## Phase 2: Linux sender
 
@@ -128,6 +170,7 @@ Once the Mac version works, a Linux sender lets the Omarchy PC use the iMac as a
 - **Capture:** a virtual screen in Hyprland, with its own list of changed areas.
 - **Discovery and approval:** the same as on the Mac, including Allow once on the iMac.
 - **One at a time:** the iMac shows one computer. A second one waits until the first disconnects.
+- **Brightness:** a PC without a light sensor works like the mini. There is nothing to follow, but the PC’s brightness keys can send the same steps.
 
 A plain USB-C cable from the PC’s USB 3.2 Gen 2x2 port to the iMac almost certainly won’t work. Direct USB links were only found for Apple silicon Macs, and the iMac is Intel. These two links should work:
 
@@ -141,10 +184,13 @@ Buy neither until version 1 passes its step 2 test.
 ## Risks
 
 - **Private Apple feature:** virtual displays use an undocumented API. It rules out the App Store, and a macOS update could break it.
+- **Private brightness functions:** Apple offers no public way to read or set a built-in screen’s brightness. Lendlight uses the private ones that MonitorControl and Lunar use. If a macOS update removes them, only the brightness feature stops. The 2019 iMac gets no macOS after version 15, so its side should stay stable.
+- **Brightness is unproven on your Macs:** the test must show that macOS reports changes made by the light sensor, and that the iMac’s level can be set with its automatic brightness on and off.
+- **Brightness keys at the lock screen:** macOS may not let the app see them there. Following would not be affected.
 - **GPU may stay high:** drawing a 5K desktop costs the Mac something even without encoding. Step 2 measures this.
 - **P3 color is unproven:** I haven’t confirmed that a virtual display can be given the iMac’s full P3 range. If it can’t, version 1 falls back to standard color.
 - **Change list may be too broad:** if macOS reports larger areas than really changed, the app will compare tiles itself, at some CPU cost.
-- **Permissions:** macOS needs Screen Recording and Local Network approval. Sequoia may ask about Screen Recording again each month. Builds need a stable signing certificate, or the permission resets every time.
+- **Permissions:** macOS needs Screen Recording and Local Network approval, plus Accessibility for the brightness keys. Sequoia may ask about Screen Recording again each month. Builds need a stable signing certificate, or the permission resets every time.
 - **Protected video:** Netflix and similar services show as black, as in every app of this kind.
 
 ## Decisions made
@@ -152,6 +198,8 @@ Buy neither until version 1 passes its step 2 test.
 1. Build a new app, named Lendlight, instead of extending OpenDisplay.
 2. Add Linux as phase 2, and prepare the message format and connection for it now.
 3. Release it free, in a public repository under GPL-3.0.
+4. Let the brightness keys change the screen the pointer is on.
+5. Offer following the MacBook’s automatic brightness as a setting that is off by default. Turning it on shows how to turn off the iMac’s own.
 
 ## Sources
 
@@ -171,3 +219,12 @@ Buy neither until version 1 passes its step 2 test.
 - [KeepAwake: closed lid with a virtual display](https://keepawakeapp.com/guides/clamshell-mode-without-external-monitor.html), which says it works
 - [Clamshell: closed lid without a monitor](https://clamshell.dev/guides/dummy-display-plug-vs-app-macbook-lid-closed), which says it isn’t enough
 - [Apple: MacBook Pro 13-inch M1 specifications](https://support.apple.com/en-vn/111893)
+
+* [MonitorControl](https://github.com/MonitorControl/MonitorControl): source code read, for reading and setting brightness and catching the keys
+* [Lunar](https://github.com/alin23/Lunar): source code read, for reading the automatic setting and the closed lid
+* [DisplayDeck](https://github.com/Roadmvn/DisplayDeck): source code read, for brightness change messages. I found no licence, so its code can’t be reused
+* [TargetBridge](https://github.com/swellweb/targetBridge): source code read, for the jump to 100%
+* [Apple forum: input stops when Accessibility is taken away](https://developer.apple.com/forums/thread/844416)
+* [Apple: MacBook Pro 14-inch 2021 specifications](https://support.apple.com/en-mo/111902)
+* [Apple: MacBook Pro 16-inch 2021 specifications](https://support.apple.com/111901)
+* [Apple: Macs that run macOS Tahoe](https://support.apple.com/en-mz/122867), without the 2019 iMac

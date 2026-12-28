@@ -19,7 +19,11 @@ This plan covers version 1 only. The Linux sender (phase 2) gets its own plan af
 - Lendlight is free and licensed under GPL-3.0. The repository is private during the design work and public from the first build session.
 - Code may be reused from OpenDisplay (GPL-3.0, Copyright 2026 Philip Poloczek) and TargetBridge (MIT, Copyright 2026 Marco Caciotti). Keep their copyright notices, name the source file and commit in a comment at the top of each reused file, say what was changed, and list it in `THIRD_PARTY.md`.
 - Reuse small, whole files that fit a task's interface, not large parts of either app. Never reuse TargetBridge's brightness code.
-- Neither app may contain brightness code. `DisplayServices`, `IODisplaySetFloatParameter` and `CoreDisplay_Display_SetUserBrightness` must never appear in the source.
+- Brightness goes through one file, `Shared/PanelBrightness.swift`, which loads Apple's private `DisplayServices` functions while the app runs. Only `Receiver/BrightnessControl.swift` may set a level, and only on the iMac's built-in screen. Never use `IODisplaySetFloatParameter` or `CoreDisplay_Display_SetUserBrightness`.
+- Never send or set a brightness level that is written in the code. Every level comes from the MacBook's own screen, a key press, or the iMac's saved level.
+- Never switch the iMac's automatic brightness on or off. The apps may only read it, and `EnableAmbientLightCompensation` must not appear in the source.
+- Following the MacBook is off by default. That default stands once, as `BrightnessDefaults.followMacBook = false` in `CableCore`.
+- Write no brightness code before Gate 2 passes, except the pure rules in Task 11 steps 1 and 2.
 - Virtual display: 5120 x 2880 pixels, 2560 x 1440 points, 60 Hz, extending any other screen and never mirroring it. On a mini it may be the only screen.
 - One sender build serves both Macs. Decide by what is present (another screen, a battery), never by model name.
 - Never change the Mac's system sleep settings, such as `pmset disablesleep`.
@@ -35,6 +39,10 @@ This plan covers version 1 only. The Linux sender (phase 2) gets its own plan af
 3. **iMac app reinstalled, so its key changed but its name did not:** it asks for approval again instead of trusting the name. (Task 8)
 4. **Disconnect clicked, then the Macs sleep and wake:** they stay disconnected. (Task 9)
 5. **A second computer connects while one is streaming:** it is told the iMac is busy and the first is undisturbed. (Task 8)
+6. **The iMac app crashes, or the cable is pulled, while the iMac follows the MacBook:** the iMac gets back its earlier level. (Task 11)
+7. **A brightness key is held while the pointer moves to the other screen:** one screen changes until the key is released, and no half key press reaches macOS. (Task 11)
+8. **The MacBook's lid closes while the iMac follows:** the level falling to 0 is never copied to the iMac. (Task 11)
+9. **Following is on, and the iMac's automatic brightness is on too:** the iMac doesn't follow, and the menu says why. (Task 11)
 
 ## What needs the real Macs
 
@@ -43,9 +51,9 @@ This plan covers version 1 only. The Linux sender (phase 2) gets its own plan af
 | All `swift test` steps, and building the apps | Any Mac with Xcode, including a rented or cloud one |
 | Task 3 steps 4 and 5, gate 1 | The sending Mac, the iMac and the cable |
 | Tasks 5 and 6, gate 2 | The same, plus TargetBridge |
-| Checks on two Macs in Tasks 7 to 11 | The same, repeated on the MacBook and the mini in Task 11 |
+| Checks on two Macs in Tasks 7 to 12 | The same, repeated on the MacBook and the mini in Task 12 |
 
-With no Macs at hand, do only Task 1, Task 2, Task 3 steps 1 to 3, Task 4, and steps 1 and 2 of Tasks 6 to 9. In Tasks 6 to 9, leave the remaining steps unchecked. This is shared logic that stays useful even if a gate fails and the design changes. Do not build screens, menus or sleep handling before gate 2 passes.
+With no Macs at hand, do only Task 1, Task 2, Task 3 steps 1 to 3, Task 4, and steps 1 and 2 of Tasks 6 to 9 and Task 11. In those tasks, leave the remaining steps unchecked. This is shared logic that stays useful even if a gate fails and the design changes. Do not build screens, menus, sleep handling or brightness control before gate 2 passes.
 
 ## Before you start (Tuan)
 
@@ -53,7 +61,8 @@ With no Macs at hand, do only Task 1, Task 2, Task 3 steps 1 to 3, Task 4, and s
 - [ ] XcodeGen is installed on the same Mac: `brew install xcodegen`.
 - [ ] On the iMac, turn on Remote Login (System Settings > General > Sharing), so builds can be copied over.
 - [ ] The Thunderbolt cable connects both Macs, and "Thunderbolt Bridge" shows in Network settings on both.
-- [ ] The iMac's display is set to its default size (2560 x 1440), with "Automatically adjust brightness" on.
+- [ ] The iMac's display is set to its default size (2560 x 1440), with "Automatically adjust brightness" on. Turn it off only when Task 11 asks for it, or when you use following.
+- [ ] On the MacBook, "Automatically adjust brightness" is on too (System Settings > Displays). Following needs it.
 - [ ] If testing on the MacBook: it is on its charger, using another port, with the lid open and Low Power Mode off.
 - [ ] If testing on the mini: a monitor is plugged in, or Screen Sharing is on, for the first setup and for restarts.
 
@@ -78,10 +87,15 @@ CableCore/Sources/CableCore/
   DirectCable.swift                     which network interfaces count
   Identity.swift, Handshake.swift       keys and approval
   ConnectionPolicy.swift                auto-connect and retry rules
+  BrightnessDefaults.swift              following the MacBook is off
+  BrightnessMessage.swift               levels and key steps on the wire
+  BrightnessPolicy.swift                following, your adjustment, restoring
+  BrightnessKeyRouter.swift             which key presses belong to the iMac
 CableCore/Tests/CableCoreTests/     one test file per source file
 linktest/main.swift                 command-line speed and delay test
-Sender/                             virtual display, capture, menu bar app
-Receiver/                           listener, Metal view, approval window
+Shared/PanelBrightness.swift        the private brightness functions, used by both apps
+Sender/                             virtual display, capture, menu bar app, brightness reading and keys
+Receiver/                           listener, Metal view, approval window, brightness control
 ```
 
 ---
@@ -134,7 +148,7 @@ func testInternalInterfacesAreExcluded() {
 - Test: `CableCore/Tests/CableCoreTests/MessageTests.swift`
 
 **Interfaces:**
-- Produces: `enum MessageType: UInt8 { case hello = 1, welcome, proof, decision, frame, ack, heartbeat, requestKeyframe, status, goodbye }`, `struct Message { let type: MessageType; let payload: Data; func encoded() -> Data }`, `struct MessageDecoder { mutating func append(_ data: Data) throws -> [Message]; mutating func reset() }`, `enum WireError: Error { case tooLarge, unknownType, malformed }`
+- Produces: `enum MessageType: UInt8 { case hello = 1, welcome, proof, decision, frame, ack, heartbeat, requestKeyframe, status, goodbye, brightness }`, `struct Message { let type: MessageType; let payload: Data; func encoded() -> Data }`, `struct MessageDecoder { mutating func append(_ data: Data) throws -> [Message]; mutating func reset() }`, `enum WireError: Error { case tooLarge, unknownType, malformed }`
 
 Header is 8 bytes: payload length `UInt32`, type `UInt8`, three zero bytes. Largest payload is 64 MiB; before approval it is 4 KiB, set through `MessageDecoder(limit: Int)` and a settable `limit`.
 
@@ -443,7 +457,7 @@ func testUnpluggingTheOtherScreenCancelsRemoval()        // .lost, then .otherSc
 - [ ] **Step 2:** Run `swift test --package-path CableCore --filter ConnectionPolicyTests`, expected to fail to compile. Implement, then run again, expected to pass.
 - [ ] **Step 3:** Both sides send `heartbeat` every second and drop the connection after 3 seconds of silence. On every new connection, reset the decoder and call `FramePacer.reset(all:)`, so the first frame is a keyframe.
 - [ ] **Step 4:** Sender menu (`MenuBarExtra`): one row per found iMac with its state, **Connect** or **Disconnect**, **Forget this iMac**, **Open at login** (`SMAppService.mainApp`), **Quit**. With no direct cable: "No cable connection found. Check Thunderbolt Bridge in Network settings."
-- [ ] **Step 5:** Receiver menu: the connected computer's name, **Disconnect**, **Forget…**, **Open at login**, **Quit**. If the screen is not at 2560 x 1440, add "Set this iMac's display to Default for a sharp picture."
+- [ ] **Step 5:** Receiver menu: the connected computer's name, **Disconnect**, **Forget…**, **Open at login**, **Quit**. Here **Open at login** is a login agent (`SMAppService.agent`) with `KeepAlive` set to `SuccessfulExit: false`, so launchd also opens the app again after a crash. A second copy exits at once with code 0. If the screen is not at 2560 x 1440, add "Set this iMac's display to Default for a sharp picture."
 - [ ] **Step 6:** Check: pull and replug the cable 20 times. Expected: each reconnect takes under 5 seconds, no crash, windows stay in place when the cable returns within 10 seconds, windows move to another screen when it doesn't and one is present, and the iMac shows its own desktop while unplugged.
 - [ ] **Step 7:** Commit: `git commit -am "Add auto-connect and menu bar apps"`
 
@@ -470,19 +484,153 @@ func testUnpluggingTheOtherScreenCancelsRemoval()        // .lost, then .otherSc
   - MacBook: closed lid, on the charger, with an external keyboard and mouse: record whether the iMac picture stays for 10 minutes. This is a finding, not a pass or fail. If the MacBook sleeps, write "lid open only" in the README and add no workaround.
 - [ ] **Step 7:** Commit: `git commit -am "Handle lock screen, sleep and wake"`
 
-### Task 11: Final checks
+### Task 11: Brightness
 
 **Files:**
-- Create: `README.md`, `scripts/check-no-brightness.sh`
-- Modify: `docs/measurements.md`
+- Create: `CableCore/Sources/CableCore/BrightnessDefaults.swift`, `BrightnessMessage.swift`, `BrightnessPolicy.swift`, `BrightnessKeyRouter.swift` (same folder), `Shared/PanelBrightness.swift`, `Sender/BrightnessSource.swift`, `Sender/BrightnessKeys.swift`, `Sender/BrightnessSetupWindow.swift`, `Receiver/BrightnessControl.swift`, `Receiver/BrightnessIndicator.swift`
+- Modify: `project.yml`, `Sender/StreamSender.swift`, `Sender/SenderApp.swift`, `Receiver/StreamReceiver.swift`, `Receiver/ReceiverApp.swift`, `docs/PROTOCOL.md`
+- Test: `CableCore/Tests/CableCoreTests/BrightnessMessageTests.swift`, `BrightnessPolicyTests.swift`, `BrightnessKeyRouterTests.swift`
 
-- [ ] **Step 1:** `check-no-brightness.sh` fails if `grep -rniE "DisplayServices|IODisplaySetFloatParameter|CoreDisplay_Display_SetUserBrightness" Sender Receiver CableCore/Sources` finds anything. Run it. Expected: exit code 0.
-- [ ] **Step 2:** Brightness check: with automatic brightness on, set the slider to about 40%, connect, disconnect and reconnect. Expected: the slider does not jump. Cover and uncover the sensor at the top of the iMac. Expected: brightness still adapts.
+**Interfaces:**
+- Consumes: `Message`, `WireError`, `VirtualDisplay.displayID`, the `status` message from Task 10
+- Produces:
+  - `enum BrightnessMessage: Equatable { enum Automatic: String { case on, off, unknown }; case source(level: Double, byKey: Bool), noSource, step(count: Int, fine: Bool), showSettings, state(automatic: Automatic); func encoded() -> Data; init(decoding: Data) throws }`
+  - `enum BrightnessDefaults { static let followMacBook = false }`
+  - `struct BrightnessPolicy { enum Event { case source(level: Double, byKey: Bool), noSource, automatic(isOn: Bool), step(count: Int, fine: Bool, current: Double), changedOnIMac(level: Double), disconnected }; enum Command: Equatable { case save, ease(to: Double, over: TimeInterval), show(Double), restore, forget }; private(set) var offset: Double; init(offset: Double = 0, automaticIsOn: Bool); mutating func handle(_ event: Event) -> [Command] }`
+  - `struct BrightnessKeyRouter { enum Key { case up, down }; enum Modifiers { case none, shiftOption, other }; enum Decision: Equatable { case pass, passFromMacBook, step(count: Int, fine: Bool), swallow }; mutating func keyDown(_ key: Key, isRepeat: Bool, modifiers: Modifiers, pointerOnIMac: Bool) -> Decision; mutating func keyUp(_ key: Key) -> Decision }`
+  - `enum PanelBrightness { static func builtInDisplay() -> CGDirectDisplayID?; static func level(_ id: CGDirectDisplayID) -> Double?; static func setLevel(_ level: Double, _ id: CGDirectDisplayID) -> Bool; static func isAutomatic(_ id: CGDirectDisplayID) -> Bool?; static func observe(_ id: CGDirectDisplayID, _ changed: @escaping (Double) -> Void) -> Bool; static func stopObserving(_ id: CGDirectDisplayID) }`
+
+A level is the position of macOS's own brightness slider, from 0 to 1. Message type `brightness` carries JSON with sorted keys, accepted only after `start`:
+
+| Message | From | Sent when |
+|---|---|---|
+| `{"byKey":false,"kind":"source","level":0.62}` | Mac | Following is on, and the MacBook's own screen changed. Also once when following is turned on, and after connecting and waking. `byKey` is true when a brightness key caused it |
+| `{"kind":"noSource"}` | Mac | Following is off, or there is no built-in screen that is on: a mini, a closed lid, or a later Linux PC. Sent once after connecting and when this becomes true |
+| `{"count":1,"fine":false,"kind":"step"}` | Mac | A brightness key was pressed with the pointer on the iMac. `count` is 1 or -1. Sent whether following is on or off |
+| `{"kind":"showSettings"}` | Mac | You clicked **Show the iMac's display settings** |
+| `{"automatic":"on","kind":"state"}` | iMac | Once after connecting, and when the iMac's own automatic brightness changes: `on`, `off`, or `unknown` when it can't be read |
+
+A level outside 0 to 1, a `count` other than 1 or -1, or an unknown `kind` or `automatic` is `WireError.malformed`.
+
+The setting is on the sender, which simply sends no levels while it is off. What the iMac does with them is decided on the iMac, in `BrightnessPolicy`, so a Linux sender can use the same messages. Rules:
+
+- The iMac is *following* when the newest message was a `source` and its own automatic brightness is not on. `unknown` counts as not on.
+- When following starts, `save` notes the iMac's present level, unless one is still saved from this connection. Then the iMac eases to the target.
+- Target = the MacBook's level + `offset`, kept between 1/16 and 1, with an ease of 1 second.
+- A `source` that arrives while the iMac's automatic brightness is on is remembered and gives no command. `automatic(isOn: false)` then starts following with it.
+- `source` with `byKey` true while already following changes `offset` instead of the target, so the iMac stays as it is.
+- `step` while following moves the target by 1/16, or 1/64 when `fine`, over 0.1 seconds, and shows the indicator. `offset` is then worked out again from the new target, so a key works at once even at the top or bottom.
+- `step` while not following moves the iMac's current level the same way and leaves `offset` alone.
+- `changedOnIMac` while following becomes the new target and `offset`, with no command.
+- When following stops, the level stays. If you then choose a level with a key or on the iMac, or the iMac's automatic brightness goes on, `forget` drops the saved level.
+- `disconnected` gives `restore` if a level is still saved, and nothing otherwise.
+
+- [ ] **Step 1: Write the failing tests**
+
+```swift
+func testFollowingIsOffByDefault() { XCTAssertFalse(BrightnessDefaults.followMacBook) }
+func testKeysWorkWithoutFollowing() {
+    var p = BrightnessPolicy(automaticIsOn: true)
+    XCTAssertEqual(p.handle(.noSource), [])
+    XCTAssertEqual(p.handle(.step(count: 1, fine: false, current: 0.5)), [.ease(to: 0.5625, over: 0.1), .show(0.5625)])
+    XCTAssertEqual(p.offset, 0)
+    XCTAssertEqual(p.handle(.disconnected), [])
+}
+func testFollowingStartsWithTheMacBooksLevel() {
+    var p = BrightnessPolicy(automaticIsOn: false)
+    XCTAssertEqual(p.handle(.source(level: 0.5, byKey: false)), [.save, .ease(to: 0.5, over: 1)])
+}
+func testFollowingWaitsForTheIMacsAutomaticToGoOff() {
+    var p = BrightnessPolicy(automaticIsOn: true)
+    XCTAssertEqual(p.handle(.source(level: 0.5, byKey: false)), [])
+    XCTAssertEqual(p.handle(.automatic(isOn: false)), [.save, .ease(to: 0.5, over: 1)])
+}
+func testAutomaticSwitchedOnAgainStopsFollowing() // source, automatic on: [.forget]; source again: []; disconnected: []
+func testKeyStepStaysWhenTheRoomGetsDarker() {
+    var p = BrightnessPolicy(automaticIsOn: false)
+    _ = p.handle(.source(level: 0.5, byKey: false))
+    XCTAssertEqual(p.handle(.step(count: 1, fine: false, current: 0.5)), [.ease(to: 0.5625, over: 0.1), .show(0.5625)])
+    XCTAssertEqual(p.handle(.source(level: 0.25, byKey: false)), [.ease(to: 0.3125, over: 1)])
+}
+func testKeyDownWorksAtOnceAfterManyKeyUps()      // source 0.9, five steps up, one down: ease to 0.9375
+func testMacBookKeyLeavesTheIMacAlone() {
+    var p = BrightnessPolicy(automaticIsOn: false)
+    _ = p.handle(.source(level: 0.5, byKey: false))
+    XCTAssertEqual(p.handle(.source(level: 0.75, byKey: true)), [])
+    XCTAssertEqual(p.handle(.source(level: 0.5, byKey: false)), [.ease(to: 0.25, over: 1)])
+}
+func testNeverBelowOneStep()                      // source 0: ease to 0.0625
+func testChangeOnTheIMacBecomesTheOffset()        // source 0.5, changedOnIMac 0.75, source 0.25: ease to 0.5
+func testClosedLidKeepsTheLevel()                 // source, noSource: []
+func testOpenedLidFollowsAgain()                  // source 0.5, noSource, source 0.25: [.ease(to: 0.25, over: 1)], no second save
+func testDisconnectRestoresOnce()                 // source, disconnected: [.restore]; disconnected again: []
+func testLevelChosenAfterFollowingStays()         // source, noSource, step: [.forget, .ease, .show]; disconnected: []
+func testMessagesRoundTrip()                      // all five kinds
+func testBadMessagesThrow()                       // level 1.5, level -0.1, count 40, unknown kind, automatic "maybe", not JSON
+func testPressOnTheIMacIsSwallowedToTheEnd() {
+    var r = BrightnessKeyRouter()
+    XCTAssertEqual(r.keyDown(.up, isRepeat: false, modifiers: .none, pointerOnIMac: true), .step(count: 1, fine: false))
+    XCTAssertEqual(r.keyDown(.up, isRepeat: true, modifiers: .none, pointerOnIMac: false), .step(count: 1, fine: false))
+    XCTAssertEqual(r.keyUp(.up), .swallow)
+}
+func testPressOnTheMacBookPassesToTheEnd()        // pointer moves to the iMac while held: passFromMacBook, then pass on keyUp
+func testShiftOptionIsAFineStep()
+func testOtherModifiersPass()                     // macOS uses Option or Control with these keys for other things
+```
+
+- [ ] **Step 2:** Run `swift test --package-path CableCore --filter "BrightnessMessageTests|BrightnessPolicyTests|BrightnessKeyRouterTests"`, expected to fail to compile. Implement, then run again, expected to pass.
+- [ ] **Step 3:** Implement `PanelBrightness` with `dlopen` on `/System/Library/PrivateFrameworks/DisplayServices.framework/DisplayServices` and `dlsym` for `DisplayServicesGetBrightness`, `SetBrightness`, `CanChangeBrightness`, `HasAmbientLightCompensation`, `AmbientLightCompensationEnabled`, `RegisterForBrightnessChangeNotifications` and `UnregisterForBrightnessChangeNotifications` (all with the `DisplayServices` prefix). Get, set, enabled, register and unregister return 0 on success. The change callback is a `CFNotificationCallback` whose `userInfo` holds the level under `value`. If one is missing, the matching function returns `nil` or `false`, and the apps run without that part. Declarations to compare with, both MIT: `Lunar/DDC/Lunar-Bridging-Header.h` in Lunar and `MonitorControl/Support/Bridging-Header.h` in MonitorControl. Don't copy from DisplayDeck, which has no licence that I could find.
+- [ ] **Step 4 (needs both Macs, do this before the rest):** add a `--brightness-test` flag to each app.
+  - Sender: for 60 seconds, print the time, the level and whether a message or a once-a-second check found the change. Also print each brightness key event with its type and code. Write the event tap of Step 6 now for this, and allow Accessibility. Cover the MacBook's light sensor, beside its camera, for 10 seconds, then press both keys on the built-in keyboard and on any external one.
+  - Receiver: through `BrightnessControl` (Step 8), written now: print the level and whether automatic brightness is on, once a second. Ease to one step above and one step below the present level, then back. Run it twice, with the iMac's automatic brightness on and off.
+  - Expected: covering the sensor gives changing levels, and the iMac moves without visible steps both times. The printed automatic state follows the switch in System Settings. With automatic on, wait 5 minutes and check that macOS still adapts normally.
+  - Record all of it in `docs/measurements.md`. If the sensor changes nothing, leave following out and keep the keys. If the iMac can't be set, stop and report. Don't work around either.
+- [ ] **Step 5:** `BrightnessSource`, active only while following is on: watch the built-in screen with `PanelBrightness.observe`, plus a check once a second in case a message is missed. Send at most 20 levels a second, always the newest. Mark a change `byKey` during the second after `passFromMacBook`. Send `noSource` when the built-in screen leaves the active display list or `AppleClamshellState` on `IOPMrootDomain` becomes true. Hold back a level below 0.02 for one second first, because a closing lid can report 0 before macOS says it is closed. Send nothing while `status` is `asleep`, and the current state after waking.
+- [ ] **Step 6:** `BrightnessKeys`: a `CGEvent` tap at `.cgSessionEventTap`, `.headInsertEventTap`, `.defaultTap`, for system-defined events only (type 14, subtype 8, key codes `NX_KEYTYPE_BRIGHTNESS_UP` and `NX_KEYTYPE_BRIGHTNESS_DOWN`). Add `keyDown` and `keyUp` for codes 144 and 145 only if Step 4 showed that a keyboard sends those, because that means seeing every key typed. The pointer is on the iMac when `NSEvent.mouseLocation` is inside the `NSScreen` of `VirtualDisplay.displayID`. Return `nil` from the tap for `step` and `swallow`, and do the sending outside the callback. Turn the tap on again after `.tapDisabledByTimeout`.
+- [ ] **Step 7:** The tap needs the Accessibility permission. Ask once, after the first connection, with `AXIsProcessTrustedWithOptions`. While it is missing, show **Allow brightness keys…** in the sender's menu, which opens that settings page. Keep the tap only while connected, and check `AXIsProcessTrusted()` every second: remove the tap as soon as it is false. A report to Apple describes the keyboard and mouse freezing when the permission is taken from an app whose tap is still on.
+- [ ] **Step 8:** `BrightnessControl` carries out the policy's commands on the iMac:
+  - `save`: write the present level to `UserDefaults` before anything is changed. `forget` deletes it.
+  - `ease`: a 60 Hz timer from the present level, restarted from there when a new target arrives.
+  - `restore`: ease to the saved level over half a second, then delete it.
+  - When the app starts and a saved level is still there, restore it before listening. Do the same, without easing, on quit and on `SIGTERM`.
+  - Read the automatic setting once a second. Pass each change to the policy and send `state`.
+  - Report a level that differs by more than 0.02 from the last one set, while no ease is running, as `changedOnIMac`.
+  - Keep `offset` per sender, under its public key.
+- [ ] **Step 9:** The setting and its instructions:
+  - Sender's menu: **Follow the MacBook's brightness**, a checkmark that starts from `BrightnessDefaults.followMacBook`. On a Mac without a built-in screen it is greyed out. While it is on and the newest `state` is `on`, the line under it reads "Waiting: turn off automatic brightness on the iMac" and opens the window below.
+  - `BrightnessSetupWindow` opens on the Mac's own screen when you turn the setting on, unless `state` is `off`. Text: "Turn off the iMac's automatic brightness. On the iMac, open System Settings, choose Displays, and turn off “Automatically adjust brightness”. Otherwise both Macs would try to set the iMac's brightness." Buttons: **Show the iMac's display settings** and **Not now**. It closes by itself when `state` becomes `off`. On `unknown`, it adds "Lendlight can't check this setting" and a **Done** button.
+  - Turning the setting off sends `noSource`. The menu then shows once: "You can turn the iMac's automatic brightness on again."
+  - Receiver, on `showSettings`: hide the picture window, open the Displays page of System Settings, and float a small **Back to {name}** button. The picture returns on that button, or when automatic brightness goes off. The receiver never presses the switch.
+  - `StreamReceiver` passes `disconnected` to the policy at once after `goodbye` or a Disconnect click, and 10 seconds after a lost connection unless the same sender comes back. If another sender connects within those 10 seconds, pass `disconnected` first.
+- [ ] **Step 10:** `BrightnessIndicator`: a sun symbol and 16 segments, low in the middle of the iMac's screen, for one second after `show`. Draw it in its own layer above the picture, so that `--verify` still prints `match`.
+- [ ] **Step 11:** Check each and record the result in `docs/measurements.md`:
+  - New installation, nothing changed in settings: the iMac keeps adapting by itself, with its automatic brightness as you had it, and no `source` is sent. Check this with the mini too.
+  - Following off, pointer on the iMac, both keys, pressed and held: the iMac moves within 0.2 seconds and shows the indicator, and the MacBook's level does not change. Repeat with the iMac's automatic brightness on and off, and on the mini with an external keyboard.
+  - Turn following on with the iMac's automatic brightness on: the instructions open, the iMac doesn't follow yet, and the menu says it is waiting. The button brings up the iMac's Displays page. Turn the switch off there: the picture returns and following starts, without another click.
+  - While following, turn the iMac's automatic brightness on again: following stops within 2 seconds, and the menu says why.
+  - Following: shine a light on the MacBook's sensor, then cover it. The iMac follows within 2 seconds, with no jump or flicker.
+  - Following: put both screens side by side at 25%, 50%, 75% and 100% with a white window. Record whether they look alike.
+  - Following, pointer on the MacBook, both keys: the iMac does not change.
+  - Following: set the iMac two steps brighter, cover the sensor, then disconnect and reconnect. The difference is still there.
+  - Following: note the iMac's level before connecting. It is back after Disconnect, after pulling the cable for 15 seconds, after quitting the iMac app, and within 15 seconds of `kill -9` on it.
+  - Following: close the MacBook's lid. The iMac keeps its level and does not go dark.
+  - Turn the Accessibility permission off while connected, with a remote login open in case input stops. Keyboard and mouse still work, and the iMac still follows.
+  - Lock the Mac and press the keys. This is a finding, not a pass or fail.
+- [ ] **Step 12:** Add the five messages to `docs/PROTOCOL.md`. Commit: `git commit -am "Add brightness keys and optional following"`
+
+### Task 12: Final checks
+
+**Files:**
+- Create: `scripts/check-brightness.sh`
+- Modify: `README.md`, `docs/measurements.md`
+
+- [ ] **Step 1:** `check-brightness.sh` fails if, in `Sender`, `Receiver`, `Shared` or `CableCore/Sources`, any of these is found: `DisplayServices` outside `Shared/PanelBrightness.swift`; `PanelBrightness.setLevel` outside `Receiver/BrightnessControl.swift`; `EnableAmbientLightCompensation`, `IODisplaySetFloatParameter` or `CoreDisplay_Display_SetUserBrightness` anywhere. Run it. Expected: exit code 0.
+- [ ] **Step 2:** Brightness check, with the iMac's slider at about 40% first. Connect, disconnect and reconnect five times with following off. Expected: the slider never moves by itself, apart from macOS's own automatic changes. Repeat with following on and the iMac's automatic brightness off. Expected: the iMac only eases to the MacBook's level plus your adjustment, never to 100% on the way, and is back at its earlier level after each disconnect.
 - [ ] **Step 3:** Color check: show the same Display P3 test image on the iMac's own desktop and through the app, and compare with Digital Color Meter in "Display native values". Expected: each channel within 1. If the virtual display has no P3 setting, record the difference and switch capture to sRGB.
 - [ ] **Step 4:** Eight-hour run with `--verify` on. Expected: only `match`, no steady growth in memory in either app, and the same delay at the end as at the start.
-- [ ] **Step 5:** Repeat the checks of Tasks 6 to 10 on the other Mac, so both the MacBook and the mini are covered. On the mini, also check it with no monitor attached: restart, log in by typing the password unseen, and the desktop appears on the iMac within 15 seconds without a click.
+- [ ] **Step 5:** Repeat the checks of Tasks 6 to 11 on the other Mac, so both the MacBook and the mini are covered. On the mini, also check it with no monitor attached: restart, log in by typing the password unseen, and the desktop appears on the iMac within 15 seconds without a click.
 - [ ] **Step 6:** Fill in every target from the spec's "How we'll know it works" table with the measured value and pass or fail, one column per Mac.
-- [ ] **Step 7:** Write `README.md`: install, permissions, the monthly Screen Recording prompt, where the login screen shows on each Mac, the closed-lid result, extra battery use, and protected video showing black. Commit.
+- [ ] **Step 7:** Complete `README.md`: install, permissions (including Accessibility, for the brightness keys only), how brightness behaves on each Mac, the monthly Screen Recording prompt, where the login screen shows on each Mac, the closed-lid result, extra battery use, and protected video showing black. Commit.
 
 ---
 
@@ -516,3 +664,6 @@ Repeat for each milestone, and stop at Gate 2 too. With no Macs at hand for test
 6. **GPU cost:** how much of TargetBridge's load is encoding, and how much is drawing the desktop? This decides whether Gate 2 can pass.
 7. **Frame timing:** the two Macs' screens refresh at slightly different moments. Show frames at once, or hold one back for smoothness?
 8. **Releases:** sign and notarize the free download with the paid Apple developer account, or ask users to build it or allow it by hand?
+9. **Same slider, same look:** do the MacBook and the iMac look equally bright at the same level? If not, is your own adjustment enough, or should the app translate levels with a small curve?
+10. **Taking the slider for the sensor:** macOS doesn't say what changed the MacBook's level, so dragging its slider also moves the iMac. Is that what you want?
+11. **Keys with the iMac's automatic brightness on:** does macOS treat a level set by Lendlight like a press of its own keys, and keep adapting from there? Task 11 step 4 looks for this.
