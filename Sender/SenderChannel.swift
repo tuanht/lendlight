@@ -34,6 +34,7 @@ final class SenderChannel: @unchecked Sendable {
         var lastFrame: UInt32 = 0
         var onAck: ((UInt32, UInt64) -> Void)?
         var isForInput = false
+        var takesGestures = false
         var onInput: ((InputPacket, UInt64) -> Void)?
     }
     private let state = OSAllocatedUnfairLock(uncheckedState: State())
@@ -267,6 +268,7 @@ final class SenderChannel: @unchecked Sendable {
             guard try ScreenStatus(decoding: message.payload) == nil else { throw WireError.malformed }
             guard let features = try IMacFeatures(decoding: message.payload) else { return }
             self.features = features
+            state.withLockUnchecked { $0.takesGestures = features.gestures }
             if isOutdated {
                 isOutdated = false
                 onOutdated?(false)
@@ -298,6 +300,9 @@ final class SenderChannel: @unchecked Sendable {
         network.async { self.useInputMode() }
     }
 
+    /// Whether the iMac plays gestures. It says so before it is ready for input.
+    var takesGestures: Bool { state.withLockUnchecked { $0.takesGestures } }
+
     /// Changes between `idle` and `input`. The picture has to end first, which `SenderPicture` tells the iMac with `idle`.
     private func useInputMode() {
         guard !hasEnded else { return }
@@ -322,11 +327,12 @@ final class SenderChannel: @unchecked Sendable {
         state.withLockUnchecked { if !$0.hasEnded || onInput == nil { $0.onInput = onInput } }
     }
 
-    /// Returns at once. The event goes out in a message of its own, unless the iMac takes no input now. `nanos` is the time of
-    /// the event. `onSent` gets the packet, and the time when it was handed to the network.
+    /// Returns at once. The event goes out in a message of its own, unless the iMac takes no input now, or no gestures.
+    /// `nanos` is the time of the event. `onSent` gets the packet, and the time when it was handed to the network.
     func send(_ event: InputEvent, nanos: UInt64, onSent: ((InputPacket, UInt64) -> Void)? = nil) {
         network.async { [self] in
             guard !hasEnded, mode == .input, readiness == .ready else { return }
+            if case .gesture = event, features?.gestures != true { return }
             do {
                 let (packet, message) = try input.seal(event, nanos: nanos)
                 sendAtOnce(message)

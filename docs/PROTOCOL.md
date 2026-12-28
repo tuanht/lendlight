@@ -419,6 +419,8 @@ The receiver sends it right after `allowed`, and again when it changes. It says 
 - `brightness` is `true` when the receiver takes [`brightness`](#brightness-payload) messages now. It can become `true` later.
   A missing key means `false`, and readers ignore other keys.
 - `input` is `true` when the receiver knows the [`mode`](#input-mode) `input`. It says nothing about whether this sender may use it.
+- `gestures` is `true` when the receiver plays the [`gesture`](#gestures) events of the input. One with `input` alone reads them, but
+  does nothing with them, so the sender sends it none and keeps those gestures for itself.
 - A receiver without this status is an older one. It closes the connection at a message whose payload it doesn't know, so the
   sender sends it none.
 - A sender that has none 2 seconds after `allowed` tells its user that the receiver needs an update.
@@ -497,10 +499,33 @@ The packet has at most 256 bytes:
 - **Phase and momentum:** 0 none, 1 may begin, 2 began, 3 changed, 4 ended, 5 cancelled.
 - **Usage:** a USB usage code, with the usage page in the upper 16 bits. The receiver ignores one that it doesn't know. Caps Lock is
   a state: down means on.
-- **Gesture:** 0 magnify, 1 rotate, 2 smart magnify, 3 swipe sideways, 4 swipe up or down, 5 spread. No sender uses it yet.
+- **Gesture:** 0 magnify, 1 rotate, 2 smart magnify, 3 swipe sideways, 4 swipe up or down, 5 spread. See [below](#gestures).
 
 A packet that breaks a rule, or comes from the wrong side, closes the connection. So does an `input` message before the first `ready`
 of the connection. A receiver may also close it when thousands of packets wait to be played. This one does at 2000.
+
+### Gestures
+
+The sender sends a gesture only to a receiver whose [features](#kind-3-features-of-the-receiver) have `gestures`. Which ones it sends is
+its own choice, and at present it sends none, until each kind has passed a test on both computers.
+
+| Gesture | Amount |
+|---------|--------|
+| 0 magnify | What this step adds. 1 is twice the size, and positive is larger |
+| 1 rotate | What this step adds, in degrees. Positive is against the clock |
+| 2 smart magnify, a double tap with two fingers | 0 |
+| 3 swipe sideways | How far it has come since it began. 1 is a whole space, and positive goes to the space on the right |
+| 4 swipe up or down | The same. Positive is up |
+| 5 spread, with the thumb and three fingers | The same. Positive is apart |
+
+- The sender turns the signs so that they are the same for every version of its system. The velocity has the sign of the amount, and
+  matters at the end.
+- 2 is a single step with the phase none. Every other gesture is a began, any number of changed, and an ended or cancelled. The receiver
+  drops a step without its beginning, and ignores may begin.
+- Only one gesture is open at a time. When another begins, the receiver first cancels the open one.
+- The receiver cancels a swipe or spread at its last amount, and the others with 0, each with a velocity of 0.
+- For a swipe that the receiver can't follow, the sender can send the `key` events of Control and an arrow instead, once at its end. That
+  needs no feature.
 
 ### Control
 
@@ -508,7 +533,8 @@ of the connection. A receiver may also close it when thousands of packets wait t
 2. The receiver plays each event at once and answers each packet with `played`. It answers nothing while nobody is in control.
 3. Meanwhile both sides send `alive` every 0.1 seconds. After 0.4 seconds without a packet from the other side, control is over.
 4. The receiver sends `pushedBack` when the pointer goes back through the edge. The sender then ends control.
-5. The sender ends control with `releaseAll`. Before that, it sends a scroll that isn't over once more, as cancelled.
+5. The sender ends control with `releaseAll`. Before that, it sends a gesture or scroll that isn't over once more, as cancelled.
+   Neither computer gets the rest of it.
 
-However control ends, the receiver lets go of every key and button that is still down: at `releaseAll`, `enter`, another `mode`,
-`goodbye`, a closed connection, silence, or when it sends another `state` than `ready`.
+However control ends, the receiver cancels an open gesture and lets go of every key and button that is still down: at `releaseAll`,
+`enter`, another `mode`, `goodbye`, a closed connection, silence, or when it sends another `state` than `ready`.

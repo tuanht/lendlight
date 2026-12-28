@@ -29,19 +29,28 @@ public struct ScrollStep: Equatable, Sendable {
     }
 }
 
-public enum GestureKind: UInt8, Sendable {
+public enum GestureKind: UInt8, CaseIterable, Sendable {
     case magnify, rotate
     /// A double tap with two fingers. It is a single step, so `GestureEvent.read` has to report it with the phase `none`,
     /// whatever phase macOS puts on it. `GesturePhases` drops it with any other.
     case smartMagnify
     case swipeSideways, swipeUpDown, spread
+
+    /// The amount is how far it has come since it began. For the others, it is what the one step adds.
+    public var amountIsProgress: Bool {
+        switch self {
+        case .swipeSideways, .swipeUpDown, .spread: true
+        case .magnify, .rotate, .smartMagnify: false
+        }
+    }
 }
 
 /// One event of a gesture on the trackpad.
 public struct GestureStep: Equatable, Sendable {
     public let kind: GestureKind
     public let phase: GesturePhase
-    /// Positive for right, up, zoom in and spread apart, whatever the version of macOS.
+    /// Positive for right, up, zoom in and spread apart, whatever the version of macOS. Right is the space on the right.
+    /// 1 is a whole space for a swipe, twice the size for a pinch, and a degree against the clock for a rotation.
     public let amount: Double
     public let velocityX, velocityY: Double
 

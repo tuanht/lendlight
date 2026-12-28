@@ -48,6 +48,8 @@ public enum CapturedEvent: Equatable, Sendable, WithoutContent {
         .scrollWheel, .keyDown, .keyUp, .flagsChanged, systemDefined,
     ]
     public static let movementTypes: [CGEventType] = [.mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged]
+    /// Only while gestures are shared. `CGEventType` has no names for them.
+    public static let gestureTypes = [GestureFields.gesture, GestureFields.dockSwipe].compactMap(CGEventType.init)
     /// `NX_SYSDEFINED`, for which `CGEventType` has no name.
     static let systemDefined = CGEventType(rawValue: 14)!
 

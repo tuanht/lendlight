@@ -28,7 +28,7 @@ struct CaptureSystem {
     var makeGuard: () -> HangGuard?
 }
 
-/// An event tap. While it is there, macOS waits for the answer to each event.
+/// One event tap, or several that come and go together. While it is there, macOS waits for the answer to each event.
 protocol CaptureTap: AnyObject {
     /// Any thread.
     var isEnabled: Bool { get }
@@ -72,32 +72,47 @@ extension CaptureSystem {
 
 private final class EventTap: CaptureTap {
     private let onEvent: (CGEvent, CGEventType) -> Bool
-    private var port: CFMachPort!
-    private var source: CFRunLoopSource?
+    private var ports: [CFMachPort] = []
+    private var sources: [CFRunLoopSource] = []
 
     init?(_ types: [CGEventType], onlyListens: Bool, onEvent: @escaping (CGEvent, CGEventType) -> Bool) {
         self.onEvent = onEvent
+        let gestures = types.filter(CapturedEvent.gestureTypes.contains)
+        // Before every other program that changes keys, such as one for typing Vietnamese.
+        guard listen(to: types.filter { !gestures.contains($0) }, at: .cghidEventTap, onlyListens),
+              // The Dock takes its swipes after this place, and InstantSpaceSwitcher keeps them from it here.
+              gestures.isEmpty || listen(to: gestures, at: .cgSessionEventTap, onlyListens) else {
+            remove()
+            return nil
+        }
+    }
+
+    /// The owner keeps `self` until `remove`.
+    private func listen(to types: [CGEventType], at place: CGEventTapLocation, _ onlyListens: Bool) -> Bool {
         let mask = types.reduce(CGEventMask(0)) { $0 | 1 << $1.rawValue }
-        // Before every other program that changes keys, such as one for typing Vietnamese. The owner keeps `self` until `remove`.
-        port = CGEvent.tapCreate(tap: .cghidEventTap, place: .headInsertEventTap, options: onlyListens ? .listenOnly : .defaultTap,
-                                 eventsOfInterest: mask, callback: { _, type, event, tap in
+        guard let port = CGEvent.tapCreate(tap: place, place: .headInsertEventTap, options: onlyListens ? .listenOnly : .defaultTap,
+                                           eventsOfInterest: mask, callback: { _, type, event, tap in
             guard let tap else { return Unmanaged.passUnretained(event) }
             let passes = Unmanaged<EventTap>.fromOpaque(tap).takeUnretainedValue().onEvent(event, type)
             return passes ? Unmanaged.passUnretained(event) : nil
-        }, userInfo: Unmanaged.passUnretained(self).toOpaque())
-        guard port != nil else { return nil }
-        source = CFMachPortCreateRunLoopSource(nil, port, 0)
-        CFRunLoopAddSource(CFRunLoopGetCurrent(), source, .commonModes)
+        }, userInfo: Unmanaged.passUnretained(self).toOpaque()) else { return false }
+        ports.append(port)
+        if let source = CFMachPortCreateRunLoopSource(nil, port, 0) {
+            sources.append(source)
+            CFRunLoopAddSource(CFRunLoopGetCurrent(), source, .commonModes)
+        }
+        return true
     }
 
-    var isEnabled: Bool { CGEvent.tapIsEnabled(tap: port) }
+    /// One that is off lets everything through, and only half would be caught.
+    var isEnabled: Bool { ports.allSatisfy(CGEvent.tapIsEnabled) }
 
-    func disable() { CGEvent.tapEnable(tap: port, enable: false) }
+    func disable() { ports.forEach { CGEvent.tapEnable(tap: $0, enable: false) } }
 
     func remove() {
         disable()
-        source.map { CFRunLoopRemoveSource(CFRunLoopGetCurrent(), $0, .commonModes) }
-        CFMachPortInvalidate(port)
+        sources.forEach { CFRunLoopRemoveSource(CFRunLoopGetCurrent(), $0, .commonModes) }
+        ports.forEach(CFMachPortInvalidate)
     }
 }
 

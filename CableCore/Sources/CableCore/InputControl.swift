@@ -43,8 +43,13 @@ public struct InputControl: Sendable {
     public static let longestKeyPatience: TimeInterval = 30
     /// How long it waits for the rest of a scroll. Nothing tells when one without momentum is over.
     public static let scrollPatience: TimeInterval = 5
+    /// How long it waits for the next step of a gesture, whose end can be missed. At most `longestKeyPatience`.
+    public static let gesturePatience: TimeInterval = 5
 
     private static let capsLock: UInt32 = 0x070039
+    private static let controlKeys: [UInt32] = [0x0700E0, 0x0700E4]
+    private static let rightArrow: UInt32 = 0x07004F, leftArrow: UInt32 = 0x070050
+    private static let downArrow: UInt32 = 0x070051, upArrow: UInt32 = 0x070052
 
     public var isControlling: Bool { router.isControlling }
     /// From `begin` to `removeTap`.
@@ -52,9 +57,17 @@ public struct InputControl: Sendable {
 
     private var router = InputRouter()
     private var scroll = RunningScroll()
+    private var gestures = GestureSharing(steps: [])
+    /// What the iMac gets of a gesture.
+    private var phases = GesturePhases()
+    /// Of the swipe that becomes a shortcut, as far as it is known.
+    private var swipe: (kind: GestureKind, amount: Double)?
+    private var controlHeld: Set<UInt32> = []
     private var heardTime: TimeInterval = 0, aliveTime: TimeInterval = 0, endTime: TimeInterval = 0
     /// After the end, the last sign that a held key is still down.
     private var keyTime: TimeInterval = 0
+    /// After the end, the last step of a gesture that goes on.
+    private var gestureTime: TimeInterval = 0
     private var limitTime: TimeInterval?
 
     public init() {}
@@ -62,11 +75,16 @@ public struct InputControl: Sendable {
     /// Call it when the tap is there. `held` and `buttons` are down at this moment, without Caps Lock. Control ends after
     /// `limit` in any case. Does nothing while controlling.
     public mutating func begin(edge: ScreenEdge, position: Double, held: Set<UInt32>, buttons: Set<UInt8>, isCapsLockOn: Bool,
-                               limit: TimeInterval?, at time: TimeInterval) -> [Command] {
+                               gestures: GestureSharing = GestureSharing(steps: []), limit: TimeInterval?,
+                               at time: TimeInterval) -> [Command] {
         guard !isControlling else { return [] }
-        router.begin(held: held, buttons: buttons)
+        router.begin(held: held, buttons: buttons, gestures: gestures.kinds)
         needsTap = true
         scroll = RunningScroll()
+        self.gestures = gestures
+        phases = GesturePhases()
+        swipe = nil
+        controlHeld = []
         heardTime = time
         aliveTime = time
         limitTime = limit.map { time + $0 }
@@ -80,13 +98,23 @@ public struct InputControl: Sendable {
         let decision = router.handle(captured)
         switch decision {
         case .toIMac:
-            if case .scroll(let step) = event { scroll.note(step) }
-            if let event { commands.append(.send(event)) }
+            switch event {
+            case .gesture(let step): commands += gestured(step).map { .send($0) }
+            case .scroll(let step):
+                scroll.note(step)
+                commands.append(.send(.scroll(step)))
+            case .key(let usage, let isDown, _) where Self.controlKeys.contains(usage):
+                if isDown { controlHeld.insert(usage) } else { controlHeld.remove(usage) }
+                commands += event.map { [.send($0)] } ?? []
+            case let event?: commands.append(.send(event))
+            case nil: break
+            }
         case .end:
             commands += finish(.shortcut, at: time)
         case .swallow:
             // Without the tap, this Mac would get the next repeat.
             if !isControlling, case .key(_, true, true) = captured { keyTime = time }
+            if !isControlling, case .gesture = captured { gestureTime = time }
         case .toMac:
             break
         }
@@ -150,14 +178,42 @@ public struct InputControl: Sendable {
     private mutating func finish(_ reason: End, at time: TimeInterval) -> [Command] {
         endTime = time
         keyTime = time
-        let last = scroll.cancel()
-        return [.ended(reason)] + (last.map { [.send(.scroll($0))] } ?? []) + [.send(.releaseAll)]
+        gestureTime = time
+        let last = phases.cancelOpen().map(InputEvent.gesture) + (scroll.cancel().map { [.scroll($0)] } ?? [])
+        return [.ended(reason)] + (last + [.releaseAll]).map { .send($0) }
+    }
+
+    /// What the iMac gets for one step. A step that belongs to no whole gesture is for nobody.
+    private mutating func gestured(_ step: GestureStep) -> [InputEvent] {
+        switch gestures.way(of: step.kind) {
+        case .steps: return phases.accept(step).map(InputEvent.gesture)
+        case .shortcut: return shortcut(step)
+        case nil: return []
+        }
+    }
+
+    private mutating func shortcut(_ step: GestureStep) -> [InputEvent] {
+        if step.phase == .began { swipe = (step.kind, 0) }
+        guard let begun = swipe, begun.kind == step.kind else { return [] }
+        // The last step may carry nothing.
+        let amount = step.amount == 0 ? begun.amount : step.amount
+        swipe = step.phase == .ended || step.phase == .cancelled ? nil : (step.kind, amount)
+        guard step.phase == .ended, amount != 0 else { return [] }
+        let isSideways = step.kind == .swipeSideways
+        let arrow = amount > 0 ? (isSideways ? Self.rightArrow : Self.upArrow) : (isSideways ? Self.leftArrow : Self.downArrow)
+        func key(_ usage: UInt32, _ isDown: Bool) -> InputEvent { .key(usage: usage, isDown: isDown, isRepeat: false) }
+        let press = [key(arrow, true), key(arrow, false)]
+        // The user's own stays down until they let it go.
+        guard controlHeld.isEmpty else { return press }
+        return [key(Self.controlKeys[0], true)] + press + [key(Self.controlKeys[0], false)]
     }
 
     private mutating func removeTapIfDone(at time: TimeInterval) -> [Command] {
         let isKeyOver = !router.hasLeftOverPresses || time - keyTime >= Self.keyPatience
             || time - endTime >= Self.longestKeyPatience
-        guard needsTap, !isControlling, isKeyOver,
+        let isGestureOver = !router.hasLeftOverGesture || time - gestureTime >= Self.gesturePatience
+            || time - endTime >= Self.longestKeyPatience
+        guard needsTap, !isControlling, isKeyOver, isGestureOver,
               !router.hasLeftOverScroll || time - endTime >= Self.scrollPatience else { return [] }
         needsTap = false
         router.eventsMissed()

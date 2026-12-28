@@ -7,20 +7,24 @@ public struct IMacFeatures: Codable, Equatable, Sendable {
     public let brightness: Bool
     /// The mode `input` and `input` messages. It says nothing about whether this Mac may control the iMac.
     public let input: Bool
+    /// It plays `gesture` events. An app with `input` alone ignores them.
+    public let gestures: Bool
 
     private static let kind: UInt32 = 3
     /// So that nobody can make the other side read a huge JSON text.
     private static let mostBytes = 4096
 
-    public init(brightness: Bool, input: Bool) {
+    public init(brightness: Bool, input: Bool, gestures: Bool) {
         self.brightness = brightness
         self.input = input
+        self.gestures = gestures
     }
 
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         brightness = try values.decodeIfPresent(Bool.self, forKey: .brightness) ?? false
         input = try values.decodeIfPresent(Bool.self, forKey: .input) ?? false
+        gestures = try values.decodeIfPresent(Bool.self, forKey: .gestures) ?? false
     }
 
     public func encoded() -> Data {

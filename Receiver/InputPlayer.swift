@@ -35,7 +35,8 @@ extension PlayerSystem {
             },
             isKeyDown: { CGEventSource.keyState(.combinedSessionState, key: $0) },
             isButtonDown: { CGEventSource.buttonState(.combinedSessionState, button: $0) },
-            post: { $0.post(tap: .cghidEventTap) },
+            // GlassPad and InstantSpaceSwitcher post the Dock's swipes at the second place, and GlassPad a pinch at the first.
+            post: { $0.post(tap: $0.type.rawValue == GestureFields.dockSwipe ? .cgSessionEventTap : .cghidEventTap) },
             declareUse: {
                 IOPMAssertionDeclareUserActivity("A Mac controls this iMac" as CFString, kIOPMUserActiveLocal, &use)
             },
@@ -172,6 +173,7 @@ final class InputPlayer: @unchecked Sendable {
         for action in actions {
             switch action {
             case .post(let played): post(played)
+            case .gesture(let step, let place, let flags): play(step, at: place, flags)
             case .answer(let event): answer?(event, Self.nanos)
             case .declareUse: queue.async(execute: system.declareUse)
             }
@@ -180,6 +182,16 @@ final class InputPlayer: @unchecked Sendable {
 
     private func post(_ played: Played) {
         played.event(from: source).map(system.post)
+    }
+
+    private func play(_ step: GestureStep, at place: CGPoint, _ flags: UInt64) {
+        let events = GestureEvent.make(step)
+        for event in events ?? [] {
+            event.location = place
+            event.flags = CGEventFlags(rawValue: flags)
+            system.post(event)
+        }
+        recorder?.gestured(step, isPlayed: events != nil)
     }
 
     /// Keeps the timer and macOS's full speed only while a Mac is in control.
@@ -218,5 +230,7 @@ protocol InputRecorder: AnyObject {
     /// `drift` is how far the pointer had gone by itself since the last call.
     func played(_ packet: InputPacket, drift: CGVector, arrived: UInt64, posted: UInt64)
     func drifted(_ drift: CGVector)
+    /// Also for a step that ends an open gesture without the Mac.
+    func gestured(_ step: GestureStep, isPlayed: Bool)
     func ended()
 }

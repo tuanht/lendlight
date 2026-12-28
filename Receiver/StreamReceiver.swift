@@ -312,9 +312,9 @@ extension StreamReceiver {
     }
 
     /// Call it when a Mac is allowed. An older one ignores the message, and never asks for anything. It also tells whether this
-    /// iMac understands input.
+    /// iMac understands input and gestures.
     fileprivate func offerBrightness(to session: ReceiverSession) {
-        session.tellFeatures(IMacFeatures(brightness: brightness != nil, input: takesInput))
+        session.tellFeatures(IMacFeatures(brightness: brightness != nil, input: takesInput, gestures: takesInput))
         guard brightness != nil, let publicKey = session.publicKey else { return }
         perform(brightnessOwner.connected(publicKey))
     }

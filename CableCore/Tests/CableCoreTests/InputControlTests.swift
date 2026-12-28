@@ -243,6 +243,157 @@ final class InputControlTests: XCTestCase {
         XCTAssertEqual(commands, [.removeTap])
         XCTAssertEqual(time, 30.2, accuracy: 0.11)
     }
+
+    // MARK: Gestures
+
+    private static let control: UInt32 = 0x0700E0, right: UInt32 = 0x07004F, left: UInt32 = 0x070050,
+                       down: UInt32 = 0x070051, up: UInt32 = 0x070052
+
+    private func sharing(_ steps: Set<GestureKind>, _ shortcuts: Set<GestureKind> = []) -> InputControl {
+        var c = InputControl()
+        _ = c.begin(edge: .right, position: 0.5, held: [], buttons: [], isCapsLockOn: false,
+                    gestures: GestureSharing(steps: steps, shortcuts: shortcuts), limit: nil, at: 0)
+        return c
+    }
+
+    private func gesture(_ kind: GestureKind, _ phase: GesturePhase, _ amount: Double = 0, x: Double = 0) -> GestureStep {
+        GestureStep(kind: kind, phase: phase, amount: amount, velocityX: x, velocityY: 0)
+    }
+
+    private func catchIt(_ c: inout InputControl, _ step: GestureStep, at time: TimeInterval = 0.1) -> InputControl.Answer {
+        c.captured(.gesture(step.kind, step.phase), .gesture(step), at: time)
+    }
+
+    private func strokes(_ keys: [(UInt32, Bool)]) -> [InputControl.Command] {
+        keys.map { .send(.key(usage: $0.0, isDown: $0.1, isRepeat: false)) }
+    }
+
+    func testGesturesGoOver() {
+        var c = sharing([.magnify, .smartMagnify])
+        for step in [gesture(.magnify, .began), gesture(.magnify, .changed, 0.1), gesture(.magnify, .ended), gesture(.smartMagnify, .none)] {
+            let answer = catchIt(&c, step)
+            XCTAssertFalse(answer.passes)
+            XCTAssertEqual(answer.commands, [.send(.gesture(step))])
+        }
+        let resting = catchIt(&c, gesture(.magnify, .mayBegin))
+        XCTAssertFalse(resting.passes)
+        XCTAssertEqual(resting.commands, [], "nothing that the iMac could play")
+    }
+
+    /// The default.
+    func testWithoutSharedGesturesTheMacBookKeepsThem() {
+        var c = controlling()
+        for kind in GestureKind.allCases {
+            for phase in [GesturePhase.none, .mayBegin, .began, .changed, .ended, .cancelled] {
+                let answer = catchIt(&c, gesture(kind, phase, 0.5))
+                XCTAssertTrue(answer.passes, "\(kind) \(phase)")
+                XCTAssertEqual(answer.commands, [])
+            }
+        }
+        XCTAssertTrue(c.captured(.gesturePart, nil, at: 0.1).passes)
+    }
+
+    func testAnOpenGestureIsCancelledFirst() {
+        for kind in [GestureKind.magnify, .rotate, .swipeSideways, .swipeUpDown, .spread] {
+            var c = sharing([kind])
+            _ = catchIt(&c, gesture(kind, .began))
+            _ = catchIt(&c, gesture(kind, .changed, 0.4))
+            let amount = kind == .magnify || kind == .rotate ? 0 : 0.4
+            let expected: [InputControl.Command] = [.send(.gesture(gesture(kind, .cancelled, amount))), .send(.releaseAll)]
+            var byShortcut = c, bySilence = c, byTap = c
+            XCTAssertEqual(byShortcut.captured(.switchShortcut, nil, at: 0.2).commands, [.ended(.shortcut)] + expected, "\(kind)")
+            XCTAssertEqual(bySilence.tick(at: 1), [.ended(.silence)] + expected, "\(kind)")
+            XCTAssertEqual(byTap.tapStopped(.tapStopped), [.ended(.tapStopped)] + expected + [.removeTap], "\(kind)")
+            XCTAssertEqual(c.end(.stoppedByIMac, at: 0.2), [.ended(.stoppedByIMac)] + expected, "\(kind)")
+        }
+    }
+
+    func testAFinishedGestureIsNotCancelled() {
+        var c = sharing([.swipeSideways, .smartMagnify])
+        _ = catchIt(&c, gesture(.swipeSideways, .began))
+        _ = catchIt(&c, gesture(.swipeSideways, .ended, 1))
+        _ = catchIt(&c, gesture(.smartMagnify, .none))
+        XCTAssertEqual(c.end(.app, at: 0.2), [.ended(.app), .send(.releaseAll), .removeTap])
+    }
+
+    func testTheTapWaitsForTheRestOfAGesture() {
+        var c = sharing([.swipeSideways])
+        _ = catchIt(&c, gesture(.swipeSideways, .began))
+        _ = c.end(.app, at: 1)
+        XCTAssertTrue(c.needsTap)
+        let next = catchIt(&c, gesture(.swipeSideways, .changed, 0.5), at: 1.2)
+        XCTAssertFalse(next.passes)
+        XCTAssertEqual(next.commands, [])
+        let last = catchIt(&c, gesture(.swipeSideways, .ended, 0.5), at: 1.4)
+        XCTAssertFalse(last.passes)
+        XCTAssertEqual(last.commands, [.removeTap])
+    }
+
+    func testTheTapGoesEvenIfAGestureNeverEnds() {
+        var c = sharing([.swipeSideways])
+        _ = catchIt(&c, gesture(.swipeSideways, .began))
+        _ = c.end(.app, at: 1)
+        XCTAssertEqual(c.tick(at: 5.9), [])
+        XCTAssertEqual(c.tick(at: 6), [.removeTap])
+    }
+
+    /// A swipe that the user holds goes on for as long as they like.
+    func testAGestureThatGoesOnIsWaitedForLonger() {
+        var c = sharing([.swipeSideways])
+        _ = catchIt(&c, gesture(.swipeSideways, .began))
+        _ = c.end(.app, at: 1)
+        for time in [5.0, 9, 13, 17, 21, 25, 29] {
+            let answer = catchIt(&c, gesture(.swipeSideways, .changed, 0.5), at: time)
+            XCTAssertFalse(answer.passes)
+            XCTAssertEqual(answer.commands, [])
+        }
+        XCTAssertEqual(c.tick(at: 31), [.removeTap], "but not for ever")
+    }
+
+    // MARK: Swipes as shortcuts
+
+    func testASwipeBecomesOneShortcutAtItsEnd() {
+        for (kind, amount, arrow) in [(GestureKind.swipeSideways, 0.3, Self.right), (.swipeSideways, -0.3, Self.left),
+                                      (.swipeUpDown, 0.3, Self.up), (.swipeUpDown, -0.3, Self.down)] {
+            var c = sharing([], [kind])
+            for step in [gesture(kind, .began), gesture(kind, .changed, amount)] {
+                let answer = catchIt(&c, step)
+                XCTAssertFalse(answer.passes)
+                XCTAssertEqual(answer.commands, [])
+            }
+            let expected = strokes([(Self.control, true), (arrow, true), (arrow, false), (Self.control, false)])
+            XCTAssertEqual(catchIt(&c, gesture(kind, .ended, amount)).commands, expected)
+            XCTAssertEqual(c.end(.app, at: 0.2), [.ended(.app), .send(.releaseAll), .removeTap])
+        }
+    }
+
+    func testTheEndMayCarryNoAmount() {
+        var c = sharing([], [.swipeSideways])
+        _ = catchIt(&c, gesture(.swipeSideways, .began))
+        _ = catchIt(&c, gesture(.swipeSideways, .changed, -0.3))
+        XCTAssertEqual(catchIt(&c, gesture(.swipeSideways, .ended)).commands[1], strokes([(Self.left, true)])[0])
+        _ = catchIt(&c, gesture(.swipeSideways, .began))
+        XCTAssertEqual(catchIt(&c, gesture(.swipeSideways, .ended)).commands, [], "no direction, and not that of the one before")
+    }
+
+    func testACancelledSwipeIsNoShortcut() {
+        var c = sharing([], [.swipeSideways])
+        _ = catchIt(&c, gesture(.swipeSideways, .began))
+        _ = catchIt(&c, gesture(.swipeSideways, .changed, 0.5))
+        XCTAssertEqual(catchIt(&c, gesture(.swipeSideways, .cancelled, 0.5)).commands, [])
+        _ = catchIt(&c, gesture(.swipeSideways, .began))
+        _ = catchIt(&c, gesture(.swipeSideways, .changed, 0.5))
+        XCTAssertEqual(c.end(.app, at: 0.2), [.ended(.app), .send(.releaseAll)], "nor one that control ended")
+        XCTAssertEqual(catchIt(&c, gesture(.swipeSideways, .ended, 0.5), at: 0.3).commands, [.removeTap])
+    }
+
+    /// Or the iMac would take the user's own Control for released.
+    func testAShortcutLeavesAHeldControlKeyAlone() {
+        var c = sharing([], [.swipeSideways])
+        _ = c.captured(.key(Self.control, isDown: true), .key(usage: Self.control, isDown: true, isRepeat: false), at: 0.1)
+        _ = catchIt(&c, gesture(.swipeSideways, .began))
+        XCTAssertEqual(catchIt(&c, gesture(.swipeSideways, .ended, 0.5)).commands, strokes([(Self.right, true), (Self.right, false)]))
+    }
 }
 
 private func XCTAssertEqual(_ a: Int, _ b: Int, accuracy: Int, file: StaticString = #filePath, line: UInt = #line) {

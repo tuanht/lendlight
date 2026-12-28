@@ -45,7 +45,7 @@ final class GesturePhasesTests: XCTestCase {
         var phases = GesturePhases()
         _ = phases.accept(step(.swipeUpDown, .began))
         XCTAssertEqual(phases.accept(step(.swipeUpDown, .began, 0.5)), [step(.swipeUpDown, .cancelled), step(.swipeUpDown, .began, 0.5)])
-        XCTAssertEqual(phases.cancelOpen(), [step(.swipeUpDown, .cancelled)])
+        XCTAssertEqual(phases.cancelOpen(), [GestureStep(kind: .swipeUpDown, phase: .cancelled, amount: 0.5, velocityX: 0, velocityY: 0)])
     }
 
     func testStepOfAnotherKindLeavesTheOpenOneAlone() {
@@ -95,14 +95,36 @@ final class GesturePhasesTests: XCTestCase {
         XCTAssertEqual(phases.cancelOpen(), [])
     }
 
-    func testCreatedStepCarriesNoValues() {
-        let cancelled = GestureStep(kind: .swipeSideways, phase: .cancelled, amount: 0, velocityX: 0, velocityY: 0)
-        for next in [nil, step(.magnify, .began, 0.25)] {
+    /// The amount of a pinch or rotation is what one step adds.
+    func testCreatedStepAddsNothingToAPinch() {
+        for kind in [GestureKind.magnify, .rotate] {
             var phases = GesturePhases()
-            _ = phases.accept(step(.swipeSideways, .began, 0.5))
-            _ = phases.accept(step(.swipeSideways, .changed, 0.75))
-            XCTAssertEqual(next.map { phases.accept($0) } ?? phases.cancelOpen(), [cancelled] + (next.map { [$0] } ?? []))
+            _ = phases.accept(step(kind, .began, 0.5))
+            _ = phases.accept(step(kind, .changed, 0.75))
+            XCTAssertEqual(phases.cancelOpen(), [step(kind, .cancelled)])
         }
+    }
+
+    /// The amount of a swipe is how far it has come, so 0 could make the desktop jump back before it settles.
+    func testCreatedStepLeavesASwipeWhereItWas() {
+        for kind in [GestureKind.swipeSideways, .swipeUpDown, .spread] {
+            let cancelled = GestureStep(kind: kind, phase: .cancelled, amount: 0.75, velocityX: 0, velocityY: 0)
+            for next in [nil, step(.magnify, .began, 0.25)] {
+                var phases = GesturePhases()
+                _ = phases.accept(step(kind, .began, 0.5))
+                _ = phases.accept(step(kind, .changed, 0.75))
+                XCTAssertEqual(next.map { phases.accept($0) } ?? phases.cancelOpen(), [cancelled] + (next.map { [$0] } ?? []))
+            }
+        }
+    }
+
+    func testIsOpen() {
+        var phases = GesturePhases()
+        XCTAssertNil(phases.openKind)
+        _ = phases.accept(step(.rotate, .began))
+        XCTAssertEqual(phases.openKind, .rotate)
+        _ = phases.accept(step(.rotate, .ended))
+        XCTAssertNil(phases.openKind)
     }
 
     func testLostInputCancelsOnce() {

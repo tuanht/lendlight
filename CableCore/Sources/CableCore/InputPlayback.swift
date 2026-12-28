@@ -6,6 +6,8 @@ import Foundation
 public struct InputPlayback: Sendable {
     public enum Action: Equatable, Sendable {
         case post(Played)
+        /// Apart from the others, because it takes calls that macOS keeps to itself. `flags` as in `Played`.
+        case gesture(GestureStep, at: CGPoint, flags: UInt64)
         /// For the Mac.
         case answer(InputEvent)
         /// Tell macOS that somebody uses this iMac, which also wakes its screen.
@@ -26,6 +28,7 @@ public struct InputPlayback: Sendable {
 
     private var held = HeldInput()
     private var scroll = RunningScroll()
+    private var phases = GesturePhases()
     private var screens: [CGRect] = [], main = CGRect.zero
     private var pointer = RemotePointer(screens: [])
     private var crossing = EdgeCrossing(edge: .left, screen: .zero, span: 0 ... 0)
@@ -73,8 +76,11 @@ public struct InputPlayback: Sendable {
             guard let key = Self.key(usage, isDown: isDown, isRepeat: isRepeat) else { return [] }
             held.note(event)
             return declareUse(time) + [post(key)]
-        // The Mac sends gestures only once both sides know them.
-        case .alive, .gesture, .enter, .played, .pushedBack, .stopped:
+        case .gesture(let step):
+            let steps = phases.accept(step)
+            guard !steps.isEmpty else { return [] }
+            return declareUse(time) + play(steps, at: moved(0, 0, actual, time))
+        case .alive, .enter, .played, .pushedBack, .stopped:
             return []
         }
     }
@@ -99,7 +105,8 @@ public struct InputPlayback: Sendable {
         guard isControlled else { return [] }
         isControlled = false
         let place = place ?? actual
-        var actions: [Action] = []
+        // First, because it may move whole spaces. No desktop may stay between two.
+        var actions = play(phases.cancelOpen(), at: place)
         if let step = scroll.cancel() { actions.append(post(.scroll(step, at: place))) }
         var keys = held.keys
         for event in held.releaseAll() {
@@ -165,6 +172,11 @@ public struct InputPlayback: Sendable {
 
     private func post(_ what: Played.What) -> Action {
         .post(Played(what, flags: ModifierKeys.flags(for: held.keys)))
+    }
+
+    private func play(_ steps: [GestureStep], at place: CGPoint) -> [Action] {
+        let flags = ModifierKeys.flags(for: held.keys)
+        return steps.map { .gesture($0, at: place, flags: flags) }
     }
 
     private mutating func declareUse(_ time: TimeInterval) -> [Action] {

@@ -235,4 +235,63 @@ final class InputPlaybackTests: XCTestCase {
         dump([InputPlayback.Action.post(played)], to: &dumped)
         XCTAssertFalse(dumped.contains("isDown"), dumped)
     }
+
+    // MARK: Gestures
+
+    private func gesture(_ kind: GestureKind, _ phase: GesturePhase, _ amount: Double = 0) -> GestureStep {
+        GestureStep(kind: kind, phase: phase, amount: amount, velocityX: 0, velocityY: 0)
+    }
+
+    private func gestures(_ actions: [InputPlayback.Action]?) -> [GestureStep] {
+        (actions ?? []).compactMap { if case .gesture(let step, _, _) = $0 { step } else { nil } }
+    }
+
+    func testGesturesArePlayedAtThePointer() {
+        enter()
+        _ = receive(.move(dx: 100, dy: -20))
+        _ = receive(key(Self.shift, true))
+        for step in [gesture(.magnify, .began), gesture(.magnify, .changed, 0.1), gesture(.magnify, .ended), gesture(.smartMagnify, .none)] {
+            XCTAssertEqual(receive(.gesture(step)), [.gesture(step, at: pointer, flags: ModifierKeys.flags(for: [Self.shift]))])
+        }
+        XCTAssertEqual(pointer, CGPoint(x: 100, y: 700))
+    }
+
+    func testAGestureKeepsTheScreenAwake() {
+        enter()
+        _ = receive(.alive, at: 0.3)
+        XCTAssertEqual(receive(.gesture(gesture(.magnify, .began)), at: 31)?.first, .declareUse)
+    }
+
+    func testHalfAGestureIsNotPlayed() {
+        enter()
+        XCTAssertEqual(receive(.gesture(gesture(.swipeSideways, .changed, 0.5))), [])
+        XCTAssertEqual(receive(.gesture(gesture(.swipeSideways, .ended, 0.5))), [])
+        XCTAssertNil({ var fresh = InputPlayback(); return fresh.receive(.gesture(gesture(.magnify, .began)), pointer: .zero, at: 0) }())
+    }
+
+    func testEveryEndCancelsTheOpenGesture() {
+        let cancelled = gesture(.swipeSideways, .cancelled, 0.4)
+        func open() {
+            enter()
+            _ = receive(.gesture(gesture(.swipeSideways, .began)))
+            _ = receive(.gesture(gesture(.swipeSideways, .changed, 0.4)))
+        }
+        open()
+        XCTAssertEqual(gestures(receive(.releaseAll)), [cancelled])
+        open()
+        XCTAssertEqual(gestures(p.end(pointer: pointer)), [cancelled])
+        XCTAssertEqual(gestures(p.end(pointer: pointer)), [], "once")
+        open()
+        XCTAssertEqual(gestures(p.tick(pointer: pointer, at: 1)), [cancelled], "silence")
+        XCTAssertFalse(p.isControlled)
+        open()
+        XCTAssertEqual(gestures(receive(.enter(edge: .right, position: 0.5))), [cancelled], "control begins again")
+        XCTAssertEqual(receive(.gesture(gesture(.swipeSideways, .changed, 0.5))), [], "the rest of the old one")
+    }
+
+    func testAFinishedGestureIsNotCancelledAgain() {
+        enter()
+        for step in [gesture(.swipeSideways, .began), gesture(.swipeSideways, .cancelled, 0.4)] { _ = receive(.gesture(step)) }
+        XCTAssertEqual(receive(.releaseAll), [])
+    }
 }

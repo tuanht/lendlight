@@ -84,6 +84,7 @@ final class PlayReport: InputRecorder, @unchecked Sendable {
     var present: InputTestResult { lock.withLock { result } }
 
     func began() { lock.withLock { tally = PlayedTally() } }
+    func gestured(_ step: GestureStep, isPlayed: Bool) {}
 
     func played(_ packet: InputPacket, drift: CGVector, arrived: UInt64, posted: UInt64) {
         lock.withLock { tally.played(packet, drift: drift, arrived: arrived, posted: posted) }

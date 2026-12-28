@@ -1,7 +1,8 @@
 /// Decides which Mac gets what the user does on this one's keyboard and trackpad. A key or button is released on the Mac
-/// where it was pressed, and a scroll stays on the Mac where it began, so neither side sees half of one.
+/// where it was pressed, and a scroll or gesture stays on the Mac where it began, so neither side sees half of one.
 ///
-/// It has to hear of every event while controlling, and after that as long as `hasLeftOverPresses` or `hasLeftOverScroll`.
+/// It has to hear of every event while controlling, and after that as long as `hasLeftOverPresses`, `hasLeftOverScroll` or
+/// `hasLeftOverGesture`.
 /// Call `eventsMissed()` whenever that stops.
 public struct InputRouter: Sendable {
     /// Keys are USB usage codes, as in `InputEvent`.
@@ -10,6 +11,9 @@ public struct InputRouter: Sendable {
         case button(UInt8, isDown: Bool)
         case key(UInt32, isDown: Bool, isRepeat: Bool = false)
         case scroll(phase: GesturePhase, momentum: GesturePhase)
+        case gesture(GestureKind, GesturePhase)
+        /// macOS sends more events around a gesture than those that can be read.
+        case gesturePart
         /// Control-Option-Command-K. Only its press: report the repeats and the release as a `key`, because the one that
         /// switched over may still be held.
         case switchShortcut
@@ -21,7 +25,8 @@ public struct InputRouter: Sendable {
         case toIMac
         /// Nobody gets it.
         case swallow
-        /// The same, and control ends. The iMac gets `releaseAll`, and with `endedDuringScroll` a last step with `cancelled`.
+        /// The same, and control ends. The iMac gets `releaseAll`, and before it a last step with `cancelled` for each scroll or
+        /// gesture that isn't over.
         case end
     }
 
@@ -31,7 +36,7 @@ public struct InputRouter: Sendable {
         var kind: String { "held" }
     }
 
-    private enum Scroll: Sendable {
+    private enum Place: Sendable {
         case onMac, onIMac
         /// It began on the iMac, which no longer gets it.
         case leftOver
@@ -55,20 +60,27 @@ public struct InputRouter: Sendable {
     /// The rest of a scroll on the iMac may still come after control ended. Nothing tells when a scroll without momentum
     /// is over, so this can stay true until the next one. Wait for it only for a limited time.
     public var hasLeftOverScroll: Bool { scroll == .leftOver }
+    /// The same for a gesture. Its end can be missed too.
+    public var hasLeftOverGesture: Bool { !isControlling && gestures.values.contains(.leftOver) }
 
     /// Pressed on this Mac before control began.
     private var heldOnMac: Set<Held> = []
     private var heldOnIMac: Set<Held> = []
     /// Pressed while controlling, and already released on the iMac. This Mac never saw the press.
     private var leftOver: Set<Held> = []
-    private var scroll = Scroll.onMac
+    private var scroll = Place.onMac
     private var progress = Progress.over
+    /// Those that go on.
+    private var gestures: [GestureKind: Place] = [:]
+    private var sharedGestures: Set<GestureKind> = []
 
     public init() {}
 
-    /// Control begins. `held` and `buttons` are down at this moment. Does nothing while already controlling.
-    public mutating func begin(held: Set<UInt32>, buttons: Set<UInt8>) {
+    /// Control begins. `held` and `buttons` are down at this moment. This Mac keeps all gestures but `gestures`. Does nothing
+    /// while already controlling.
+    public mutating func begin(held: Set<UInt32>, buttons: Set<UInt8>, gestures: Set<GestureKind> = []) {
         guard !isControlling else { return }
+        sharedGestures = gestures
         isControlling = true
         endedDuringScroll = false
         let down = Set(held.map(Held.key)).union(buttons.map(Held.button))
@@ -90,6 +102,10 @@ public struct InputRouter: Sendable {
             return isRepeat ? repeated(.key(usage)) : pressed(.key(usage))
         case .scroll(let phase, let momentum):
             return scrolled(phase, momentum)
+        case .gesture(let kind, let phase):
+            return gestured(kind, phase)
+        case .gesturePart:
+            return gestures.values.contains { $0 != .onMac } ? .swallow : .toMac
         }
     }
 
@@ -104,6 +120,7 @@ public struct InputRouter: Sendable {
             endedDuringScroll = progress == .running
             scroll = progress == .over ? .onMac : .leftOver
         }
+        gestures = gestures.mapValues { $0 == .onIMac ? .leftOver : $0 }
     }
 
     /// The tap has stopped, so releases may go unseen. Also ends control. Everything from before is forgotten, or the next
@@ -113,6 +130,7 @@ public struct InputRouter: Sendable {
         leftOver = []
         scroll = .onMac
         progress = .over
+        gestures = [:]
     }
 
     private mutating func switchBack() -> Decision {
@@ -165,6 +183,26 @@ public struct InputRouter: Sendable {
             return .swallow
         }
     }
+
+    // MARK: Gestures
+
+    private mutating func gestured(_ kind: GestureKind, _ phase: GesturePhase) -> Decision {
+        let next: Place = isControlling && sharedGestures.contains(kind) ? .onIMac : .onMac
+        switch phase {
+        // A double tap stands alone.
+        case .none: return next == .onIMac ? .toIMac : .toMac
+        case .mayBegin, .began: gestures[kind] = next
+        case .changed, .ended, .cancelled: break
+        }
+        // The beginning of one that isn't known was before the tap.
+        let place = gestures[kind] ?? .onMac
+        if phase == .ended || phase == .cancelled { gestures[kind] = nil }
+        switch place {
+        case .onMac: return .toMac
+        case .onIMac: return .toIMac
+        case .leftOver: return .swallow
+        }
+    }
 }
 
 extension InputRouter.Captured: WithoutContent {
@@ -174,6 +212,8 @@ extension InputRouter.Captured: WithoutContent {
         case .button: "button"
         case .key: "key"
         case .scroll: "scroll"
+        case .gesture: "gesture"
+        case .gesturePart: "gesturePart"
         case .switchShortcut: "switchShortcut"
         }
     }

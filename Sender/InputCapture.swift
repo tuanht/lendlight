@@ -44,6 +44,8 @@ final class InputCapture: @unchecked Sendable {
     var onPlayed: ((UInt32, UInt64) -> Void)?
     /// Each movement while controlling.
     var onMovement: ((CGEvent) -> Void)?
+    /// Each event that belongs to a gesture, what it says if that can be read, and whether this Mac got it.
+    var onGesture: ((CGEvent, GestureStep?, Bool) -> Void)?
 
     /// What the watchers need. Nobody holds the lock during a call to macOS.
     private struct Shared {
@@ -80,6 +82,7 @@ final class InputCapture: @unchecked Sendable {
     private var isScreenOff = false
     private var movement = InputDefaults.movement
     private var endsAtEdge = true
+    private var gestures = GestureSharing.standard
     /// What still has to be done, but not in the callback of a tap, because it talks to macOS or removes that tap.
     private var later: [InputControl.Command] = []
     private var edge: Edge?
@@ -179,6 +182,11 @@ final class InputCapture: @unchecked Sendable {
         thread.perform { [self] in movement = source }
     }
 
+    /// Set it before the first time of control, or change it for one that isn't empty either. It counts from the next time on.
+    func use(_ gestures: GestureSharing) {
+        thread.perform { [self] in self.gestures = gestures }
+    }
+
     // MARK: On `thread`
 
     private func detach(_ reason: InputControl.End) {
@@ -213,12 +221,13 @@ final class InputCapture: @unchecked Sendable {
         // An end that is still to be carried out would otherwise undo what begins here.
         doLater()
         guard !control.isControlling else { return }
-        guard channel != nil, canBegin, !isScreenOff, shared.withLockUnchecked({ $0.hangGuard != nil }), system.isAllowed() else {
+        guard let channel, canBegin, !isScreenOff, shared.withLockUnchecked({ $0.hangGuard != nil }), system.isAllowed() else {
             return log("control of the iMac can't begin now")
         }
         // The one from last time can still wait for a key to be let go.
         if shared.withLockUnchecked({ $0.tap == nil }) {
-            guard let tap = system.makeTap(CapturedEvent.types, false, { [weak self] in self?.caught($0, $1) ?? true }) else {
+            let types = CapturedEvent.types + (gestures.isEmpty ? [] : CapturedEvent.gestureTypes)
+            guard let tap = system.makeTap(types, false, { [weak self] in self?.caught($0, $1) ?? true }) else {
                 log("macOS refused to let Lendlight catch the keyboard and trackpad")
                 guard tries > 1 else { return fail() }
                 let request = request
@@ -251,7 +260,9 @@ final class InputCapture: @unchecked Sendable {
         let held = system.held()
         perform(control.begin(edge: edge, position: position,
                               held: Set(held.keys.compactMap(KeyMap.usage)), buttons: held.buttons,
-                              isCapsLockOn: held.isCapsLockOn, limit: limit, at: now))
+                              isCapsLockOn: held.isCapsLockOn,
+                              // An older iMac app still gets the shortcuts, because it knows keys.
+                              gestures: channel.takesGestures ? gestures : gestures.withoutSteps, limit: limit, at: now))
         system.takePointer()
         // This thread may have hung in that call.
         if !shared.withLockUnchecked({ $0.hasPointer }) { system.givePointerBack(nil) }
@@ -271,10 +282,13 @@ final class InputCapture: @unchecked Sendable {
         }
         let nanos = DispatchTime.now().uptimeNanoseconds, now = LoopThread.seconds
         let answer: InputControl.Answer
-        switch CapturedEvent(event, type, movement: movement) {
+        let isGesture = CapturedEvent.gestureTypes.contains(type), step = isGesture ? GestureEvent.read(event) : nil
+        switch isGesture ? .input(step.map { .gesture($0.kind, $0.phase) } ?? .gesturePart, step.map(InputEvent.gesture))
+            : CapturedEvent(event, type, movement: movement) {
         case .input(let captured, let input):
             answer = control.captured(captured, input, at: now)
             if captured == .move, !answer.passes { onMovement?(event) }
+            if isGesture { onGesture?(event, step, answer.passes) }
         case .capsLock(let isOn):
             answer = control.capsLock(isOn: isOn, at: now)
         case .notShared:

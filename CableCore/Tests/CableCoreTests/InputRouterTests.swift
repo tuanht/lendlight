@@ -369,4 +369,80 @@ final class InputRouterTests: XCTestCase {
         XCTAssertEqual(r.handle(.scroll(phase: .none, momentum: .none)), .toMac)
         XCTAssertEqual(r.handle(.scroll(phase: .none, momentum: .changed)), .swallow, "the trackpad's scroll goes on")
     }
+
+    // MARK: Gestures
+
+    private func controlling(_ gestures: Set<GestureKind>) -> InputRouter {
+        var r = InputRouter()
+        r.begin(held: [], buttons: [], gestures: gestures)
+        return r
+    }
+
+    func testAGestureStaysWhereItBegan() {
+        var r = InputRouter()
+        XCTAssertEqual(r.handle(.gesture(.swipeSideways, .began)), .toMac)
+        r.begin(held: [], buttons: [], gestures: [.swipeSideways, .magnify])
+        XCTAssertEqual(r.handle(.gesture(.swipeSideways, .changed)), .toMac)
+        XCTAssertEqual(r.handle(.gesture(.swipeSideways, .ended)), .toMac)
+        XCTAssertEqual(r.handle(.gesture(.swipeSideways, .began)), .toIMac)
+        XCTAssertEqual(r.handle(.gesture(.swipeSideways, .ended)), .toIMac)
+        XCTAssertEqual(r.handle(.gesture(.magnify, .changed)), .toMac, "its beginning was before the tap")
+    }
+
+    func testAGestureThatIsNotSharedStaysHere() {
+        var r = controlling([.magnify])
+        for phase in [GesturePhase.began, .changed, .ended] { XCTAssertEqual(r.handle(.gesture(.rotate, phase)), .toMac) }
+        XCTAssertEqual(r.handle(.gesture(.smartMagnify, .none)), .toMac)
+        var all = controlling([.smartMagnify])
+        XCTAssertEqual(all.handle(.gesture(.smartMagnify, .none)), .toIMac)
+        all.lost()
+        XCTAssertFalse(all.hasLeftOverGesture)
+        XCTAssertEqual(all.handle(.gesture(.smartMagnify, .none)), .toMac)
+    }
+
+    func testTheRestOfAGestureReachesNeitherMac() {
+        for end in [GesturePhase.ended, .cancelled] {
+            var r = controlling([.swipeSideways])
+            XCTAssertEqual(r.handle(.gesture(.swipeSideways, .began)), .toIMac)
+            XCTAssertEqual(r.handle(.switchShortcut), .end)
+            XCTAssertTrue(r.hasLeftOverGesture)
+            XCTAssertEqual(r.handle(.gesture(.swipeSideways, .changed)), .swallow)
+            XCTAssertEqual(r.handle(.gesture(.swipeSideways, end)), .swallow)
+            XCTAssertFalse(r.hasLeftOverGesture)
+            XCTAssertEqual(r.handle(.gesture(.swipeSideways, .began)), .toMac)
+        }
+    }
+
+    func testALeftOverGestureStaysAwayFromTheIMacToo() {
+        var r = controlling([.swipeSideways])
+        _ = r.handle(.gesture(.swipeSideways, .began))
+        r.lost()
+        r.begin(held: [], buttons: [], gestures: [.swipeSideways])
+        XCTAssertFalse(r.hasLeftOverGesture, "nobody waits for it while controlling")
+        XCTAssertEqual(r.handle(.gesture(.swipeSideways, .changed)), .swallow)
+        XCTAssertEqual(r.handle(.gesture(.swipeSideways, .began)), .toIMac)
+    }
+
+    func testMissedEventsForgetAGesture() {
+        var r = controlling([.magnify])
+        _ = r.handle(.gesture(.magnify, .began))
+        r.eventsMissed()
+        XCTAssertFalse(r.hasLeftOverGesture)
+        XCTAssertEqual(r.handle(.gesture(.magnify, .changed)), .toMac)
+    }
+
+    /// macOS sends more events around a gesture than those that can be read.
+    func testWhatBelongsToAGestureGoesWithIt() {
+        var r = controlling([.magnify])
+        XCTAssertEqual(r.handle(.gesturePart), .toMac)
+        _ = r.handle(.gesture(.rotate, .began))
+        XCTAssertEqual(r.handle(.gesturePart), .toMac)
+        _ = r.handle(.gesture(.rotate, .ended))
+        _ = r.handle(.gesture(.magnify, .began))
+        XCTAssertEqual(r.handle(.gesturePart), .swallow)
+        r.lost()
+        XCTAssertEqual(r.handle(.gesturePart), .swallow)
+        _ = r.handle(.gesture(.magnify, .ended))
+        XCTAssertEqual(r.handle(.gesturePart), .toMac)
+    }
 }

@@ -1,7 +1,9 @@
 /// Runs on the iMac, and lets only whole gestures through. A swipe left halfway would keep the desktop between two spaces.
 public struct GesturePhases: Sendable {
     /// Has begun and not ended.
-    private var open: GestureKind?
+    private var open: GestureStep?
+
+    public var openKind: GestureKind? { open?.kind }
 
     public init() {}
 
@@ -14,12 +16,14 @@ public struct GesturePhases: Sendable {
         switch step.phase {
         case .began:
             let cancelled = cancelOpen()
-            open = step.kind
+            open = step
             return cancelled + [step]
         case .changed:
-            return step.kind == open ? [step] : []
+            guard step.kind == openKind else { return [] }
+            open = step
+            return [step]
         case .ended, .cancelled:
-            guard step.kind == open else { return [] }
+            guard step.kind == openKind else { return [] }
             open = nil
             return [step]
         case .none, .mayBegin:
@@ -29,11 +33,12 @@ public struct GesturePhases: Sendable {
 
     /// Call it on `releaseAll` and when the input is lost.
     ///
-    /// The step it makes carries 0 for the amount and both velocities. To be checked on both Macs in step 3 of Task 13, for
-    /// a swipe and for a pinch.
+    /// A swipe is cancelled where it was, because its amount is the whole way, and 0 could make the desktop jump before it
+    /// settles. A pinch or rotation gets 0, which adds nothing.
     public mutating func cancelOpen() -> [GestureStep] {
-        guard let kind = open else { return [] }
+        guard let last = open else { return [] }
         open = nil
-        return [GestureStep(kind: kind, phase: .cancelled, amount: 0, velocityX: 0, velocityY: 0)]
+        return [GestureStep(kind: last.kind, phase: .cancelled, amount: last.kind.amountIsProgress ? last.amount : 0,
+                            velocityX: 0, velocityY: 0)]
     }
 }
