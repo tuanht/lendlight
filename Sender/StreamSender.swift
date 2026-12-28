@@ -332,14 +332,13 @@ final class StreamSender: @unchecked Sendable {
     }
 
     /// Counts each tile with its full size, as `fitsFullColor` does, also when it was sent compressed.
+    ///
+    /// Frames are also held back when only the receiver was held up for a moment, and that would look like
+    /// a very slow link. So the speed falls by half at most. A link that is slower gets there in a few steps.
     private func measureLink() {
-        guard let busy, busy.confirmedTiles > 0 else {
-            // Either the receiver was held up, or the link is much slower than thought. Halving finds out in a few steps.
-            linkSpeed /= 2
-            return
-        }
+        guard let busy else { return }
         let seconds = Double(DispatchTime.now().uptimeNanoseconds - busy.since) / 1e9
-        linkSpeed = Double(busy.confirmedTiles * Self.fullColorTile) / seconds
+        linkSpeed = max(Double(busy.confirmedTiles * Self.fullColorTile) / seconds, linkSpeed / 2)
     }
 
     /// One change at a time, so that the last one wins.
