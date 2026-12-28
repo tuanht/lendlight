@@ -88,11 +88,10 @@ final class PictureView: NSView {
 
     var drawableSize: CGSize { metalLayer.drawableSize }
 
-    /// Off, so that the pointer doesn't cover the picture.
+    /// Off, so that the pointer doesn't cover the picture. Set it again when macOS may have changed the pointer meanwhile.
     var showsPointer = false {
         didSet {
-            guard showsPointer != oldValue else { return }
-            window?.invalidateCursorRects(for: self)
+            if showsPointer != oldValue { window?.invalidateCursorRects(for: self) }
             // The new rectangles count only after the next movement.
             (showsPointer ? .arrow : Self.noPointer).set()
         }

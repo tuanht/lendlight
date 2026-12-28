@@ -239,7 +239,7 @@ Quit Lendlight Display
 └───────────────────────────────────────────────┘
 ```
 
-It behaves like the window on the Mac: same width, same Dock rule, and it opens at launch only while no Mac has been approved.
+It behaves like the window on the Mac: same width, same Dock rule, and it opens at launch only while no Mac has been approved. The Dock icon also shows while the picture does, and a click on it then goes to the picture.
 
 - **One group per approved Mac.** Status is one of "Connected", "Connected · display off", "Controlling this iMac" or "Not connected". The button is **Show its screen** with the display off, and **Disconnect display** with it on.
 - **No Mac approved yet:** the group says "Open Lendlight on your Mac and click Connect display." With no direct cable, it says "Connect the Thunderbolt cable." On the Mac, "Open Lendlight Display on the iMac." is followed by "If it's open, check its window there."
@@ -253,9 +253,20 @@ It behaves like the window on the Mac: same width, same Dock rule, and it opens 
   - "Set this iMac's display to Default for a sharp picture." with **Open Display Settings…**
   - "Turn on automatic brightness in Display settings." with the same button
 
+## The picture on the iMac
+
+The picture is a normal full-screen app in a space of its own. The iMac's desktop and its other apps stay as they were.
+
+- When the picture starts, macOS moves to the new space as for any other app. When it ends, the space goes away and the desktop is back. If you are in another space then, you stay there.
+- Swiping between spaces, Mission Control and Command-Tab work as usual. In another space, the Mac stays connected, and the newest picture is there when you come back.
+- In the picture's space, the menu bar and the Dock are hidden completely. They don't slide in at the edges, so the menu bar never covers the bar described below. The window has no title bar.
+- The iMac's pointer is hidden there from the start. It shows only with the bar, for a question, and in every other space or app.
+- On a locked iMac, full screen starts after you unlock.
+- If macOS refuses full screen three times, the picture covers the desktop in every space instead.
+
 ## Leaving the picture on the iMac
 
-The picture covers the iMac's menu bar, so the iMac's own mouse and keyboard need another way out.
+The picture's space has no menu bar, so the iMac's own mouse and keyboard need another way out.
 
 ```
         ┌────────────────────────────────────────────┐
@@ -264,8 +275,9 @@ The picture covers the iMac's menu bar, so the iMac's own mouse and keyboard nee
 ```
 
 - Moving the iMac's own mouse by more than 20 points within half a second, or pressing Escape on its own keyboard, shows this bar at the top center, and the iMac's pointer. Both hide 3 seconds after the last movement.
+- The bar belongs to the picture's space. Moving the mouse in another space doesn't show it, and it hides when you leave.
 - The button does the same as **Disconnect display** on the Mac, so the Mac doesn't reconnect by itself.
-- Control-Option-Command-D, from Task 6, does the same at any time.
+- Control-Option-Command-D, from Task 6, does the same at any time. So does leaving full screen by hand, with Control-Command-F for example. Escape only shows the bar.
 - The bar is a window above the picture, so it never changes the picture itself, and `--verify` isn't affected.
 
 ## Approval windows (on the iMac)

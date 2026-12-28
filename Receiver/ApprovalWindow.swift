@@ -41,6 +41,7 @@ final class ApprovalWindow: NSPanel {
             }
         place()
         orderFrontRegardless()
+        PictureStage.shared.isAsking = true
         NSAccessibility.post(element: self, notification: .created)
     }
 
@@ -50,6 +51,7 @@ final class ApprovalWindow: NSPanel {
         observer.map(NotificationCenter.default.removeObserver)
         observer = nil
         close()
+        PictureStage.shared.isAsking = false
     }
 
     private func answer(_ isAllowed: Bool) {

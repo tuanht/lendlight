@@ -2,30 +2,38 @@ import AppKit
 import Carbon.HIToolbox
 import CableCore
 
-/// Covers the whole built-in screen with the picture, or shows it small for tests on one Mac.
+/// Shows the picture in full screen, or small for tests on one Mac. `PictureStage` opens a new one each time.
 @MainActor
-final class PictureWindow: NSWindow {
-    /// The bar's button was clicked, or Control-Option-Command-D pressed. Keys are heard only while this window has
-    /// the keyboard.
-    var onLeave: (() -> Void)?
+final class PictureWindow: NSWindow, NSWindowDelegate {
+    private static let startSize = NSSize(width: 960, height: 540)
 
-    private let picture: PictureView
-    private let macName: String
-    private let isSmall: Bool
-    private var observers: [NSObjectProtocol] = []
+    /// The bar's button was clicked, or Control-Option-Command-D or a key or menu item for leaving full screen used.
+    /// Keys are heard only while this window has the keyboard.
+    var onLeave: (() -> Void)?
+    /// What macOS reports about full screen.
+    var onTransition: ((FullScreenOrder.Event) -> Void)?
+    var isAsking = false { didSet { updatePointer() } }
+
+    private enum Place { case small, fullScreen, overDesktop }
+
+    private var picture: PictureView?
+    private var macName = ""
+    private var place = Place.small
+    private var observers: [(center: NotificationCenter, token: NSObjectProtocol)] = []
     /// Only while the picture covers the screen.
     private var bar: PictureBar?
+    private var pointer = PicturePointer()
 
-    init(picture: PictureView, macName: String, isSmall: Bool) {
-        self.picture = picture
-        self.macName = macName
-        self.isSmall = isSmall
-        super.init(contentRect: NSRect(x: 0, y: 0, width: 960, height: 540),
-                   styleMask: isSmall ? [.titled] : .borderless, backing: .buffered, defer: false)
+    init() {
+        // With a title bar, macOS would lay it over the top of the picture in full screen.
+        super.init(contentRect: NSRect(origin: .zero, size: Self.startSize), styleMask: [.borderless, .resizable],
+                   backing: .buffered, defer: false)
         isReleasedWhenClosed = false
-        contentView = picture
+        // macOS would otherwise open its full screen again at the next start.
+        isRestorable = false
         backgroundColor = .black
         title = "Lendlight Display"
+        delegate = self
     }
 
     override var canBecomeKey: Bool { true }
@@ -33,8 +41,8 @@ final class PictureWindow: NSWindow {
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         let modifiers = event.modifierFlags.intersection([.control, .option, .command, .shift])
-        guard modifiers == [.control, .option, .command],
-              event.charactersIgnoringModifiers?.lowercased() == "d" else {
+        let key = event.charactersIgnoringModifiers?.lowercased()
+        guard modifiers == [.control, .option, .command] && key == "d" || modifiers == [.control, .command] && key == "f" else {
             return super.performKeyEquivalent(with: event)
         }
         onLeave?()
@@ -46,68 +54,182 @@ final class PictureWindow: NSWindow {
         bar.reveal()
     }
 
-    func show() {
-        if isSmall {
-            // macOS shows no new frames of a window that others cover.
-            level = .floating
-            collectionBehavior = .canJoinAllSpaces
-        } else {
-            // The options hide them while the app is active, and the level covers them otherwise.
-            level = .picture
-            collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary]
-            NSApp.presentationOptions = [.hideDock, .hideMenuBar]
-            // AppKit sends no movements otherwise, also not to the bar's monitors.
-            acceptsMouseMovedEvents = true
-            let bar = PictureBar(name: macName) { [weak self] in self?.onLeave?() }
-            bar.onChange = { [picture] in picture.showsPointer = $0 }
-            self.bar = bar
-        }
-        observe(NSApplication.didChangeScreenParametersNotification, of: nil) {
-            $0.place()
-            $0.logScale()
-        }
-        observe(NSWindow.didChangeOcclusionStateNotification, of: self) {
-            if $0.occlusionState.contains(.visible) { $0.picture.redraw() }
-        }
-        place()
-        makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+    /// From the menu. AppKit would put a small window on the desktop first.
+    override func toggleFullScreen(_ sender: Any?) {
+        onLeave?()
+    }
+
+    // MARK: Picture
+
+    func show(_ picture: PictureView, of macName: String) {
+        self.picture = picture
+        self.macName = macName
+        contentView = picture
+    }
+
+    func removePicture() {
+        picture = nil
+        contentView = NSView()
+    }
+
+    // MARK: Place
+
+    func showSmall() {
+        styleMask = [.titled]
+        // macOS shows no new frames of a window that others cover.
+        level = .floating
+        collectionBehavior = .canJoinAllSpaces
+        open(at: .small)
         logScale()
     }
 
+    func enterFullScreen() {
+        collectionBehavior = .fullScreenPrimary
+        open(at: .fullScreen)
+        super.toggleFullScreen(nil)
+    }
+
+    /// When full screen fails. The options hide the menu bar and the Dock while the app is active, and the level covers
+    /// them otherwise.
+    func coverDesktop() {
+        level = .picture
+        collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary]
+        NSApp.presentationOptions = [.hideDock, .hideMenuBar]
+        open(at: .overDesktop)
+        startBar()
+        logScale()
+    }
+
+    private func open(at place: Place) {
+        self.place = place
+        observe(NSApplication.didChangeScreenParametersNotification) {
+            $0.setPlace()
+            $0.logScale()
+        }
+        observe(NSWindow.didChangeOcclusionStateNotification, of: self) {
+            if $0.occlusionState.contains(.visible) { $0.picture?.redraw() }
+        }
+        if place != .small {
+            // AppKit sends no movements otherwise, also not to the bar's monitors.
+            acceptsMouseMovedEvents = true
+            for name in [NSApplication.didBecomeActiveNotification, NSApplication.didResignActiveNotification] {
+                observe(name) { $0.updatePointer() }
+            }
+            observe(NSWindow.didBecomeKeyNotification, of: self) { $0.updatePointer() }
+            observe(NSWorkspace.activeSpaceDidChangeNotification, in: NSWorkspace.shared.notificationCenter) {
+                if !$0.isOnActiveSpace { $0.bar?.hide() }
+                $0.updatePointer()
+            }
+        }
+        setPlace()
+        comeToFront()
+        updatePointer()
+    }
+
+    /// Also from another space.
+    func comeToFront() {
+        makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    /// In full screen, its space goes away with it, without a detour over a small window. macOS doesn't go there first
+    /// when the user is in another space.
     override func close() {
-        observers.forEach(NotificationCenter.default.removeObserver)
+        observers.forEach { $0.center.removeObserver($0.token) }
         observers = []
         bar?.close()
         bar = nil
         // It would stay invisible until the next movement.
-        picture.showsPointer = true
-        NSApp.presentationOptions = []
+        NSCursor.arrow.set()
+        if place == .overDesktop { NSApp.presentationOptions = [] }
         super.close()
     }
 
-    private func observe(_ name: Notification.Name, of object: Any?, _ action: @escaping @MainActor (PictureWindow) -> Void) {
-        observers.append(NotificationCenter.default.addObserver(forName: name, object: object, queue: .main) { [weak self] _ in
+    private func observe(_ name: Notification.Name, of object: Any? = nil, in center: NotificationCenter = .default,
+                         _ action: @escaping @MainActor (PictureWindow) -> Void) {
+        observers.append((center, center.addObserver(forName: name, object: object, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self.map(action) }
-        })
+        }))
     }
 
     /// AppKit would otherwise move the window below the menu bar.
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
-        isSmall ? super.constrainFrameRect(frameRect, to: screen) : frameRect
+        place == .small ? super.constrainFrameRect(frameRect, to: screen) : frameRect
     }
 
-    private func place() {
-        guard let screen = NSScreen.builtIn else { return }
-        if isSmall {
+    private func setPlace() {
+        // In full screen, macOS sets the size.
+        guard let screen = NSScreen.builtIn, !styleMask.contains(.fullScreen) else { return }
+        switch place {
+        case .small:
             setFrameOrigin(NSPoint(x: screen.visibleFrame.minX + 40, y: screen.visibleFrame.minY + 40))
-        } else {
+        case .fullScreen:
+            // From here, it grows to the whole screen.
+            setFrameOrigin(NSPoint(x: screen.frame.midX - frame.width / 2, y: screen.frame.midY - frame.height / 2))
+        case .overDesktop:
             setFrame(screen.frame, display: true)
         }
     }
 
+    // MARK: Bar and pointer
+
+    private func startBar() {
+        let bar = PictureBar(name: macName) { [weak self] in
+            self.map { $0.isOnActiveSpace && NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) } ?? false
+        } disconnect: { [weak self] in
+            self?.onLeave?()
+        }
+        bar.onChange = { [weak self] in
+            self?.pointer.showsBar = $0
+            self?.updatePointer()
+        }
+        self.bar = bar
+    }
+
+    private func updatePointer() {
+        guard place != .small, isVisible else { return }
+        pointer.isInFront = isOnActiveSpace
+        pointer.isActive = NSApp.isActive
+        pointer.isAsking = isAsking
+        picture?.showsPointer = !pointer.isHidden
+    }
+
+    // MARK: Full screen
+
+    /// AppKit's own choice lets the menu bar and the Dock slide in at the edges, and the menu bar would cover the bar.
+    func window(_ window: NSWindow, willUseFullScreenPresentationOptions proposedOptions: NSApplication.PresentationOptions)
+        -> NSApplication.PresentationOptions {
+        [.fullScreen, .hideDock, .hideMenuBar]
+    }
+
+    func windowDidEnterFullScreen(_ notification: Notification) {
+        startBar()
+        // The app may have become active only during the transition.
+        if isOnActiveSpace, !isKeyWindow { comeToFront() }
+        updatePointer()
+        logScale()
+        onTransition?(.entered)
+    }
+
+    func windowDidFailToEnterFullScreen(_ window: NSWindow) {
+        log("macOS could not enter full screen")
+        onTransition?(.failed)
+    }
+
+    func windowWillExitFullScreen(_ notification: Notification) {
+        onTransition?(.leaving)
+    }
+
+    func windowDidExitFullScreen(_ notification: Notification) {
+        orderOut(nil)
+        onTransition?(.left)
+    }
+
+    // MARK: Size
+
     /// `1:1` only when no step scales: the packet, the drawable, the window, and the screen itself.
     private func logScale() {
+        guard let picture else { return }
         let packet = CGSize(width: PictureView.pixelWidth, height: PictureView.pixelHeight)
         let window = picture.convertToBacking(picture.bounds).size
         // In a scaled setting, macOS draws in other pixels than the panel has.

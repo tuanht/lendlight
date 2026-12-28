@@ -2,8 +2,8 @@ import AppKit
 import CableCore
 import os
 
-/// The picture of one Mac and its window. It appears and disappears as the Mac's `mode` messages say, and always
-/// starts with a keyframe. Use it on one queue only, but not on the main one.
+/// The picture of one Mac. It appears and disappears as the Mac's `mode` messages say, and always starts with a keyframe.
+/// Use it on one queue only, but not on the main one.
 final class ReceivedPicture: @unchecked Sendable {
     /// The frame was shown, and all before it. Called on any thread.
     var onShown: ((UInt32) -> Void)?
@@ -19,9 +19,6 @@ final class ReceivedPicture: @unchecked Sendable {
     private var picture: PictureView?
     private var order = FrameOrder()
     private var lastNumber: UInt32 = 0
-
-    // Only used on the main thread.
-    private var window: PictureWindow?
 
     private struct Statistics {
         var frames = 0, tiles = 0
@@ -58,14 +55,13 @@ final class ReceivedPicture: @unchecked Sendable {
 
     /// Takes the picture off the screen and forgets it. The next frame has to be a keyframe again.
     func drop() {
-        picture?.finish()
+        if let picture {
+            picture.finish()
+            DispatchQueue.main.async { PictureStage.shared.remove(picture) }
+        }
         picture = nil
         order = FrameOrder()
         lastNumber = 0
-        DispatchQueue.main.async {
-            self.window?.close()
-            self.window = nil
-        }
     }
 
     func show(_ packet: FramePacket) throws {
@@ -78,7 +74,11 @@ final class ReceivedPicture: @unchecked Sendable {
         statistics.withLock { $0.tiles += packet.tiles.count }
         guard order.isComplete else { return }
         // Only now, so that bad data never covers the screen.
-        if lastNumber == 0 { DispatchQueue.main.async { [macName] in self.openWindow(with: picture, of: macName) } }
+        if lastNumber == 0 {
+            DispatchQueue.main.async { [weak self, macName, smallWindow] in
+                PictureStage.shared.show(picture, of: macName, isSmall: smallWindow) { self?.onLeave?() }
+            }
+        }
         lastNumber = packet.number
     }
 
@@ -123,14 +123,6 @@ final class ReceivedPicture: @unchecked Sendable {
             }
         }
         return picture
-    }
-
-    @MainActor
-    private func openWindow(with picture: PictureView, of macName: String) {
-        let window = PictureWindow(picture: picture, macName: macName, isSmall: smallWindow)
-        self.window = window
-        window.onLeave = { [weak self] in self?.onLeave?() }
-        window.show()
     }
 }
 

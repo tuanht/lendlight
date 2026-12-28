@@ -26,7 +26,7 @@ do {
     log("cannot read this iMac's key: \(error)")
     exit(1)
 }
-let receiver = StreamReceiver(credentials: credentials, loopback: loopback, smallWindow: arguments.contains("--window"))
+let receiver = StreamReceiver(credentials: credentials, loopback: loopback, smallWindow: true)
 receiver.start()
 
 let stopSignals = onStopSignals {

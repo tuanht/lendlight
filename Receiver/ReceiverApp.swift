@@ -48,6 +48,8 @@ final class ReceiverDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         // "Reopen windows when logging back in" would open the window at login. Only "Open at login" starts the app.
         NSApp.disableRelaunchOnLogin()
+        let keeper = MainWindowKeeper(mainWindow)
+        PictureStage.shared.onEnd = { keeper.pictureEnded() }
         // `terminate` waits in a run loop of its own, where nothing else on the main queue would run if it came from there.
         signals = onStopSignals { RunLoop.main.perform { NSApp.terminate(nil) } }
         answerSecondCopies { [weak self] in self?.mainWindow.show() }
@@ -58,9 +60,9 @@ final class ReceiverDelegate: NSObject, NSApplicationDelegate {
         if model.overview.opensWindowAtLaunch || HandOver.opensWindow { mainWindow.show() }
     }
 
-    /// The app was opened again, in Finder for example.
+    /// The app was opened again, in Finder or with its Dock icon, which also shows for the picture.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
-        mainWindow.show()
+        if !PictureStage.shared.comeBack() { mainWindow.show() }
         return false
     }
 

@@ -12,6 +12,7 @@ final class PictureBar {
     var onChange: ((Bool) -> Void)?
 
     private let panel: NSPanel
+    private let isPictureInFront: () -> Bool
     private let disconnect: () -> Void
     private var movement = BarReveal()
     private var monitors: [Any] = []
@@ -19,8 +20,9 @@ final class PictureBar {
     private var timer: Timer?
     private var lastMovement: TimeInterval = 0
 
-    /// `name` as the Mac sent it.
-    init(name: String, disconnect: @escaping () -> Void) {
+    /// `name` as the Mac sent it. The mouse shows the bar only where `isPictureInFront`.
+    init(name: String, isPictureInFront: @escaping () -> Bool, disconnect: @escaping () -> Void) {
+        self.isPictureInFront = isPictureInFront
         self.disconnect = disconnect
         panel = NSPanel(contentRect: .zero, styleMask: [.titled, .fullSizeContentView, .nonactivatingPanel],
                         backing: .buffered, defer: false)
@@ -35,7 +37,8 @@ final class PictureBar {
         panel.isMovable = false
         panel.animationBehavior = .none
         panel.level = .pictureBar
-        panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary]
+        // It appears in the visible space, which is the picture's then, and stays there.
+        panel.collectionBehavior = .fullScreenAuxiliary
         panel.acceptsMouseMovedEvents = true
         panel.contentView = makeContent()
         watchMouse()
@@ -49,6 +52,14 @@ final class PictureBar {
         panel.orderFrontRegardless()
         onChange?(true)
         hide(after: Self.patience)
+    }
+
+    func hide() {
+        guard timer != nil else { return }
+        timer?.invalidate()
+        timer = nil
+        panel.orderOut(nil)
+        onChange?(false)
     }
 
     func close() {
@@ -75,7 +86,7 @@ final class PictureBar {
     private func moved(_ event: NSEvent) {
         let isReal = movement.moved(by: hypot(event.deltaX, event.deltaY), at: event.timestamp)
         // Once it shows, the smallest movement keeps it.
-        if isReal || timer != nil { reveal() }
+        if isReal || timer != nil, isPictureInFront() { reveal() }
     }
 
     private func hide(after time: TimeInterval) {
@@ -91,9 +102,7 @@ final class PictureBar {
         if panel.frame.contains(NSEvent.mouseLocation) { return hide(after: Self.patience) }
         let rest = lastMovement + Self.patience - ProcessInfo.processInfo.systemUptime
         if rest > 0 { return hide(after: rest) }
-        timer = nil
-        panel.orderOut(nil)
-        onChange?(false)
+        hide()
     }
 
     private func place() {
