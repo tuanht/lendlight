@@ -40,7 +40,9 @@ final class ReceiverDelegate: NSObject, NSApplicationDelegate {
     }
 
     private init(_ credentials: Credentials) {
-        model = ReceiverModel(StreamReceiver(credentials: credentials, loopback: false, smallWindow: false),
+        let failsSwitch = CommandLine.arguments.contains("--fail-automatic-switch")
+        model = ReceiverModel(StreamReceiver(credentials: credentials, loopback: false, smallWindow: false,
+                                             brightness: failsSwitch ? .failingSwitch : .normal),
                               approved: credentials.trusted.all,
                               loginItem: LoginItem(SMAppService.agent(plistName: "dev.lendlight.receiver.agent.plist")))
         super.init()

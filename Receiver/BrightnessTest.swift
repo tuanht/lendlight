@@ -6,8 +6,8 @@ import CableCore
 func runBrightnessTest(watching seconds: Double) -> Never {
     // A closed terminal or remote login would otherwise end the process at the next line, before anything is given back.
     signal(SIGPIPE, SIG_IGN)
-    guard isOnlyBrightnessTest() else {
-        log("FAIL: another brightness test is running")
+    guard let lock = BrightnessLock() else {
+        log("FAIL: Lendlight Display or another brightness test is running. Quit it first")
         exit(1)
     }
     let app = NSApplication.shared
@@ -22,7 +22,7 @@ func runBrightnessTest(watching seconds: Double) -> Never {
         guard owed != BrightnessNote() else { return log("\(reason), with nothing to give back") }
         log("\(reason), so the level and the automatic setting are given back now")
         _ = (checkLevel(owed), checkAutomatic(owed))
-        if control.note != BrightnessNote() { log("the next --brightness-test tries again") }
+        if control.note != BrightnessNote() { log("the next start of Lendlight Display tries again") }
     }
     var signals = onStopSignals {
         stop("stopped")
@@ -43,20 +43,12 @@ func runBrightnessTest(watching seconds: Double) -> Never {
         let passed = await brightnessTest(control, watching: seconds)
         control.giveBackNow()
         let isDone = control.note == BrightnessNote()
-        if !isDone { log("FAIL: not everything was given back. The next --brightness-test tries again") }
+        if !isDone { log("FAIL: not everything was given back. The next start of Lendlight Display tries again") }
         log("RESULT: \(passed && isDone ? "PASS" : "not passed, see above")")
         exit(passed && isDone ? 0 : 1)
     }
-    withExtendedLifetime((activity, signals, quitting)) { app.run() }
+    withExtendedLifetime((lock, activity, signals, quitting)) { app.run() }
     exit(1)
-}
-
-/// Two at once would take each other's levels for the iMac's own.
-private func isOnlyBrightnessTest() -> Bool {
-    let path = NSTemporaryDirectory() + "dev.lendlight.receiver.brightness-test"
-    // Stays open, and with it the lock, until the process ends in any way.
-    let file = open(path, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
-    return file >= 0 && flock(file, LOCK_EX | LOCK_NB) == 0
 }
 
 @MainActor

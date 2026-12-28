@@ -19,6 +19,9 @@ final class BrightnessControl {
         set { keeper.onShow = newValue }
     }
 
+    /// Whether automatic brightness should be on again, but macOS didn't do it. Called on `queue` when that changed.
+    var onNeedsAutomaticByHand: ((Bool) -> Void)?
+
     /// The last run ended without giving everything back.
     let hasLeftovers: Bool
 
@@ -29,13 +32,16 @@ final class BrightnessControl {
     private var sender: Data?
     private var savedOffset = 0.0
     private var isReady: (() -> Void)?
+    private var neededAutomaticByHand = false
+    /// Without a window, macOS would slow the timer down.
+    private var activity: NSObjectProtocol?
 
-    /// Call everything on `queue`.
-    init(queue: DispatchQueue) {
+    /// Call everything on `queue`. With `refusesSwitch`, turning automatic brightness off fails, for tests.
+    init(queue: DispatchQueue, refusesSwitch: Bool = false) {
         self.queue = queue
         let note = BrightnessNote(stored: UserDefaults.standard.object(forKey: Self.noteKey))
         hasLeftovers = note != BrightnessNote()
-        keeper = BrightnessKeeper(panel: BuiltInPanel(), note: note, write: Self.write)
+        keeper = BrightnessKeeper(panel: BuiltInPanel(refusesSwitch: refusesSwitch), note: note, write: Self.write)
         timer = DispatchSource.makeTimerSource(queue: queue)
         timer.setEventHandler { [weak self] in
             guard let self else { return }
@@ -55,6 +61,8 @@ final class BrightnessControl {
     /// Automatic brightness should be on again, but macOS didn't do it.
     var needsAutomaticByHand: Bool { keeper.needsAutomaticByHand }
     var wasLevelRefused: Bool { keeper.wasLevelRefused }
+    /// The newest `state` message.
+    var state: BrightnessMessage { keeper.state }
     /// What the iMac still has to get back.
     var note: BrightnessNote { keeper.note }
     /// The first try to give the level back is over.
@@ -99,8 +107,17 @@ final class BrightnessControl {
         }
         if let next = keeper.nextTime(after: Self.now) {
             timer.schedule(deadline: .now() + max(0, next - Self.now), leeway: .milliseconds(1))
+            if activity == nil {
+                activity = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep, reason: "Brightness")
+            }
         } else {
             timer.schedule(deadline: .distantFuture)
+            activity.map(ProcessInfo.processInfo.endActivity)
+            activity = nil
+        }
+        if neededAutomaticByHand != keeper.needsAutomaticByHand {
+            neededAutomaticByHand.toggle()
+            onNeedsAutomaticByHand?(neededAutomaticByHand)
         }
         guard keeper.isReady, let isReady else { return }
         self.isReady = nil
@@ -126,7 +143,12 @@ final class BrightnessControl {
 
 /// macOS may give the screen another number while the app runs, so it is looked up each time.
 private final class BuiltInPanel: BrightnessPanel {
+    private let refusesSwitch: Bool
     private var display: CGDirectDisplayID? { PanelBrightness.builtInDisplay() }
+
+    init(refusesSwitch: Bool) {
+        self.refusesSwitch = refusesSwitch
+    }
 
     var level: Double? { display.flatMap(PanelBrightness.level) }
     var isAutomatic: Bool? { display.flatMap(PanelBrightness.isAutomatic) }
@@ -137,6 +159,7 @@ private final class BuiltInPanel: BrightnessPanel {
     }
 
     func setAutomatic(_ on: Bool) -> Bool {
-        display.map { PanelBrightness.setAutomatic(on, $0) } ?? false
+        if refusesSwitch, !on { return false }
+        return display.map { PanelBrightness.setAutomatic(on, $0) } ?? false
     }
 }

@@ -136,6 +136,14 @@ final class BrightnessSetupTests: XCTestCase {
         XCTAssertEqual(setup.following, .none)
     }
 
+    func testSheetClosesWithThePicture() {
+        var setup = failed()
+        _ = setup.toggleSettings()
+        setup.pictureEnded()
+        XCTAssertNil(setup.sheet)
+        XCTAssertEqual(setup.windowClosed(), [])
+    }
+
     // MARK: Turning it on again
 
     func testMayTurnOnAgainOnlyAfterTurningItOffByHand() {

@@ -73,6 +73,12 @@ public struct BrightnessSetup: Sendable {
         sheet = nil
     }
 
+    /// The iMac shows no picture any more, and no settings in its place. The connection goes on.
+    public mutating func pictureEnded() {
+        rule = SetupSheetRule(knownUnreadable: knownUnreadable)
+        sheet = nil
+    }
+
     /// A `state` of the iMac.
     public mutating func received(automatic: BrightnessMessage.Automatic, following: BrightnessMessage.Following) {
         // Only the user's own switch gets it going again.

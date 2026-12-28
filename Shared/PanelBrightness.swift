@@ -14,6 +14,9 @@ enum PanelBrightness {
         return displays.prefix(Int(count)).first { CGDisplayIsBuiltin($0) != 0 }
     }
 
+    /// Whether this version of macOS still has the function.
+    static var canReadLevel: Bool { Functions.getLevel != nil }
+
     /// The position of macOS's own brightness slider, from 0 to 1.
     static func level(_ id: CGDirectDisplayID) -> Double? {
         var level: Float = -1

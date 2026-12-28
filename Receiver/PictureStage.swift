@@ -20,6 +20,10 @@ final class PictureStage {
     private var size = PictureView.panel
     private var macName = ""
     private var onLeave: () -> Void = {}
+    private var isSmall = false
+    /// The user looks at the iMac's desktop for a moment, and the picture comes back.
+    private var isAside = false
+    private var whenAway: (() -> Void)?
     private var order = FullScreenOrder()
     /// Stays after closing, because macOS still reports the end of full screen to it.
     private var window: PictureWindow?
@@ -34,6 +38,8 @@ final class PictureStage {
         self.size = size
         self.macName = macName
         self.onLeave = onLeave
+        self.isSmall = isSmall
+        guard !isAside else { return }
         if isSmall { return makeWindow().showSmall() }
         // It may still be entering full screen for the picture before this one.
         window?.show(picture, size, of: macName)
@@ -57,6 +63,33 @@ final class PictureStage {
         isInUse ? handle(.hide) : window?.close()
     }
 
+    /// Takes the picture off the screen without ending it, and calls `whenAway` when the desktop is there. A picture that
+    /// starts meanwhile stays away too.
+    func setAside(whenAway: @escaping () -> Void) {
+        isAside = true
+        guard isInUse else {
+            window?.close()
+            return whenAway()
+        }
+        self.whenAway = whenAway
+        handle(.hide)
+    }
+
+    /// Without `showsPicture`, the picture ends as well.
+    func endAside(showsPicture: Bool) {
+        guard isAside else { return }
+        isAside = false
+        whenAway = nil
+        guard showsPicture, picture != nil else { return }
+        isSmall ? makeWindow().showSmall() : handle(.show)
+    }
+
+    /// Nil when the user doesn't see it now.
+    var visiblePicture: NSView? {
+        guard let window, window.isVisible, window.isOnActiveSpace, !isAside else { return nil }
+        return picture
+    }
+
     /// Goes to the picture's space. False without a picture.
     func comeBack() -> Bool {
         guard isInUse, let window, window.isVisible else { return false }
@@ -76,7 +109,11 @@ final class PictureStage {
         case .tellMac: onLeave()
         case nil: break
         }
-        if !isInUse { onEnd() }
+        if !isInUse {
+            onEnd()
+            whenAway?()
+            whenAway = nil
+        }
         watch()
     }
 

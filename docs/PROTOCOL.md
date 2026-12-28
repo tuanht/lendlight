@@ -58,13 +58,13 @@ It does not try to find the next message in the stream.
 | 7      | heartbeat       | Shows that the other side is still there       |
 | 8      | requestKeyframe | Asks for a frame that needs no earlier frame   |
 | 9      | status          | Reports the state of a side                    |
-| 10     | goodbye         | Announces that the app quits                   |
+| 10     | goodbye         | Announces that a side leaves on purpose        |
 | 11     | brightness      | Changes the brightness of the display          |
 | 12     | mode            | Changes the display mode                       |
 | 13     | input           | Carries an input event                         |
 
-The layouts of the first four, and of `frame`, `ack`, `status` and `mode`, are below. `heartbeat` and `goodbye` have
-no payload. The other payloads are not defined yet.
+The layouts of the first four, and of `frame`, `ack`, `status`, `brightness` and `mode`, are below. `heartbeat` and
+`goodbye` have no payload. The other payloads are not defined yet.
 
 ## Staying connected
 
@@ -72,8 +72,8 @@ no payload. The other payloads are not defined yet.
   are on their way.
 - Each side closes the connection after 3 seconds in which no byte arrived. The time in which it reads nothing itself, because
   it still works on earlier messages, doesn't count.
-- `goodbye` means only that the app quits, so that the other side need not wait for the 3 seconds. Then the
-  connection is closed.
+- `goodbye` means that a side leaves on purpose: its app quits, or its user disconnected. The other side then closes the
+  connection. It need not wait for the 3 seconds, and nothing has to stay as it is for a quick return.
 - However a connection ended, also after `goodbye`, the sender tries again: after 0.5, 1 and 2 seconds, and then every
   5 seconds. It doesn't after its user disconnected the display, or after a [refusal](#handshake).
 
@@ -308,7 +308,7 @@ A JSON object in UTF-8 with one key, `kind`. Readers ignore other keys.
 - After `idle`, an `ack` for an earlier frame can still arrive.
 - The sender may send `display` again without an `idle` in between. The picture then starts again.
 - Another `kind`, one that comes from the wrong side, a payload above 4096 bytes, a `frame` at the wrong time, or a
-  `status` before the first `mode` closes the connection.
+  `status` of the sender before its first `mode` closes the connection.
 
 ## Order of frames
 
@@ -379,3 +379,44 @@ After the 4 bytes, a JSON object in UTF-8 with one key, `screen`. Readers ignore
   for that only lets the screen sleep by itself.
 - Repeated wakes without a sleep between them are limited to one in 10 seconds. A wake after a sleep never waits for that.
 - Another value of `screen`, or this kind from the receiver, closes the connection.
+
+### Kind 3: features of the receiver
+
+The receiver sends it once after `allowed`. It says what the receiver understands beyond the messages that every version knows.
+
+| Offset | Size | Field    | Value                                        |
+|--------|------|----------|----------------------------------------------|
+| 0      | 4    | kind     | 3                                            |
+| 4      | n    | features | A JSON object in UTF-8, at most 4092 bytes   |
+
+- `brightness` is `true` when the receiver takes [`brightness`](#brightness-payload) messages. A missing key means `false`, and
+  readers ignore other keys.
+- A receiver without this status is an older one. It closes the connection at a message whose payload it doesn't know, so the
+  sender sends it none.
+- The receiver may send it later, when it can change the brightness only then.
+
+## Brightness payload
+
+A JSON object in UTF-8 of at most 4096 bytes. `kind` says what it is about, and readers ignore keys they don't know. A level is
+the position of the system's own brightness slider, from 0 to 1.
+
+| Payload | From | Meaning |
+|---------|------|---------|
+| `{"byKey":false,"kind":"source","level":0.5}` | sender | The level of the sender's own screen, which the receiver's should follow. `byKey` is `true` when a brightness key changed it |
+| `{"kind":"noSource"}` | sender | There is no level to follow: the user doesn't want it, or the sender has no screen of its own that is on |
+| `{"count":1,"fine":false,"kind":"step"}` | sender | A brightness key for the receiver. `count` is 1 or -1. A step is 1/16, or 1/64 when `fine` is `true` |
+| `{"kind":"showSettings"}` | sender | Show the receiver's display settings instead of the picture. The connection and the frames go on |
+| `{"kind":"hideSettings"}` | both | Show the picture again. The receiver sends it when its own user clicked to go back |
+| `{"automatic":"off","following":"following","kind":"state"}` | receiver | `automatic` is the receiver's own automatic brightness: `on`, `off`, or `unknown` when it can't be read. `following` is `none`, `following`, `failed` when automatic brightness couldn't be turned off, or `paused` when the user turned it on meanwhile |
+
+- The sender sends these only after its first `mode`, and only to a receiver whose [features](#kind-3-features-of-the-receiver)
+  have `brightness`. The receiver sends none before the first one from the sender. It answers that one with a `state`, and
+  sends another whenever one of the two values changes.
+- After each `display`, the sender sends its present `source` or a `noSource`. While following, it sends each new level, at most 20
+  a second and always the newest, but none while its screen sleeps. After waking it sends the present one again.
+- `paused` ends with a `noSource` and a new `source`. `failed` ends when the user turns automatic brightness off.
+- The receiver turns its automatic brightness off only for a `source`, and gives everything back after `idle`, after `hideDisplay`,
+  after `goodbye`, and 10 seconds after a lost connection unless the same sender is back by then. Without a `source` or a
+  `step`, it changes nothing.
+- The receiver shows the picture again by itself when its automatic brightness goes off.
+- Another `kind`, a wrong value, a payload from the wrong side, or a message before the first `mode` closes the connection.

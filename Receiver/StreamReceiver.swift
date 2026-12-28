@@ -11,6 +11,16 @@ final class StreamReceiver {
         var problem: SearchProblem?
         /// Nil until the first look.
         var hasCable: Bool?
+        /// Automatic brightness should be on again, but only the user can do that now.
+        var needsAutomaticBrightness = false
+    }
+
+    enum BrightnessUse {
+        /// For tests, which may run on a Mac whose brightness is none of their business.
+        case none
+        case normal
+        /// Automatic brightness can't be turned off, to test the instructions for it.
+        case failingSwitch
     }
 
     /// Whoever is on the cable can open connections. Only one of them gets the screen.
@@ -30,11 +40,17 @@ final class StreamReceiver {
     private var declined = DeclinedKeys()
     private var screen = IMacScreen()
     private let power: ScreenPower
+    private let brightnessUse: BrightnessUse
+    private var brightnessLock: BrightnessLock?
+    private var brightness: BrightnessControl?
+    private var brightnessOwner = BrightnessOwner()
+    private var isListening = false, isStopping = false
     fileprivate private(set) var credentials: Credentials
 
-    init(credentials: Credentials, loopback: Bool, smallWindow: Bool) {
+    init(credentials: Credentials, loopback: Bool, smallWindow: Bool, brightness: BrightnessUse = .none) {
         self.credentials = credentials
         self.smallWindow = smallWindow
+        brightnessUse = brightness
         power = ScreenPower(queue: queue)
         listener = CableListener(id: Identity.id(of: credentials.identity.publicKey), loopback: loopback, queue: queue)
     }
@@ -53,9 +69,15 @@ final class StreamReceiver {
                 self?.follow(.tick)
                 self?.update()
             }
-            listener.start()
-            update()
+            startBrightness()
         }
+    }
+
+    private func listen() {
+        guard !isListening, !isStopping else { return }
+        isListening = true
+        listener.start()
+        update()
     }
 
     /// Asks the Mac for its picture, if it is connected. `id` is `Identity.id(of:)` of its key.
@@ -75,7 +97,7 @@ final class StreamReceiver {
             for peer in credentials.trusted.all where Identity.id(of: peer.publicKey) == id {
                 do { try credentials.forget(peer.publicKey) } catch { log("cannot save the approved Macs: \(error)") }
             }
-            sessions(of: id).forEach { $0.end("the user forgot this Mac") }
+            sessions(of: id).forEach { $0.end("the user forgot this Mac", isOnPurpose: true) }
             update()
         }
     }
@@ -83,9 +105,11 @@ final class StreamReceiver {
     /// Says goodbye, ends the connections and takes the name off the network, within about 0.3 seconds.
     func stop() {
         queue.sync {
+            isStopping = true
             sessions.forEach { $0.quit() }
             listener.stop()
             power.release()
+            brightness?.giveBackNow()
         }
     }
 
@@ -136,10 +160,103 @@ final class StreamReceiver {
         declined.contains(publicKey, at: ReceiverSession.seconds)
     }
 
-    fileprivate func ended(_ session: ReceiverSession) {
+    /// `isOnPurpose` when a user or an app ended it, so that the Mac isn't expected back soon.
+    fileprivate func ended(_ session: ReceiverSession, isOnPurpose: Bool) {
         sessions.removeAll { $0 === session }
+        if session.isAllowed { releaseBrightness(isOnPurpose: isOnPurpose) }
         if !sessions.contains(where: { $0.mac != nil }) { follow(.ended) }
         update()
+    }
+}
+
+// MARK: Brightness, on `queue`
+
+extension StreamReceiver {
+    /// Gives back what a crash left behind, and only then lets a Mac in.
+    private func startBrightness() {
+        guard brightnessUse != .none, !isStopping else { return listen() }
+        guard let lock = BrightnessLock() else {
+            if !isListening { log("another process changes the brightness, so this one waits until that ends") }
+            queue.asyncAfter(deadline: .now() + 1) { [weak self] in self?.startBrightness() }
+            return listen()
+        }
+        brightnessLock = lock
+        let control = BrightnessControl(queue: queue, refusesSwitch: brightnessUse == .failingSwitch)
+        control.onState = { [weak self] in self?.report($0) }
+        control.onShow = { level in DispatchQueue.main.async { BrightnessIndicator.shared.show(level) } }
+        control.onNeedsAutomaticByHand = { [weak self] in
+            self?.status.needsAutomaticBrightness = $0
+            self?.update()
+        }
+        brightness = control
+        control.start { [weak self] in
+            guard let self else { return }
+            // Those that came in while another process had the brightness.
+            self.sessions.forEach(self.offerBrightness)
+            self.listen()
+        }
+    }
+
+    /// Call it when a Mac is allowed. An older one ignores the message, and never asks for anything.
+    fileprivate func offerBrightness(to session: ReceiverSession) {
+        guard brightness != nil, let publicKey = session.publicKey else { return }
+        session.offerBrightness()
+        perform(brightnessOwner.connected(publicKey))
+    }
+
+    fileprivate func receive(_ message: BrightnessMessage, from session: ReceiverSession) {
+        guard let brightness else { return }
+        if session.takesState() { session.send(brightness.state) }
+        switch message {
+        case .source:
+            // The Mac may not know yet that the user doesn't want the picture any more.
+            if session.isPictureShown { brightness.receive(message) }
+        case .noSource, .step:
+            brightness.receive(message)
+        case .showSettings:
+            guard session.isPictureShown else { return }
+            session.showSettings()
+        case .hideSettings:
+            endSettings(showsPicture: true)
+        case .state:
+            break
+        }
+    }
+
+    /// The iMac gets back what it had. Brightness keys work on, if the connection stays.
+    fileprivate func displayTurnedOff() {
+        endSettings(showsPicture: false)
+        perform(brightnessOwner.displayTurnedOff())
+    }
+
+    private func releaseBrightness(isOnPurpose: Bool) {
+        endSettings(showsPicture: false)
+        if isOnPurpose { return perform(brightnessOwner.left()) }
+        let time = ReceiverSession.seconds
+        brightnessOwner.lost(at: time)
+        guard let next = brightnessOwner.nextTime else { return }
+        queue.asyncAfter(deadline: .now() + (next - time)) { [weak self] in
+            guard let self else { return }
+            self.perform(self.brightnessOwner.tick(at: ReceiverSession.seconds))
+        }
+    }
+
+    private func perform(_ command: BrightnessOwner.Command?) {
+        switch command {
+        case .begin(let publicKey): brightness?.begin(sender: publicKey)
+        case .end: brightness?.end()
+        case nil: break
+        }
+    }
+
+    private func report(_ state: BrightnessMessage) {
+        sessions.filter(\.knowsState).forEach { $0.send(state) }
+        // What the user was sent to the settings for.
+        if case .state(.off, _) = state { endSettings(showsPicture: true) }
+    }
+
+    private func endSettings(showsPicture: Bool) {
+        DispatchQueue.main.async { SettingsHelp.shared.end(showsPicture: showsPicture) }
     }
 }
 
@@ -174,6 +291,10 @@ private final class ReceiverSession {
     private var leaving: String?
     private var timer: DispatchSourceTimer?
     private var silence = Silence(from: 0)
+    /// The Mac was told that it may send `brightness` messages.
+    private var wasOffered = false
+    /// The Mac uses them, so it understands them too.
+    private(set) var knowsState = false
 
     // Only used on `work`, where messages are handled in order.
     private let work = DispatchQueue(label: "dev.lendlight.receiver.work", qos: .userInteractive)
@@ -197,6 +318,11 @@ private final class ReceiverSession {
         return .init(id: Identity.id(of: peer.publicKey), name: peer.name, display: display,
                      cannotShow: display == .off && screen == .noPicture)
     }
+
+    var isAllowed: Bool { peer != nil }
+    /// Of the Mac, once it is allowed. Nil after the end.
+    var publicKey: Data? { hasEnded || leaving != nil ? nil : peer?.publicKey }
+    var isPictureShown: Bool { !hasEnded && visibility.isShown }
 
     /// The clock for everything here that takes a time.
     static var seconds: TimeInterval { Double(DispatchTime.now().uptimeNanoseconds) / 1e9 }
@@ -233,7 +359,7 @@ private final class ReceiverSession {
     }
 
     /// Call it on `queue`.
-    func end(_ reason: String) {
+    func end(_ reason: String, isOnPurpose: Bool = false) {
         guard !hasEnded else { return }
         hasEnded = true
         log("connection closed: \(leaving ?? reason)")
@@ -245,7 +371,7 @@ private final class ReceiverSession {
             self.isOver = true
             self.picture.drop()
         }
-        receiver?.ended(self)
+        receiver?.ended(self, isOnPurpose: isOnPurpose)
     }
 
     /// A click of the iMac's user. Call it on `queue`.
@@ -255,7 +381,7 @@ private final class ReceiverSession {
         // Doesn't wait for the Mac, so nobody gets stuck behind the picture.
         if mode == .hideDisplay {
             work.async { self.picture.hide() }
-            visibility.userHides()
+            changeVisibility { $0.userHides() }
             receiver?.follow(.display(isOn: false))
         } else {
             work.async { self.picture.allow() }
@@ -271,6 +397,44 @@ private final class ReceiverSession {
         work.async { self.picture.hide() }
         leave("the receiver was stopped", within: .milliseconds(300))
     }
+
+    private func changeVisibility(_ change: (inout PictureVisibility) -> Void) {
+        let before = visibility
+        change(&visibility)
+        // A Mac can also come back without its picture.
+        if !visibility.isShown, before.isShown || before.isOn == nil { receiver?.displayTurnedOff() }
+    }
+
+    // MARK: Brightness, on `queue`
+
+    func offerBrightness() {
+        guard !wasOffered else { return }
+        wasOffered = true
+        send(Message(type: .status, payload: IMacFeatures(brightness: true).encoded()))
+    }
+
+    /// True the first time, when the Mac needs the present state.
+    func takesState() -> Bool {
+        defer { knowsState = true }
+        return !knowsState
+    }
+
+    func send(_ message: BrightnessMessage) {
+        guard !hasEnded, leaving == nil else { return }
+        send(Message(type: .brightness, payload: message.encoded()))
+    }
+
+    func showSettings() {
+        guard let peer else { return }
+        log("showing the display settings instead of the picture")
+        let onBack = { [weak self] in
+            guard let self else { return }
+            self.queue.async { self.send(BrightnessMessage.hideSettings) }
+        }
+        DispatchQueue.main.async { SettingsHelp.shared.show(for: peer.name, onBack: onBack) }
+    }
+
+    // MARK: Messages
 
     private func send(_ message: Message) {
         connection.send(content: message.encoded(), completion: .idempotent)
@@ -298,6 +462,7 @@ private final class ReceiverSession {
             startHeartbeat()
             work.async { self.picture.macName = peer.name }
             receiver?.allowed(peer)
+            receiver?.offerBrightness(to: self)
         case .refused(let reason, let peer):
             if reason == .declined, let peer { receiver?.declined(peer) }
             leave("refused the Mac: \(reason)", within: .seconds(1))
@@ -371,14 +536,23 @@ private final class ReceiverSession {
                 guard !hasEnded, leaving == nil else { return }
                 log("the Mac's display is \(mode == .display ? "on" : "off")")
                 display = mode == .display ? .on : .off
-                visibility.macUses(isOn: mode == .display)
+                changeVisibility { $0.macUses(isOn: mode == .display) }
                 receiver?.follow(.display(isOn: visibility.isShown))
                 receiver?.update()
+            }
+        case .brightness:
+            let brightness = try BrightnessMessage(decoding: message.payload)
+            // Only the iMac sends a state.
+            if case .state = brightness { throw WireError.malformed }
+            guard picture.hasMode else { throw WireError.malformed }
+            queue.async { [self] in
+                guard !hasEnded, leaving == nil else { return }
+                receiver?.receive(brightness, from: self)
             }
         case .heartbeat:
             break
         case .goodbye:
-            queue.async { self.end("the sender said goodbye") }
+            queue.async { self.end("the sender said goodbye", isOnPurpose: true) }
         default:
             throw WireError.malformed
         }

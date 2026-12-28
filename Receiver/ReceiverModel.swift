@@ -94,6 +94,7 @@ final class ReceiverModel: ObservableObject {
         next.connected = status.connected
         next.isLocalNetworkRefused = status.problem == .localNetworkRefused
         next.hasCable = status.hasCable
+        next.needsAutomaticBrightness = status.needsAutomaticBrightness
         let hasNewApproval = next.hasNewApproval(since: overview)
         if next != overview { overview = next }
         if hasNewApproval {
