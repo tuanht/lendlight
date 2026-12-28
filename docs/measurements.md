@@ -109,3 +109,5 @@ Tuan's test on both Macs, December 28, 2026:
 | Sizes picked in System Settings while the picture shows | All good, except that 2048 x 1152 is a bit blurry. The same size as the iMac's own setting is sharp. macOS enlarges the picture on the MacBook for now. Task 14 changes that |
 | Control-Option-Command-D on the iMac's keyboard | The picture closes and stays closed |
 | Cable unplugged and plugged in | The picture comes back by itself |
+
+**After a pause** (fix of the late confirmation, `961dffe`): a small square changed 13 times, 3 seconds apart. The delay was mostly 17 to 33 ms, once 70 ms. Before the fix it was about 500 ms. No frame was logged as not shown.
