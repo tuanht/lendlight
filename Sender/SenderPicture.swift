@@ -236,8 +236,10 @@ final class SenderPicture: @unchecked Sendable {
         }
     }
 
-    /// `endStream` calls it off.
+    /// `endStream` calls it off. There is only one at a time: a second report that the display woke starts the picture again
+    /// while the first start still waits.
     private func later(_ time: TimeInterval, _ action: @escaping (SenderPicture) -> Void) {
+        cancelRetry()
         let retry = DispatchWorkItem { [weak self] in self.map(action) }
         self.retry = retry
         queue.asyncAfter(deadline: .now() + time, execute: retry)
