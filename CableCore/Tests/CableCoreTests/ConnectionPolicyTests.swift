@@ -346,4 +346,134 @@ final class ConnectionPolicyTests: XCTestCase {
         p = policy(after: .otherScreens(present: false), .found(id: "a", trusted: true), .connected)
         XCTAssertEqual(p.handle(.captureFailed), [.keepDisplay, .use(.idle)])
     }
+
+    // MARK: Sharing the keyboard and trackpad
+
+    private func sharingPolicy(after events: Event...) -> ConnectionPolicy {
+        var policy = ConnectionPolicy(sharesInput: true)
+        for event in events { _ = policy.handle(event) }
+        return policy
+    }
+
+    func testDisconnectDisplaySwitchesToInput() {
+        var p = ConnectionPolicy(sharesInput: true)
+        _ = p.handle(.otherScreens(present: true))
+        _ = p.handle(.found(id: "a", trusted: true)); XCTAssertTrue(p.handle(.connected).contains(.use(.display)))
+        XCTAssertEqual(p.handle(.userDisconnect), [.removeDisplay(after: 0), .use(.input)])
+        _ = p.handle(.lost)
+        XCTAssertTrue(p.handle(.found(id: "a", trusted: true)).contains(.connect(id: "a")))
+        XCTAssertEqual(p.handle(.connected), [.use(.input)])
+        XCTAssertTrue(p.handle(.userConnect(id: "a")).contains(.use(.display)))
+    }
+
+    func testMiniWithoutAScreenKeepsItsDisplay() {
+        var p = sharingPolicy(after: .otherScreens(present: false), .found(id: "a", trusted: true), .connected)
+        XCTAssertEqual(p.handle(.userDisconnect), [.keepDisplay, .use(.input)])
+    }
+
+    func testSharingAfterARestart() {
+        var p = ConnectionPolicy(isPaused: true, sharesInput: true)
+        XCTAssertEqual(p.handle(.found(id: "b", trusted: false)), [.none])
+        XCTAssertEqual(p.handle(.found(id: "a", trusted: true)), [.connect(id: "a")])
+        XCTAssertFalse(p.mayAsk)
+        XCTAssertEqual(p.handle(.connected), [.use(.input)])
+    }
+
+    /// The picture stays off until the user wants it.
+    func testNothingButAClickEndsThePauseWhileSharing() {
+        for event in [.woke, .mayCapture(false), .mayCapture(true), .captureFailed, .otherScreens(present: false),
+                      .otherScreens(present: true), .sharing(isOn: true), .found(id: "a", trusted: true)] as [Event] {
+            var p = sharingPolicy(after: .found(id: "a", trusted: true), .connected, .userDisconnect)
+            let commands = p.handle(event)
+            XCTAssertFalse(commands.contains(.use(.display)) || commands.contains(.use(.idle)), "\(event)")
+            XCTAssertFalse(commands.contains(.disconnect), "\(event)")
+            XCTAssertTrue(p.isPaused, "\(event)")
+        }
+    }
+
+    /// The input needs no Screen Recording.
+    func testInputWithoutThePermissionToCapture() {
+        var p = sharingPolicy(after: .mayCapture(false), .found(id: "a", trusted: true))
+        XCTAssertEqual(p.handle(.connected), [.use(.idle)], "the display isn't paused")
+        XCTAssertEqual(p.handle(.userDisconnect), [.removeDisplay(after: 0), .use(.input)])
+    }
+
+    func testDisconnectWhileReconnectingGoesOnForInput() {
+        var p = sharingPolicy(after: .found(id: "a", trusted: true), .connected, .lost)
+        XCTAssertEqual(p.handle(.userDisconnect), [.removeDisplay(after: 0)])
+        XCTAssertEqual(p.handle(.found(id: "a", trusted: true)), [.connect(id: "a")])
+        p = sharingPolicy(after: .found(id: "a", trusted: true), .connected, .lost, .found(id: "a", trusted: true))
+        XCTAssertEqual(p.handle(.userDisconnect), [.removeDisplay(after: 0)])
+        XCTAssertEqual(p.handle(.connected), [.use(.input)])
+    }
+
+    /// The click was for the display, so it must not lead to a connection for input.
+    func testDisconnectEndsAClickOnAStranger() {
+        var p = sharingPolicy(after: .found(id: "a", trusted: false), .userConnect(id: "a"))
+        XCTAssertTrue(p.handle(.userDisconnect).contains(.disconnect))
+        XCTAssertFalse(hasConnect(p.handle(.found(id: "a", trusted: false))))
+        p = sharingPolicy(after: .found(id: "a", trusted: false), .userConnect(id: "a"), .failed)
+        _ = p.handle(.userDisconnect)
+        XCTAssertFalse(hasConnect(p.handle(.found(id: "a", trusted: false))))
+        XCTAssertFalse(p.mayAsk)
+    }
+
+    /// Cancel counts as "Disconnect display" for an approved iMac.
+    func testCancelLeavesTheInput() {
+        var p = sharingPolicy(after: .found(id: "a", trusted: true))
+        XCTAssertEqual(p.handle(.cancel), [.disconnect])
+        XCTAssertTrue(p.isPaused)
+        XCTAssertEqual(p.handle(.found(id: "a", trusted: true)), [.connect(id: "a")])
+        XCTAssertEqual(p.handle(.connected), [.use(.input)])
+    }
+
+    func testSharingOffWhilePausedDisconnects() {
+        var p = sharingPolicy(after: .otherScreens(present: true), .found(id: "a", trusted: true), .connected, .userDisconnect)
+        XCTAssertEqual(p.handle(.sharing(isOn: false)), [.disconnect, .removeDisplay(after: 0)])
+        XCTAssertEqual(p.handle(.sharing(isOn: false)), [.none])
+        XCTAssertFalse(hasConnect(p.handle(.found(id: "a", trusted: true))))
+        XCTAssertTrue(p.isPaused)
+    }
+
+    func testSharingOffWhilePausedWithoutAnotherScreenGoesIdle() {
+        var p = sharingPolicy(after: .otherScreens(present: false), .found(id: "a", trusted: true), .connected, .userDisconnect)
+        XCTAssertEqual(p.handle(.sharing(isOn: false)), [.use(.idle)])
+        XCTAssertEqual(p.handle(.sharing(isOn: true)), [.use(.input)])
+    }
+
+    func testSharingOffWhileNotConnected() {
+        var p = sharingPolicy(after: .found(id: "a", trusted: true), .connected, .userDisconnect, .lost)
+        XCTAssertEqual(p.handle(.sharing(isOn: false)), [.none])
+        XCTAssertFalse(hasRetry(p.handle(.woke)))
+        p = sharingPolicy(after: .found(id: "a", trusted: true), .connected, .userDisconnect, .lost, .found(id: "a", trusted: true))
+        XCTAssertTrue(p.handle(.sharing(isOn: false)).contains(.disconnect))
+    }
+
+    func testSharingOnWhilePausedLooksForTheIMac() {
+        var p = policy(after: .found(id: "a", trusted: true), .connected, .userDisconnect)
+        XCTAssertEqual(p.handle(.sharing(isOn: true)), [.retry(after: 0)])
+        XCTAssertEqual(p.handle(.found(id: "a", trusted: true)), [.connect(id: "a")])
+        XCTAssertEqual(p.handle(.connected), [.use(.input)])
+    }
+
+    func testSharingDoesNotMatterWhileThePictureIsOn() {
+        var p = policy(after: .found(id: "a", trusted: true), .connected)
+        XCTAssertEqual(p.handle(.sharing(isOn: true)), [.none])
+        XCTAssertEqual(p.handle(.sharing(isOn: false)), [.none])
+        _ = p.handle(.sharing(isOn: true))
+        XCTAssertEqual(p.handle(.userDisconnect), [.removeDisplay(after: 0), .use(.input)])
+    }
+
+    /// Forgetting and refusing count for the input too.
+    func testAForgottenOrRefusedIMacGetsNoInput() {
+        var p = sharingPolicy(after: .found(id: "a", trusted: true), .connected, .userDisconnect)
+        XCTAssertTrue(p.handle(.userForget(id: "a")).contains(.disconnect))
+        XCTAssertFalse(hasConnect(p.handle(.found(id: "a", trusted: false))))
+        for reason in [Reason.declined, .unknown] {
+            p = sharingPolicy(after: .found(id: "a", trusted: true), .connected, .userDisconnect, .lost,
+                              .found(id: "a", trusted: true), .refused(reason))
+            XCTAssertFalse(hasConnect(p.handle(.found(id: "a", trusted: true))), "\(reason)")
+            XCTAssertFalse(hasRetry(p.handle(.sharing(isOn: true))), "\(reason)")
+        }
+    }
 }

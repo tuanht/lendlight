@@ -1,0 +1,146 @@
+import CableCore
+import XCTest
+
+final class InputEventTests: XCTestCase {
+    private static let step = ScrollStep(lineX: -1, lineY: 3, pointX: 0.5, pointY: -12.25, fixedX: 0.125, fixedY: -1.75,
+                                         isContinuous: true, phase: .changed, momentum: .none)
+    private static let events: [InputEvent] = [
+        .enter(edge: .right, position: 0.375), .move(dx: 0.25, dy: -1.5), .button(number: 2, isDown: true, clickCount: 3),
+        .scroll(step), .key(usage: 0x0700E3, isDown: true, isRepeat: false), .releaseAll, .alive, .played(sequence: .max),
+        .pushedBack(position: 0.625), .stopped,
+    ]
+
+    func testSharingDefault() { XCTAssertTrue(InputDefaults.share) }
+
+    func testOtherDefaults() {
+        XCTAssertEqual(InputDefaults.push, 20)
+        XCTAssertEqual(InputDefaults.aliveEvery, 0.1)
+        XCTAssertEqual(InputDefaults.silence, 0.4)
+    }
+
+    func testEventsRoundTrip() throws {
+        for event in Self.events {
+            let packet = InputPacket(sequence: 0xFEDC_BA98, nanos: 0x0123_4567_89AB_CDEF, event: event)
+            XCTAssertEqual(try InputPacket(decoding: packet.encoded()), packet)
+            XCTAssertLessThanOrEqual(packet.encoded().count, 256)
+        }
+    }
+
+    func testEveryPhaseAndEdgeRoundTrips() throws {
+        for phase in [GesturePhase.none, .mayBegin, .began, .changed, .ended, .cancelled] {
+            var step = Self.step
+            step.phase = phase
+            step.momentum = phase
+            XCTAssertEqual(try decoded(.scroll(step)), .scroll(step))
+        }
+        for edge in [ScreenEdge.left, .right, .top, .bottom] {
+            for position in [0.0, 1] {
+                XCTAssertEqual(try decoded(.enter(edge: edge, position: position)), .enter(edge: edge, position: position))
+            }
+        }
+    }
+
+    /// The wire format in full, because another program has to be able to send it.
+    func testLayout() {
+        let head: [UInt8] = [4, 3, 2, 1, 8, 7, 6, 5, 4, 3, 2, 1]
+        let expected: [(InputEvent, [UInt8])] = [
+            (.enter(edge: .bottom, position: 1), [1] + head + [3, 0, 0, 0, 0, 0, 0, 0xF0, 0x3F]),
+            (.move(dx: 0.25, dy: -1.5), [2] + head + [0, 0, 0, 0, 0, 0, 0xD0, 0x3F, 0, 0, 0, 0, 0, 0, 0xF8, 0xBF]),
+            (.button(number: 1, isDown: true, clickCount: 2), [3] + head + [1, 1, 2]),
+            (.key(usage: 0x0700E3, isDown: true, isRepeat: false), [5] + head + [0xE3, 0, 7, 0, 1, 0]),
+            (.releaseAll, [6] + head), (.alive, [7] + head),
+            (.played(sequence: 0x0A0B_0C0D), [8] + head + [0x0D, 0x0C, 0x0B, 0x0A]),
+            (.pushedBack(position: 0), [9] + head + [0, 0, 0, 0, 0, 0, 0, 0]),
+            (.stopped, [10] + head),
+        ]
+        for (event, bytes) in expected {
+            let packet = InputPacket(sequence: 0x0102_0304, nanos: 0x0102_0304_0506_0708, event: event)
+            XCTAssertEqual([UInt8](packet.encoded()), bytes, "\(event)")
+        }
+        let scroll = [UInt8](InputPacket(sequence: 0x0102_0304, nanos: 0x0102_0304_0506_0708, event: .scroll(Self.step)).encoded())
+        XCTAssertEqual(scroll.count, 56)
+        XCTAssertEqual(Array(scroll[..<21]), [4] + head + [0xFF, 0xFF, 0xFF, 0xFF, 3, 0, 0, 0])
+        XCTAssertEqual(Array(scroll[21 ..< 29]), [0, 0, 0, 0, 0, 0, 0xE0, 0x3F], "pointX")
+        XCTAssertEqual(Array(scroll[53...]), [1, 3, 0], "isContinuous, phase, momentum")
+    }
+
+    func testBadPacketsThrow() {
+        for event in Self.events {
+            let good = InputPacket(sequence: 1, nanos: 2, event: event).encoded()
+            assertMalformed(good + [0], "one byte too many: \(event)")
+            for count in 0 ..< good.count { assertMalformed(good.prefix(count), "\(count) bytes of \(event)") }
+        }
+        let alive = InputPacket(sequence: 1, nanos: 2, event: .alive).encoded()
+        for kind in [0, 11, 255] as [UInt8] { assertMalformed(changing(alive, at: 0, to: kind), "kind \(kind)") }
+        assertMalformed(alive + Data(count: 300), "more than 256 bytes")
+        assertMalformed(Data(count: 257), "more than 256 bytes")
+
+        for phase in [6, 9, 255] as [UInt8] {
+            let scroll = InputPacket(sequence: 1, nanos: 2, event: .scroll(Self.step)).encoded()
+            assertMalformed(changing(scroll, at: 54, to: phase), "phase \(phase)")
+            assertMalformed(changing(scroll, at: 55, to: phase), "momentum \(phase)")
+            assertMalformed(changing(scroll, at: 53, to: phase), "isContinuous \(phase)")
+        }
+        let enter = InputPacket(sequence: 1, nanos: 2, event: .enter(edge: .left, position: 0)).encoded()
+        assertMalformed(changing(enter, at: 13, to: 4), "edge 4")
+        let button = InputPacket(sequence: 1, nanos: 2, event: .button(number: 0, isDown: true, clickCount: 1)).encoded()
+        assertMalformed(changing(button, at: 14, to: 2), "isDown 2")
+        let key = InputPacket(sequence: 1, nanos: 2, event: .key(usage: 0x070004, isDown: true, isRepeat: true)).encoded()
+        assertMalformed(changing(key, at: 17, to: 2), "isDown 2")
+        assertMalformed(changing(key, at: 18, to: 255), "isRepeat 255")
+    }
+
+    func testBadNumbersThrow() {
+        for bad in [Double.nan, .signalingNaN, .infinity, -.infinity, .greatestFiniteMagnitude, -1e300, 1_000_001] {
+            var events: [InputEvent] = [.move(dx: bad, dy: 0), .move(dx: 0, dy: bad), .enter(edge: .left, position: bad),
+                                        .pushedBack(position: bad)]
+            for field in [\ScrollStep.pointX, \.pointY, \.fixedX, \.fixedY] {
+                var step = Self.step
+                step[keyPath: field] = bad
+                events.append(.scroll(step))
+            }
+            for event in events { assertMalformed(InputPacket(sequence: 1, nanos: 2, event: event).encoded(), "\(event)") }
+        }
+        for position in [-0.001, 1.001] {
+            assertMalformed(InputPacket(sequence: 1, nanos: 2, event: .enter(edge: .left, position: position)).encoded(), "\(position)")
+            assertMalformed(InputPacket(sequence: 1, nanos: 2, event: .pushedBack(position: position)).encoded(), "\(position)")
+        }
+    }
+
+    /// A payload can be a slice, whose first index isn't 0.
+    func testASliceIsRead() throws {
+        let packet = InputPacket(sequence: 1, nanos: 2, event: .move(dx: 0.25, dy: 1))
+        XCTAssertEqual(try InputPacket(decoding: (Data([9, 9, 9]) + packet.encoded()).dropFirst(3)), packet)
+    }
+
+    func testRandomBytesNeverCrash() {
+        for _ in 0 ..< 20_000 {
+            var bytes = Data((0 ..< Int.random(in: 0 ... 70)).map { _ in UInt8.random(in: 0 ... 255) })
+            if !bytes.isEmpty { bytes[0] = UInt8.random(in: 0 ... 11) }
+            if let packet = try? InputPacket(decoding: bytes) { XCTAssertEqual(packet.encoded(), bytes) }
+        }
+    }
+
+    func testOppositeEdges() {
+        XCTAssertEqual(ScreenEdge.left.opposite, .right)
+        XCTAssertEqual(ScreenEdge.right.opposite, .left)
+        XCTAssertEqual(ScreenEdge.top.opposite, .bottom)
+        XCTAssertEqual(ScreenEdge.bottom.opposite, .top)
+    }
+
+    // MARK: Helpers
+
+    private func decoded(_ event: InputEvent) throws -> InputEvent {
+        try InputPacket(decoding: InputPacket(sequence: 1, nanos: 2, event: event).encoded()).event
+    }
+
+    private func changing(_ data: Data, at index: Int, to byte: UInt8) -> Data {
+        var data = data
+        data[index] = byte
+        return data
+    }
+
+    private func assertMalformed(_ data: Data, _ what: String) {
+        XCTAssertThrowsError(try InputPacket(decoding: data), what) { XCTAssertEqual($0 as? WireError, .malformed, what) }
+    }
+}

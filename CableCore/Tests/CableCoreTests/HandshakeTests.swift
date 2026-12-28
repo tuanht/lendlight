@@ -193,6 +193,66 @@ final class HandshakeTests: XCTestCase {
         XCTAssertEqual(onMac.send.bitCount, 256)
     }
 
+    // MARK: Permission to control
+
+    func testDisplayApprovalDoesNotAllowInput() {
+        iMacTrusts.add(mac.publicKey, name: "MacBook Pro")
+        XCTAssertTrue(iMacTrusts.contains(mac.publicKey))
+        XCTAssertNil(iMacTrusts.mayControl(mac.publicKey))
+    }
+
+    func testPermissionToControlIsKeptPerKey() throws {
+        trustEachOther()
+        iMacTrusts.add(iMac.publicKey, name: "Another")
+        for allowed in [true, false] {
+            iMacTrusts.setMayControl(allowed, mac.publicKey)
+            iMacTrusts.add(mac.publicKey, name: "Renamed")
+            let store = MemoryStore()
+            try iMacTrusts.save(to: store)
+            let loaded = try TrustedPeers.load(from: store)
+            XCTAssertEqual(loaded, iMacTrusts)
+            XCTAssertEqual(loaded.mayControl(mac.publicKey), allowed)
+            XCTAssertNil(loaded.mayControl(iMac.publicKey))
+        }
+    }
+
+    func testAStrangerGetsNoPermissionToControl() {
+        iMacTrusts.setMayControl(true, mac.publicKey)
+        XCTAssertNil(iMacTrusts.mayControl(mac.publicKey))
+        XCTAssertFalse(iMacTrusts.contains(mac.publicKey))
+        iMacTrusts.add(mac.publicKey, name: "MacBook Pro")
+        XCTAssertNil(iMacTrusts.mayControl(mac.publicKey), "also not later")
+    }
+
+    func testForgettingRemovesThePermissionToControl() throws {
+        iMacTrusts.add(mac.publicKey, name: "MacBook Pro")
+        iMacTrusts.setMayControl(true, mac.publicKey)
+        let store = MemoryStore()
+        try iMacTrusts.save(to: store)
+        var credentials = try Credentials(name: "iMac", store: store)
+        XCTAssertEqual(credentials.trusted.mayControl(mac.publicKey), true)
+        try credentials.forget(mac.publicKey)
+        XCTAssertNil(credentials.trusted.mayControl(mac.publicKey))
+        try credentials.trust(Peer(name: "MacBook Pro", publicKey: mac.publicKey))
+        XCTAssertNil(try Credentials(name: "iMac", store: store).trusted.mayControl(mac.publicKey))
+    }
+
+    /// What the apps saved before there was a permission to control.
+    func testAnOlderApprovalIsStillReadable() throws {
+        let store = MemoryStore(), key = Data(repeating: 7, count: 32)
+        let old = Data(#"[{"name":"MacBook Pro","publicKey":"BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc="}]"#.utf8)
+        try store.write(old, as: "trusted")
+        var peers = try TrustedPeers.load(from: store)
+        XCTAssertEqual(peers.all, [Peer(name: "MacBook Pro", publicKey: key)])
+        XCTAssertNil(peers.mayControl(key))
+
+        // The older app reads a list of these, and can still do so.
+        peers.setMayControl(true, key)
+        try peers.save(to: store)
+        let saved = try XCTUnwrap(store.read("trusted"))
+        XCTAssertEqual(try JSONDecoder().decode([Peer].self, from: saved), peers.all)
+    }
+
     // MARK: The wire format
 
     func testMessagesAreJSONWithSortedKeys() throws {

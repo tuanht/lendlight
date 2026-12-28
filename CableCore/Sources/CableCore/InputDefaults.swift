@@ -1,0 +1,12 @@
+import Foundation
+
+public enum InputDefaults {
+    /// Whether the Mac shares its keyboard and trackpad until the user decides.
+    public static let share = true
+    /// How many points the pointer has to push against the edge before it goes over to the other Mac.
+    public static let push: Double = 20
+    /// How often both sides say that they are still there while the Mac controls the iMac.
+    public static let aliveEvery: TimeInterval = 0.1
+    /// Without a word for this long, the other side counts as gone.
+    public static let silence: TimeInterval = 0.4
+}

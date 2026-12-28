@@ -30,11 +30,13 @@ public struct ConnectionPolicy: Sendable {
         case mayCapture(Bool)
         /// macOS didn't create the virtual display, or ended its capture.
         case captureFailed
+        /// Whether the user shares the keyboard and trackpad with the iMac.
+        case sharing(isOn: Bool)
     }
 
     public enum Mode: Equatable, Sendable {
         case display
-        /// Later: the keyboard and trackpad control the iMac.
+        /// The keyboard and trackpad can control the iMac, which shows its own desktop. Only while the display is paused.
         case input
         /// Connected without a picture. The iMac shows its own desktop.
         case idle
@@ -66,6 +68,7 @@ public struct ConnectionPolicy: Sendable {
     /// The user has just clicked for the present connection, so the iMac may ask its own user.
     public var mayAsk: Bool { clicked != nil && clicked == target }
 
+    private var sharesInput: Bool
     private var link = Link.none
     /// The iMac of the present or the last connection.
     private var target: String?
@@ -80,8 +83,9 @@ public struct ConnectionPolicy: Sendable {
     /// Set while the virtual display isn't needed: how long it stays when there is another screen.
     private var displayLeaves: TimeInterval?
 
-    public init(isPaused: Bool = false) {
+    public init(isPaused: Bool = false, sharesInput: Bool = false) {
         self.isPaused = isPaused
+        self.sharesInput = sharesInput
     }
 
     /// Gives `none` alone when there is nothing to do.
@@ -122,8 +126,7 @@ public struct ConnectionPolicy: Sendable {
         case .userConnect(let id):
             return userConnect(to: id)
         case .userDisconnect:
-            isPaused = true
-            return hasOtherScreen ? endConnection() : [leaveDisplay(after: 0)] + (link == .connected ? [.use(.idle)] : [])
+            return userDisconnect()
         case .userForget(let id):
             return userForget(id)
         case .cancel:
@@ -136,14 +139,17 @@ public struct ConnectionPolicy: Sendable {
             guard link == .connected, !isPaused else { return [] }
             return isAllowed ? [useWantedMode()] : [leaveDisplay(after: 0), .use(.idle)]
         case .captureFailed:
-            return [leaveDisplay(after: 0)] + (link == .connected ? [.use(.idle)] : [])
+            return [leaveDisplay(after: 0)] + (link == .connected ? [.use(isPaused ? pausedMode : .idle)] : [])
+        case .sharing(let isOn):
+            return sharing(isOn)
         }
     }
 
     // MARK: Connecting
 
-    /// A paused Mac with no other screen still connects, because the iMac is the only way to its picture.
-    private var staysAway: Bool { isPaused && hasOtherScreen }
+    /// A paused Mac still connects to share its input. One with no other screen does so in any case, because the iMac is
+    /// the only way to its picture.
+    private var staysAway: Bool { isPaused && hasOtherScreen && !sharesInput }
 
     private func mayConnect(to id: String) -> Bool {
         !staysAway && !needClick.contains(id) && (trusted.contains(id) || clicked == id)
@@ -189,6 +195,29 @@ public struct ConnectionPolicy: Sendable {
 
     // MARK: Disconnecting
 
+    private mutating func userDisconnect() -> [Command] {
+        isPaused = true
+        if staysAway { return endConnection() }
+        // The click was for the display, so an iMac that isn't approved must not get the input instead.
+        if hasOtherScreen, link != .connected {
+            clicked = nil
+            if link == .connecting, !mayConnectToTarget { return endConnection() }
+        }
+        return [leaveDisplay(after: 0)] + (link == .connected ? [.use(pausedMode)] : [])
+    }
+
+    private mutating func sharing(_ isOn: Bool) -> [Command] {
+        guard isOn != sharesInput else { return [] }
+        sharesInput = isOn
+        guard isPaused else { return [] }
+        if staysAway { return link == .none ? [] : endConnection() }
+        switch link {
+        case .connected: return [.use(pausedMode)]
+        case .connecting: return []
+        case .none: return mayConnectToTarget ? [.retry(after: 0)] : []
+        }
+    }
+
     private mutating func endConnection() -> [Command] {
         let wasActive = link != .none
         link = .none
@@ -218,8 +247,12 @@ public struct ConnectionPolicy: Sendable {
 
     // MARK: The virtual display
 
+    /// What the connection is for while the display is paused.
+    private var pausedMode: Mode { sharesInput ? .input : .idle }
+
     private mutating func useWantedMode() -> Command {
-        guard !isPaused, isCaptureAllowed else { return .use(.idle) }
+        guard !isPaused else { return .use(pausedMode) }
+        guard isCaptureAllowed else { return .use(.idle) }
         displayLeaves = nil
         return .use(.display)
     }
