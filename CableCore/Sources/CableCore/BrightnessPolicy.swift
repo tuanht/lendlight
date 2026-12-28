@@ -1,0 +1,189 @@
+import Foundation
+
+/// Decides on the iMac what its brightness does. The app reports what happens and carries out the commands, in their order.
+/// A level is the position of macOS's own brightness slider, from 0 to 1.
+public struct BrightnessPolicy: Sendable {
+    public enum Event: Equatable, Sendable {
+        /// The MacBook's level. `byKey` when a brightness key on the MacBook caused it.
+        case source(level: Double, byKey: Bool)
+        /// There is no level to follow: following is off, or the MacBook's lid is closed.
+        case noSource
+        /// The iMac's automatic brightness was switched, by the app or by the user.
+        case automatic(isOn: Bool)
+        /// `setAutomatic(false)` didn't work.
+        case switchFailed
+        /// A brightness key for the iMac, whose present level is `current`.
+        case step(count: Int, fine: Bool, current: Double)
+        /// The user changed the level on the iMac itself.
+        case changedOnIMac(level: Double)
+        /// The connection is over for good, not only interrupted.
+        case disconnected
+    }
+
+    public enum Command: Equatable, Sendable {
+        /// Note the iMac's present level and automatic setting.
+        case save
+        case setAutomatic(Bool)
+        /// Automatic brightness has to be turned off by hand.
+        case askUser
+        case ease(to: Double, over: TimeInterval)
+        /// Show the indicator with this level.
+        case show(Double)
+        /// Bring back what `save` noted, and drop it.
+        case restore
+        /// Drop what `save` noted.
+        case forget
+    }
+
+    private enum Phase: Sendable {
+        case idle
+        /// Waits until automatic brightness is off.
+        case switching
+        case following, failed, paused
+    }
+
+    /// Never black.
+    private static let range = 1.0 / 16 ... 1
+    private static let followingTime: TimeInterval = 1
+    private static let keyTime: TimeInterval = 0.1
+
+    /// How much brighter than the MacBook the user wants the iMac. Save it for each sender.
+    public private(set) var offset: Double
+
+    private var phase = Phase.idle
+    private var automaticIsOn: Bool
+    /// The app switched automatic brightness off, or is about to, and has to give it back.
+    private var owesAutomatic = false
+    /// `save` was given, and neither `restore` nor `forget` since.
+    private var hasSaved = false
+    /// The newest from the MacBook.
+    private var sourceLevel = 0.0
+    /// Where the iMac's level is, or goes, while following.
+    private var target = 0.0
+
+    /// `automaticIsOn` is false when the setting can't be read, because nothing could be put back.
+    public init(offset: Double = 0, automaticIsOn: Bool) {
+        self.offset = offset
+        self.automaticIsOn = automaticIsOn
+    }
+
+    public var following: BrightnessMessage.Following {
+        switch phase {
+        case .idle, .switching: .none
+        case .following: .following
+        case .failed: .failed
+        case .paused: .paused
+        }
+    }
+
+    public mutating func handle(_ event: Event) -> [Command] {
+        switch event {
+        case .source(let level, let byKey):
+            return source(level, byKey: byKey)
+        case .noSource:
+            phase = .idle
+            guard owesAutomatic else { return [] }
+            returnAutomatic()
+            return [.setAutomatic(true)] + forget()
+        case .automatic(let isOn):
+            automaticIsOn = isOn
+            return isOn ? automaticTurnedOn() : automaticTurnedOff()
+        case .switchFailed:
+            guard phase == .switching else { return [] }
+            phase = .failed
+            owesAutomatic = false
+            return forget() + [.askUser]
+        case .step(let count, let isFine, let current):
+            return step(by: Double(count) / (isFine ? 64 : 16), from: current)
+        case .changedOnIMac(let level):
+            if phase == .following { adjust(to: level) }
+            return phase == .idle ? forget() : []
+        case .disconnected:
+            phase = .idle
+            guard hasSaved else { return [] }
+            hasSaved = false
+            if owesAutomatic { returnAutomatic() }
+            return [.restore]
+        }
+    }
+
+    // MARK: Following
+
+    private mutating func source(_ level: Double, byKey: Bool) -> [Command] {
+        sourceLevel = level
+        switch phase {
+        case .idle:
+            guard automaticIsOn else { return save() + [follow()] }
+            phase = .switching
+            owesAutomatic = true
+            return save() + [.setAutomatic(false)]
+        case .following:
+            guard byKey else { return [follow()] }
+            adjust(to: target)
+            return []
+        case .switching, .failed, .paused:
+            return []
+        }
+    }
+
+    private mutating func follow() -> Command {
+        phase = .following
+        target = Self.inRange(sourceLevel + offset)
+        return .ease(to: target, over: Self.followingTime)
+    }
+
+    /// The user wants this level while the MacBook has its present one.
+    private mutating func adjust(to level: Double) {
+        target = level
+        offset = level - sourceLevel
+    }
+
+    private mutating func step(by change: Double, from current: Double) -> [Command] {
+        let level = Self.inRange((phase == .following ? target : current) + change)
+        if phase == .following { adjust(to: level) }
+        // After following, a chosen level stays.
+        return (phase == .idle ? forget() : []) + [.ease(to: level, over: Self.keyTime), .show(level)]
+    }
+
+    private static func inRange(_ level: Double) -> Double {
+        min(max(level, range.lowerBound), range.upperBound)
+    }
+
+    // MARK: Automatic brightness
+
+    private mutating func automaticTurnedOn() -> [Command] {
+        // Still on, because the switch takes a moment.
+        guard phase != .switching else { return [] }
+        if phase == .following { phase = .paused }
+        owesAutomatic = false
+        return forget()
+    }
+
+    private mutating func automaticTurnedOff() -> [Command] {
+        switch phase {
+        case .switching: return [follow()]
+        // The user did it, so it stays off afterwards.
+        case .failed, .paused: return save() + [follow()]
+        case .idle, .following: return []
+        }
+    }
+
+    private mutating func returnAutomatic() {
+        owesAutomatic = false
+        automaticIsOn = true
+    }
+
+    // MARK: What was before
+
+    private mutating func save() -> [Command] {
+        guard !hasSaved else { return [] }
+        hasSaved = true
+        return [.save]
+    }
+
+    private mutating func forget() -> [Command] {
+        guard hasSaved else { return [] }
+        hasSaved = false
+        return [.forget]
+    }
+}
