@@ -16,8 +16,8 @@ public struct InterfaceInfo: Sendable {
 
 /// Finds the interfaces that a cable runs on straight to another computer.
 public enum DirectCable {
-    // Apple's own virtual links and loopback carry only link-local addresses too.
-    private static let internalPrefixes = ["awdl", "llw", "utun", "anpi", "lo"]
+    // Loopback, Apple's virtual links and the Wi-Fi access point ("ap") can carry only link-local addresses too.
+    private static let internalPrefixes = ["awdl", "llw", "utun", "anpi", "lo", "ap"]
 
     /// A router or DHCP server would add other addresses, so only link-local ones mean a direct link.
     public static func isDirect(_ i: InterfaceInfo) -> Bool {

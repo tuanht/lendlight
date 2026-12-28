@@ -16,7 +16,7 @@ final class DirectCableTests: XCTestCase {
     }
 
     func testInternalInterfacesAreExcluded() {
-        for name in ["awdl0", "llw0", "utun3", "anpi0", "lo0"] {
+        for name in ["awdl0", "llw0", "utun3", "anpi0", "lo0", "ap1"] {
             XCTAssertFalse(DirectCable.isDirect(.init(name: name, isUp: true, addresses: ["fe80::1"])), name)
         }
     }
