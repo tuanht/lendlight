@@ -16,7 +16,7 @@ This plan covers version 1 only. The Linux sender (phase 2) gets its own plan af
 
 - Sender: macOS 14.0 or later, arm64. Receiver: macOS 13.0 or later, built universal so it runs on the Intel iMac.
 - Apple frameworks only in the apps. XcodeGen is a build tool, not a dependency.
-- Lendlight is free and licensed under GPL-3.0. The repository is private during the design work and public from the first build session.
+- Lendlight is free and licensed under GPL-3.0. The repository stays private until Tuan makes it public. Never push without asking Tuan first.
 - Code may be reused from OpenDisplay (GPL-3.0, Copyright 2026 Philip Poloczek) and TargetBridge (MIT, Copyright 2026 Marco Caciotti). Keep their copyright notices, name the source file and commit in a comment at the top of each reused file, say what was changed, and list it in `THIRD_PARTY.md`.
 - Reuse small, whole files that fit a task's interface, not large parts of either app. Never reuse TargetBridge's brightness code.
 - Brightness goes through one file, `Shared/PanelBrightness.swift`, which loads Apple's private `DisplayServices` functions while the app runs. Only `Receiver/BrightnessControl.swift` may set a level or switch automatic brightness, and only on the iMac's built-in screen. Never use `IODisplaySetFloatParameter` or `CoreDisplay_Display_SetUserBrightness`.
@@ -35,9 +35,12 @@ This plan covers version 1 only. The Linux sender (phase 2) gets its own plan af
 - From Task 14 on, never send more pixels than the iMac's panel has, and never enlarge on the sending Mac.
 - Give the virtual display Lendlight's own identity numbers, never Apple's (vendor `0x610`), and write no display settings file into `/Library/Displays`.
 - One sender build serves both Macs. Decide by what is present (another screen, a battery), never by model name.
+- Native 2560 x 1440 and daily use come first, 2048 x 1152 second. All scaled sizes stay until Tuan has tested them on the iMac in Task 14.
+- Ask Tuan before anything that needs a password or a click, on either Mac. That includes the first signed build, `sudo`, permissions and firewall questions.
+- Each commit step means: `git add` the files the task names, then commit. `git commit -am` alone leaves new files out.
 - Never change the Mac's system sleep settings, such as `pmset disablesleep`.
 - Wire format: little-endian, no Apple-only encodings. Use `COMPRESSION_LZ4_RAW`, never `COMPRESSION_LZ4`, because the latter adds Apple's own framing.
-- Listen and connect on direct cables only, never on Wi-Fi.
+- Listen and connect on direct cables only, never on Wi-Fi. Wi-Fi is left out by its interface type, not only by its addresses.
 - Sign every build with one stable Apple Development identity. Ad-hoc signing resets the Screen Recording permission on each build.
 - App name `Lendlight`; the sender shows as "Lendlight" and the receiver as "Lendlight Display"; bundle IDs `dev.lendlight.sender` and `dev.lendlight.receiver`. Do not use the name DisplayLink, which is a trademark.
 
@@ -59,6 +62,22 @@ This plan covers version 1 only. The Linux sender (phase 2) gets its own plan af
 14. **A swipe between spaces is cut off halfway:** the iMac's desktop doesn't stay stuck between two spaces. (Task 13)
 15. **A size is picked in System Settings while a frame is on its way:** no frame of the old size is drawn into the new picture, and the iMac shows the old picture until the new one is complete. (Task 14)
 16. **macOS starts the display in another size after waking:** the chosen size comes back, and a size picked by hand is never undone. (Task 14)
+17. **Wi-Fi is on but got no router address:** it has only link-local addresses, like the cable, and is still never used. (Task 1)
+
+## Order
+
+Tasks keep their numbers, but Task 14 comes before Task 11: **1 to 10, 14, 11, 12, 13, 15.** The document is in this order.
+
+| Milestone | Tasks | Ends with |
+|---|---|---|
+| 1. Cable | 1, 2, 3 | Gate 1: stop and show the numbers |
+| 2. Bare picture at 2560 x 1440 | 4, 5, 6 | Gate 2: stop and show the numbers |
+| 3. Full color that keeps up | 7 | |
+| 4. Daily use | 8, 9, 10 | Gate 3: Tuan uses it as the normal screen |
+| 5. Display sizes | 14 | Tuan decides which scaled sizes stay |
+| 6. Brightness | 11 | |
+| 7. Keyboard and trackpad | 12, 13 | |
+| 8. Final checks | 15 | |
 
 ## What needs the real Macs
 
@@ -74,13 +93,13 @@ With no Macs at hand, do only Task 1, Task 2, Task 3 steps 1 to 3, Task 4, and s
 
 ## Before you start (Tuan)
 
-- [ ] Xcode is installed on the Mac you build on and signed in with your Apple developer account. Note the 10-character Team ID.
-- [ ] XcodeGen is installed on the same Mac: `brew install xcodegen`.
-- [ ] On the iMac, turn on Remote Login (System Settings > General > Sharing), so builds can be copied over.
-- [ ] The Thunderbolt cable connects both Macs, and "Thunderbolt Bridge" shows in Network settings on both.
+- [x] Xcode is installed on the Mac you build on, with an Apple Development certificate. The Team ID is in `docs/measurements.md`.
+- [x] XcodeGen is installed on the same Mac: `brew install xcodegen`.
+- [x] On the iMac, turn on Remote Login (System Settings > General > Sharing), so builds can be copied over.
+- [x] The Thunderbolt cable connects both Macs, and "Thunderbolt Bridge" shows in Network settings on both.
 - [ ] The iMac's display is set to its default size (2560 x 1440), with "Automatically adjust brightness" on. Lendlight turns it off by itself while following, and back on afterwards.
-- [ ] Optional, and possible today: run `sh scripts/imac-auto-brightness-test.sh` in Terminal on the iMac. It shows in about 30 seconds whether an app can switch the iMac's automatic brightness.
-- [ ] Optional, and possible with only the MacBook or the mini: run `sh scripts/display-sizes-test.sh` in Terminal there. It adds a pretend iMac screen for up to 5 minutes and shows whether System Settings offers its five sizes.
+- [x] `scripts/imac-auto-brightness-test.sh` on the iMac: passed on December 28.
+- [x] `scripts/display-sizes-test.sh` on the MacBook: passed on December 28. Run it on the mini too before Task 15.
 - [ ] On the MacBook, "Automatically adjust brightness" is on too (System Settings > Displays). Following needs it.
 - [ ] If testing on the MacBook: it is on its charger, using another port, with the lid open and Low Power Mode off.
 - [ ] For Tasks 12 and 13: note the macOS version of the MacBook. From macOS 27.3, allowing Lendlight to catch keys means choosing **Bypass System Protections** under System & App Protection Override, with much stronger warnings than before.
@@ -143,9 +162,9 @@ Receiver/                           listener, Metal view, approval windows, brig
 - Test: `CableCore/Tests/CableCoreTests/DirectCableTests.swift`
 
 **Interfaces:**
-- Produces: `struct InterfaceInfo { let name: String; let isUp: Bool; let addresses: [String] }`, `enum DirectCable { static func isDirect(_ i: InterfaceInfo) -> Bool; static func current() -> [InterfaceInfo] }`
+- Produces: `struct InterfaceInfo { let name: String; let isUp: Bool; let addresses: [String] }`, `enum DirectCable { static func isDirect(_ i: InterfaceInfo) -> Bool; static func direct(in all: [InterfaceInfo], wiFi: Set<String>) -> [InterfaceInfo]; static func current() -> [InterfaceInfo] }`
 
-A direct cable is an interface that is up and has only link-local addresses (`169.254.0.0/16` or `fe80::/10`). A router or DHCP server gives an interface other addresses, so this rule also excludes office and home networks.
+A direct cable is an interface that is up and has only link-local addresses (`169.254.0.0/16` or `fe80::/10`). A router or DHCP server gives an interface other addresses, so this rule also excludes office and home networks. Wi-Fi without a router address would still pass it, so `direct(in:wiFi:)` drops interfaces named in `wiFi` as well.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -165,15 +184,20 @@ func testInternalInterfacesAreExcluded() {
         XCTAssertFalse(DirectCable.isDirect(.init(name: name, isUp: true, addresses: ["fe80::1"])), name)
     }
 }
+func testWiFiWithoutARouterIsNotDirect() {
+    let wifi = InterfaceInfo(name: "en0", isUp: true, addresses: ["169.254.7.7", "fe80::1"])
+    let cable = InterfaceInfo(name: "bridge0", isUp: true, addresses: ["169.254.10.2"])
+    XCTAssertEqual(DirectCable.direct(in: [wifi, cable], wiFi: ["en0"]).map(\.name), ["bridge0"])
+}
 ```
 
 - [ ] **Step 2:** Run `swift test --package-path CableCore`. Expected: fails to compile, `DirectCable` not found.
-- [ ] **Step 3:** Implement `DirectCable`. `current()` reads `getifaddrs`, merges addresses by name and strips `%scope` suffixes.
+- [ ] **Step 3:** Implement `DirectCable`. `current()` reads `getifaddrs`, merges addresses by name and strips `%scope` suffixes. It takes the Wi-Fi names from SystemConfiguration (`SCNetworkInterfaceCopyAll`, type `kSCNetworkInterfaceTypeIEEE80211`) and returns `direct(in:wiFi:)`.
 - [ ] **Step 4:** Run `swift test --package-path CableCore`. Expected: all pass.
-- [ ] **Step 5:** Write `project.yml` with targets `Sender` (app, macOS 14.0), `Receiver` (app, macOS 13.0, `ARCHS: "arm64 x86_64"`) and `linktest` (tool, macOS 13.0, universal), all using `CableCore`. `CODE_SIGN_STYLE: Automatic`, `DEVELOPMENT_TEAM` from `.env`. Both apps set `LSUIElement: true`, `NSLocalNetworkUsageDescription`, and `NSBonjourServices: ["_lendlight._tcp"]`. App bodies are empty for now.
-- [ ] **Step 6:** Run `scripts/generate.sh && xcodebuild -scheme Receiver build`. Expected: `BUILD SUCCEEDED`, and `lipo -archs` on the binary prints `x86_64 arm64`.
-- [ ] **Step 7:** Check that `LICENSE` holds the full GPL-3.0 text, and add an empty `THIRD_PARTY.md`. Add `.github/workflows/test.yml`, which on each push runs `swift test --package-path CableCore` and an unsigned build of both apps (`CODE_SIGNING_ALLOWED=NO`) on a GitHub-hosted macOS runner. Expected after the first push: the run is green.
-- [ ] **Step 8:** Commit: `git add -A && git commit -m "Add project skeleton and direct cable detection"`
+- [ ] **Step 5:** Write `project.yml` with targets `Sender` (app, macOS 14.0), `Receiver` (app, macOS 13.0, `ARCHS: "arm64 x86_64"`) and `linktest` (tool, macOS 13.0, universal), all using `CableCore`. `Sender` is `arm64` only. Set `ONLY_ACTIVE_ARCH: NO` for all, or a Debug build holds only one architecture. `CODE_SIGN_STYLE: Automatic`, `DEVELOPMENT_TEAM` from `.env`. Both apps set `LSUIElement: true`, `NSLocalNetworkUsageDescription`, and `NSBonjourServices: ["_lendlight._tcp"]`. Each target gets the smallest entry point that links: `Sender/main.swift`, `Receiver/main.swift` and `linktest/main.swift`, which later tasks replace. `.gitignore` covers `.env`, `build/`, `.build/`, `.superpowers/`, `.DS_Store` and `*.xcodeproj`.
+- [ ] **Step 6:** Run `scripts/generate.sh`, then for each scheme `xcodebuild -scheme <name> -destination 'generic/platform=macOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build`. Expected: `BUILD SUCCEEDED` three times. `lipo -archs` lists `x86_64` and `arm64` for `Receiver` and `linktest`, and only `arm64` for `Sender`. Builds stay unsigned until Tuan allows a signed one; Gate 1 doesn't need it, Task 5 does.
+- [ ] **Step 7:** Check that `LICENSE` holds the full GPL-3.0 text, and add an empty `THIRD_PARTY.md`. Add `.github/workflows/test.yml`, which on each push runs `swift test --package-path CableCore` and an unsigned build of both apps (`CODE_SIGNING_ALLOWED=NO`) on a GitHub-hosted macOS runner. It must work without `.env`. Nothing is pushed yet, so note the workflow as untested. Expected after the first push that Tuan allows: the run is green.
+- [ ] **Step 8:** Commit: `git commit -m "Add project skeleton and direct cable detection"`
 
 ### Task 2: Message framing
 
@@ -222,23 +246,23 @@ func testResetDropsHalfAMessage() throws {
 ### Task 3: Link test and gate 1
 
 **Files:**
-- Create: `linktest/main.swift`, `docs/measurements.md`
+- Modify: `linktest/main.swift`, `docs/measurements.md` (already holds the two Macs and the first tests)
 
 **Interfaces:**
 - Consumes: `DirectCable.current()`, `Message`, `MessageDecoder`
-- Produces: `linktest serve` and `linktest run --seconds <n>`
+- Produces: `linktest serve` and `linktest run --seconds <n> [--streams <1 or 4>]`, 1 by default
 
 - [ ] **Step 1:** Implement `serve`: list direct cables, listen with `NWListener` on the first one (`requiredInterface`, `noDelay`), and print the interface name.
-- [ ] **Step 2:** Implement `run`: find the server with Bonjour type `_lendlighttest._tcp`, then connect on that same interface. Pinning the interface matters because macOS can route link-local traffic over Wi-Fi. Send 16 MiB messages for `n` seconds each way, then 1,000 small round trips on an idle link and 1,000 under load. Print Gbit/s each way, plus median and 99th percentile delay in ms.
-- [ ] **Step 3:** Check on one Mac first, with a hidden `--loopback` flag: `linktest serve --loopback` and `linktest run --loopback --seconds 2`. Expected: two speeds and four delays, none zero.
-- [ ] **Step 4 (Tuan and Claude Code):** copy `linktest` to the iMac and run `serve` there. On the sending Mac, run `linktest run --seconds 30` three times. Expected: the interface is a Thunderbolt one, usually `bridge0`, and never the Wi-Fi interface.
+- [ ] **Step 2:** Implement `run`: find the server with Bonjour type `_lendlighttest._tcp`, then connect on that same interface. Pinning the interface matters because macOS can route link-local traffic over Wi-Fi. Send 16 MiB messages for `n` seconds each way, then 1,000 small round trips on an idle link and 1,000 under load. Print Gbit/s each way, plus median and 99th percentile delay in ms. The side that receives measures the speed, by counting payload bytes without putting messages together, so the test measures the cable and not `MessageDecoder`. `--streams 4` splits the same traffic over four connections and prints the total.
+- [ ] **Step 3:** Check on one Mac first, with a hidden `--loopback` flag: `linktest serve --loopback` and `linktest run --loopback --seconds 2`. Expected: two speeds and four delays, none zero. Loopback must be well above 20 Gbit/s in a Release build, or the tool itself is the limit.
+- [ ] **Step 4 (needs both Macs):** build Release, copy `linktest` to `$IMAC_HOST` (from `.env`) with `scp` and run `serve` there over SSH. The iMac's firewall is on: if macOS asks about `linktest`, ask Tuan to click. On the sending Mac, run `linktest run --seconds 30` three times, then once with `--streams 4`. Expected: the interface is a Thunderbolt one, usually `bridge0`, and never the Wi-Fi interface. Then end `serve`.
 - [ ] **Step 5:** Record all numbers, macOS versions and cable model in `docs/measurements.md`. Commit.
 
-**Gate 1:** sender-to-iMac speed, median of three runs. Record the result and the motion target it sets.
+**Gate 1:** sender-to-iMac speed over one connection, median of three runs. The result with four connections is shown beside it but doesn't decide. If one connection falls short and four reach 11, report that as a choice for Tuan. Record the result and the motion target it sets.
 
 | Speed | Decision | Target for full-screen motion |
 |---|---|---|
-| Below 8 Gbit/s | Stop and report. Try MTU 9000 on both ends first, then a different cable | None |
+| Below 8 Gbit/s | Stop and report. With Tuan's OK, try MTU 9000 on both ends first, which needs an admin password, then a different cable | None |
 | 8 to 11 Gbit/s | Go on, and tell Tuan that 60 fps is not certain | Speed divided by 0.177, less 10% (about 41 fps at 8) |
 | 11 Gbit/s or more | Go on | 55 fps or more |
 
@@ -307,7 +331,8 @@ func testPacketWithWrongSizesThrows()     // truncated data, and stored sizes th
 ### Task 5: Virtual display and capture
 
 **Files:**
-- Create: `CableCore/Sources/CableCore/DisplaySize.swift`, `Sender/VirtualDisplayAPI.h`, `Sender/Sender-Bridging-Header.h`, `Sender/VirtualDisplay.swift`, `Sender/ScreenCapture.swift`, `Sender/main.swift`
+- Create: `CableCore/Sources/CableCore/DisplaySize.swift`, `Sender/VirtualDisplayAPI.h`, `Sender/Sender-Bridging-Header.h`, `Sender/VirtualDisplay.swift`, `Sender/ScreenCapture.swift`
+- Modify: `Sender/main.swift`
 
 **Interfaces:**
 - Produces: `struct DisplaySize: Equatable, Codable { let width, height: Int }` in points, `enum DisplaySizes { static let standard: DisplaySize; static let all: [DisplaySize]; static let smallerLargest: DisplaySize }`, `final class VirtualDisplay { init?(name: String, serial: UInt32); var displayID: CGDirectDisplayID { get }; var offered: [DisplaySize] { get }; func select(_ size: DisplaySize) -> Bool }`, `struct CapturedFrame { let surface: IOSurface; let dirty: [PixelRect]; let captureNanos: UInt64 }`, `final class ScreenCapture { init(displayID: CGDirectDisplayID); var onFrame: ((CapturedFrame) -> Void)?; var onStop: ((Error) -> Void)?; func start() async throws; func stop() async }`
@@ -320,16 +345,17 @@ func testPacketWithWrongSizesThrows()     // truncated data, and stored sizes th
 - [ ] **Step 3:** Implement `ScreenCapture`: `width 5120`, `height 2880`, `pixelFormat kCVPixelFormatType_32BGRA`, `colorSpaceName CGColorSpace.displayP3`, `minimumFrameInterval 1/60`, `queueDepth 5`, `showsCursor true`. Skip frames whose status is not `.complete`.
 - [ ] **Step 4:** Add a `--capture-test` flag to `main.swift`. It opens a borderless window with a red 100 x 100 point square at a known place on the virtual display, moves it 10 times, and prints each frame's dirty rectangles in pixels.
 - [ ] **Step 5:** Run it and allow Screen Recording. Expected: "Displays" settings shows a screen named iMac at 2560 x 1440, and the printed rectangles cover the square's old and new place in pixels. If macOS reports points, multiply by 2 in `ScreenCapture`; downstream code receives pixels only.
-- [ ] **Step 6:** On the sending Mac, run `scripts/display-sizes-test.sh` if Tuan hasn't yet, and record its output, the macOS version, the chip, and whether System Settings shows a row of five pictures. Then pick each size for the app's own display. Expected: each one stays, and the picture is still captured, since capture stays at 5120 x 2880 until Task 14 and macOS scales to that.
-  - If the sizes appear only as a list, record it and go on: they can still be chosen in System Settings.
-  - If System Settings can't change them at all, keep `standard` as the only size, leave Task 14 out, and report it to Tuan before building a size menu.
+- [ ] **Step 6:** The test script passed on the MacBook, with four sizes in the row instead of five. Pick each size for the app's own display, in the row or in the list of all resolutions, and record which ones appear where. Expected: 2560 x 1440 and 2048 x 1152 stay when picked, and the picture is still captured, since capture stays at 5120 x 2880 until Task 14 and macOS scales to that.
+  - If another size is missing or refused, record it and go on.
+  - If 2048 x 1152 can't be chosen, go on with 2560 x 1440 and report it to Tuan before Task 14.
 - [ ] **Step 7:** Select another size and back, then release the `VirtualDisplay`. Expected: the screen disappears within 2 seconds while the app keeps running. One developer reports that it stays until the process ends. If that happens here, move the virtual display into a small helper process that the sender can end, and record it.
 - [ ] **Step 8:** Commit: `git commit -am "Add virtual display and screen capture"`
 
 ### Task 6: Bare picture on the iMac and gate 2
 
 **Files:**
-- Create: `CableCore/Sources/CableCore/FramePacer.swift`, `Sender/StreamSender.swift`, `Receiver/main.swift`, `Receiver/StreamReceiver.swift`, `Receiver/PictureView.swift`, `scripts/deploy-receiver.sh`
+- Create: `CableCore/Sources/CableCore/FramePacer.swift`, `Sender/StreamSender.swift`, `Receiver/StreamReceiver.swift`, `Receiver/PictureView.swift`, `scripts/deploy-receiver.sh`
+- Modify: `Sender/main.swift`, `Receiver/main.swift`
 - Test: `CableCore/Tests/CableCoreTests/FramePacerTests.swift`
 
 **Interfaces:**
@@ -359,7 +385,8 @@ func testResetAsksForEveryTile()          // after reset(all: 0..<9), next offer
 - [ ] **Step 5:** Implement `StreamSender`: one keyframe, then the dirty tiles only. Encode tiles in parallel with `DispatchQueue.concurrentPerform`. Log once a second: fps, Mbit/s, and capture-to-ack delay.
 - [ ] **Step 6:** Add `--whole-frames` (send every tile each frame) and `--verify` (once a second the sender sends a SHA-256 of the picture as it stands after that frame; the receiver compares its texture and logs `match` or `MISMATCH`).
 - [ ] **Step 7:** Write `scripts/deploy-receiver.sh`: build Release and copy to `$IMAC_HOST:~/Applications/` with `scp`. Run both apps. Expected: the virtual desktop shows on the iMac, and `--verify` prints only `match` for 60 seconds of normal use.
-- [ ] **Step 8 (gate 2, Tuan runs the `sudo` commands):** with the same Mac, power source and screen brightness each time (a MacBook on its charger with the lid open), run the same three-minute script with TargetBridge at 5120 x 2880, then with this app at its default size, with and without `--whole-frames`: one minute idle, one minute scrolling a long web page full screen, one minute of full-screen video. During each: `sudo powermetrics --samplers gpu_power -i 1000 -n 180`. Record GPU active residency, GPU power and Activity Monitor's CPU use in `docs/measurements.md`. Commit.
+- [ ] **Step 8:** Check that 2560 x 1440 is native. The receiver logs `1:1` only when the packet, the drawable and the window's size in the iMac's real pixels are all 5120 x 2880, and `SCALED` with the three sizes otherwise. Then show a pattern of single-pixel black and white lines on the virtual display, with `--pattern` on the sender. Expected: `1:1`, and an even pattern on the iMac without bands or blur, seen by Tuan.
+- [ ] **Step 9 (gate 2, Tuan runs the `sudo` commands):** with the same Mac, power source and screen brightness each time (a MacBook on its charger with the lid open), run the same three-minute script with TargetBridge at 5120 x 2880, then with this app at its default size, with and without `--whole-frames`: one minute idle, one minute scrolling a long web page full screen, one minute of full-screen video. During each: `sudo powermetrics --samplers gpu_power -i 1000 -n 180`. Record GPU active residency, GPU power and Activity Monitor's CPU use in `docs/measurements.md`. Commit.
 
 **Gate 2:** while idle and while scrolling, the sending Mac's average GPU active residency is at least a quarter lower than TargetBridge's. If not, stop and report; the cost is then in drawing the second 5K desktop, and polish won't fix it. The quarter is a proposal for Tuan to adjust.
 
@@ -434,14 +461,16 @@ If Step 7 misses its target, find the slow stage before changing anything: log t
 - Test: `CableCore/Tests/CableCoreTests/HandshakeTests.swift`
 
 **Interfaces:**
-- Produces: `struct Identity { let name: String; let publicKey: Data; func sign(_ data: Data) throws -> Data; static func loadOrCreate(name: String) throws -> Identity }`, `struct TrustedPeers { func contains(_ publicKey: Data) -> Bool; mutating func add(_ publicKey: Data, name: String); mutating func remove(_ publicKey: Data) }`, `struct ReceiverHandshake { mutating func receive(_ m: Message, trusted: TrustedPeers, isBusy: Bool) throws -> [Action] }`, and `SenderHandshake` with the same shape without `isBusy`, where `enum Action: Equatable { case send(Message), askUser(name: String), start, refuse(Reason) }` and `enum Reason: String { case busy, declined, badSignature, version }`
+- Produces: `struct Identity { let name: String; let publicKey: Data; func sign(_ data: Data) throws -> Data; static func loadOrCreate(name: String) throws -> Identity }`, `struct TrustedPeers { func contains(_ publicKey: Data) -> Bool; mutating func add(_ publicKey: Data, name: String); mutating func remove(_ publicKey: Data) }`, `struct SessionKeys { let send: SymmetricKey; let receive: SymmetricKey }`, `struct ReceiverHandshake { var sessionKeys: SessionKeys? { get }; mutating func receive(_ m: Message, trusted: TrustedPeers, isBusy: Bool) throws -> [Action] }`, and `SenderHandshake` with the same shape without `isBusy`, where `enum Action: Equatable { case send(Message), askUser(name: String), start, refuse(Reason) }` and `enum Reason: String { case busy, declined, badSignature, version }`
 
 Keys are Ed25519 (`Curve25519.Signing`), kept in the Keychain. Messages are JSON with sorted keys:
 
-1. `hello` from the sender: `version` 1, `name`, `key`, 32-byte `nonce`.
+1. `hello` from the sender: `version` 1, `name`, `key`, 32-byte `nonce`, and `exchange`, a fresh `Curve25519.KeyAgreement` public key.
 2. `welcome` from the receiver: the same fields plus `width` and `height`.
-3. `proof` from each side: a signature over `"lendlight-1" + role + sender nonce + receiver nonce + sender key + receiver key`.
+3. `proof` from each side: a signature over `"lendlight-1" + role + sender nonce + receiver nonce + sender key + receiver key + sender exchange + receiver exchange`.
 4. `decision` from the receiver: `allowed`, `waiting`, or a refusal reason.
+
+`sessionKeys` is `nil` until `start`. It comes from HKDF-SHA256 over the shared secret, with both nonces as salt, sender's first, and `"lendlight-1 to receiver"` or `"lendlight-1 to sender"` as info. Only Task 12 uses it. It is here so that the handshake doesn't change after Macs have been paired.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -453,6 +482,8 @@ func testSameNameWithNewKeyAsksAgain()        // trusted key A named "MacBook Pr
 func testReplayedProofIsRefused()             // valid proof from an earlier nonce: .refuse(.badSignature)
 func testSecondSenderGetsBusy()               // isBusy true: .refuse(.busy), no askUser
 func testNewerVersionIsRefused()              // version 2: .refuse(.version)
+func testChangedExchangeKeyIsRefused()        // proof over another exchange key: .refuse(.badSignature)
+func testBothSidesGetMatchingKeys()           // sender.send == receiver.receive and the reverse, send != receive, nil before start
 ```
 
 - [ ] **Step 2:** Run `swift test --package-path CableCore --filter HandshakeTests`, expected to fail to compile. Implement, then run again, expected to pass.
@@ -524,6 +555,106 @@ func testUnpluggingTheOtherScreenCancelsRemoval()        // .lost, then .otherSc
   - MacBook: unplug the charger while locked: the display assertion is gone from `pmset -g assertions`.
   - MacBook: closed lid, on the charger, with an external keyboard and mouse: record whether the iMac picture stays for 10 minutes. This is a finding, not a pass or fail. If the MacBook sleeps, write "lid open only" in the README and add no workaround.
 - [ ] **Step 7:** Commit: `git commit -am "Handle lock screen, sleep and wake"`
+
+**Gate 3:** Tuan uses the app as the normal screen at 2560 x 1440, for as long as needed. Brightness is still set on the iMac itself. Collect what needs fixing, fix it, and check the fixes with Tuan. Go on only when Tuan says so.
+
+---
+
+## Milestone 5: display sizes
+
+### Task 14: Sizes picked in System Settings
+
+This task comes right after Gate 3 and needs nothing from Tasks 11 to 13. Get 2048 x 1152 working first, then the other scaled sizes. None of them may make 2560 x 1440 slower or less sharp.
+
+**Files:**
+- Create: `CableCore/Sources/CableCore/DisplaySizePolicy.swift`, `StreamSize.swift` (same folder), `Sender/DisplaySizeWatcher.swift`
+- Modify: `Sender/VirtualDisplay.swift`, `Sender/ScreenCapture.swift`, `Sender/StreamSender.swift`, `Sender/TileComparer.swift`, `Receiver/PictureView.swift`, `Receiver/Picture.metal`, `docs/PROTOCOL.md`
+- Test: `CableCore/Tests/CableCoreTests/DisplaySizePolicyTests.swift`, `StreamSizeTests.swift`
+
+**Interfaces:**
+- Consumes: `DisplaySize`, `DisplaySizes`, `VirtualDisplay.offered` and `select`, `PixelRect`, `TileGrid`, `FramePacket`, `FramePacer`, `width` and `height` of the iMac's panel from `welcome`
+- Produces:
+  - `struct PixelSize: Equatable { let width, height: Int }`
+  - `struct ShownSize: Equatable { let points: PixelSize; let pixels: PixelSize; var isRetina: Bool { get } }`
+  - `struct DisplaySizePolicy { enum Event { case disturbed, shows(ShownSize) }; enum Command: Equatable { case select(DisplaySize), capture(ShownSize), save(DisplaySize) }; init(saved: DisplaySize?, offered: [DisplaySize]); mutating func handle(_ event: Event, at time: TimeInterval) -> [Command] }`
+  - `enum StreamSize { static func toSend(drawn: PixelSize, panel: PixelSize) -> PixelSize; static func place(_ picture: PixelSize, on panel: PixelSize) -> PixelRect }`
+  - On `PixelRect`: `func grown(by pixels: Int, within size: PixelSize) -> PixelRect`
+  - On `ScreenCapture`: `func setSize(drawn: PixelSize, sent: PixelSize) async throws`
+
+The packet needs no change: it already carries width and height.
+
+| Size in points | Drawn | Sent | Full color, whole frame | Reduced color at 60 fps |
+|---|---|---|---|---|
+| 1600 x 900 | 3200 x 1800 | 3200 x 1800 | 138 Mbit | 4.1 Gbit/s |
+| 2048 x 1152 | 4096 x 2304 | 4096 x 2304 | 226 Mbit | 6.8 Gbit/s |
+| 2560 x 1440 | 5120 x 2880 | 5120 x 2880 | 354 Mbit | 10.6 Gbit/s |
+| 2880 x 1620 | 5760 x 3240 | 5120 x 2880 | 354 Mbit | 10.6 Gbit/s |
+| 3200 x 1800 | 6400 x 3600 | 5120 x 2880 | 354 Mbit | 10.6 Gbit/s |
+
+Rules of `DisplaySizePolicy`. macOS doesn't say who changed a size, so the time decides:
+
+- The wanted size is the saved one, or `standard`. If it isn't offered on this Mac, it is the offered size with the nearest width.
+- `disturbed` means that the display was created, the Mac woke, or another screen came, went or changed its mirroring. A size change alone is not a disturbance.
+- In the 5 seconds after `disturbed`, any size but the wanted one gives `select`, at most 5 times. After that, the policy gives in and gives `capture` for what is shown, without `save`.
+- Later, a change is Tuan's own pick. It gives `capture`, and also `save` when it is one of the offered sizes in Retina. Other sizes are followed but not saved, so the saved size returns after the next disturbance.
+- The same size again gives nothing.
+
+`toSend` returns the drawn size when it fits the panel. Otherwise it shrinks it to fit, keeping the shape, rounded to even numbers. `place` centers the picture on the panel as large as it fits.
+
+- [ ] **Step 1: Write the failing tests**
+
+```swift
+func testDefaultIsChosenWhenMacOSStartsIn1x() {
+    var p = DisplaySizePolicy(saved: nil, offered: DisplaySizes.all)
+    XCTAssertEqual(p.handle(.disturbed, at: 0), [])
+    XCTAssertEqual(p.handle(.shows(plain(5120, 2880)), at: 0.2), [.select(DisplaySizes.standard)])
+    XCTAssertEqual(p.handle(.shows(retina(2560, 1440)), at: 0.4), [.capture(retina(2560, 1440))])
+}
+func testPickInSystemSettingsStaysAndIsSaved() {
+    var p = settledAtDefault()
+    XCTAssertEqual(p.handle(.shows(retina(3200, 1800)), at: 10),
+                   [.capture(retina(3200, 1800)), .save(DisplaySize(width: 3200, height: 1800))])
+    XCTAssertEqual(p.handle(.shows(retina(3200, 1800)), at: 11), [])
+}
+func testPickReturnsAfterWaking()               // pick 3200 x 1800, .disturbed at 20, default shown at 21: [.select(3200 x 1800)]
+func testOtherSizesAreFollowedButNotSaved()     // 800 x 600 at 40: [.capture] only; .disturbed at 50, shown at 51: [.select(saved)]
+func testGivesInAfterFiveTries()                // saved 1600 x 900, 1x shown six times in 3 seconds: five .select, then [.capture]; again at 9: []
+func testMissingSizeBecomesTheNearest()         // saved 3200 x 1800, offered up to 3008 x 1692: selects 3008 x 1692
+func testStreamSizes() {
+    let panel = PixelSize(width: 5120, height: 2880)
+    XCTAssertEqual(StreamSize.toSend(drawn: .init(width: 3200, height: 1800), panel: panel), .init(width: 3200, height: 1800))
+    XCTAssertEqual(StreamSize.toSend(drawn: .init(width: 5760, height: 3240), panel: panel), panel)
+    XCTAssertEqual(StreamSize.toSend(drawn: .init(width: 6400, height: 3600), panel: panel), panel)
+    XCTAssertEqual(StreamSize.toSend(drawn: .init(width: 6016, height: 3384), panel: panel), panel)
+    XCTAssertEqual(StreamSize.place(.init(width: 1600, height: 1200), on: panel), .init(x: 640, y: 0, width: 3840, height: 2880))
+}
+func testGrownRectStaysInside()                 // (0, 10, 5, 5) grown by 2 within 100 x 100: (0, 8, 7, 9)
+func testGridForLargerText()                    // 3200 x 1800: 50 x 29 tiles, and the last row is 8 pixels high
+```
+
+`retina(w, h)` is a `ShownSize` with twice as many pixels as points, `plain` one with the same number, and `settledAtDefault()` the policy after the first test.
+
+- [ ] **Step 2:** Run `swift test --package-path CableCore --filter "DisplaySizePolicyTests|StreamSizeTests"`, expected to fail to compile. Implement, then run again, expected to pass.
+- [ ] **Step 3:** `DisplaySizeWatcher`: on `CGDisplayRegisterReconfigurationCallback`, and once a second during the 5 seconds after a disturbance, read `CGDisplayCopyDisplayMode` of the virtual display and pass it to the policy. Pass `disturbed` when the display is created, on `screensDidWake`, and when the set of screens or their mirroring changes. Carry out `select` with `VirtualDisplay.select`, and keep `save` in `UserDefaults` under the iMac's public key.
+- [ ] **Step 4:** On `capture`, `ScreenCapture.setSize` updates the running stream with `updateConfiguration`. It drops every frame until one arrives with the new size, and treats that one as changed everywhere, because WebRTC's authors found that the change list is wrong right after a new configuration. `StreamSender` then makes a new `TileGrid` and `TileComparer`, calls `FramePacer.reset(all:)` and sends a keyframe. If no frame comes within half a second, as on a still screen, restart the stream.
+- [ ] **Step 5:** While macOS shrinks the picture, map the changed areas to the sent size and grow each by 2 pixels, because shrinking spreads a change to its neighbors. Extend `--capture-test` to all five sizes and print the raw rectangles next to `contentRect` and `contentScale`, since it isn't clear which size they refer to.
+- [ ] **Step 6:** Receiver: a keyframe with a new size gets new textures and a new format map, and the old picture stays on screen until that keyframe is complete. Refuse a packet that is larger than the panel, or that has a new size without being a keyframe. Draw 1:1 with nearest sampling when picture and panel are equal, and with a bicubic shader otherwise. `drawableSize` stays the panel's size. Fill what `place` leaves free with black.
+- [ ] **Step 7:** Check each on the real Macs and record it in `docs/measurements.md`:
+  - System Settings on the sending Mac shows the sizes for iMac. Write down whether as a row or a list, and which one it calls Default. Pick each one ten times, in any order. Expected: the new picture is complete within 1 second, with no black screen and no reconnect. Lendlight never changes the pick back.
+  - The MacBook's own size and the windows on it don't change. Windows on the iMac may move, as with any monitor.
+  - Pick More Space, then disconnect and reconnect, pull the cable for 15 seconds, sleep and wake, and restart the Mac. Expected: More Space is back each time, within 5 seconds of the picture.
+  - Pick a 4:3 size from the list of all resolutions. Expected: black bars left and right, and nothing is stretched.
+  - `--verify` prints only `match` at every size, also in the minute after a change.
+  - Put a page of small text side by side: Lendlight at a size, and a photo of the iMac's own desktop at the same size. Expected: about as sharp. If the two larger sizes look worse, note it for open question 19.
+  - At every size, repeat the scrolling and motion checks of Task 7 and the GPU measurement of gate 2. 2048 x 1152 must meet the targets, and 1600 x 900 too if it stays. For the two larger ones, record frame rate and GPU use next to TargetBridge's from gate 2.
+  - On the mini with no other screen, change the size from the iMac itself.
+- [ ] **Step 8 (Tuan decides):** Tuan tests each scaled size on the iMac with normal work and says which ones stay. Take the others out of `DisplaySizes.all`, and out of the tests that name them, and record the decision. Remove none before that.
+- [ ] **Step 9:** Run Task 6 step 8 again at 2560 x 1440. Expected: still `1:1` and an even pattern.
+- [ ] **Step 10:** Describe in `docs/PROTOCOL.md` when a picture may change size. Commit: `git commit -am "Follow sizes picked in System Settings"`
+
+---
+
+## Milestone 6: brightness
 
 ### Task 11: Brightness
 
@@ -637,7 +768,7 @@ func testOtherModifiersPass()                     // macOS uses Option or Contro
 
 - [ ] **Step 2:** Run `swift test --package-path CableCore --filter "BrightnessMessageTests|BrightnessPolicyTests|BrightnessKeyRouterTests"`, expected to fail to compile. Implement, then run again, expected to pass.
 - [ ] **Step 3:** Implement `PanelBrightness` with `dlopen` on `/System/Library/PrivateFrameworks/DisplayServices.framework/DisplayServices` and `dlsym` for `DisplayServicesGetBrightness`, `SetBrightness`, `CanChangeBrightness`, `HasAmbientLightCompensation`, `AmbientLightCompensationEnabled`, `EnableAmbientLightCompensation`, `RegisterForBrightnessChangeNotifications` and `UnregisterForBrightnessChangeNotifications` (all with the `DisplayServices` prefix). Get, set, enabled, enable, register and unregister return 0 on success. The change callback is a `CFNotificationCallback` whose `userInfo` holds the level under `value`. If one is missing, the matching function returns `nil` or `false`, and the apps run without that part. Declarations to compare with, both MIT: `Lunar/DDC/Lunar-Bridging-Header.h` in Lunar and `MonitorControl/Support/Bridging-Header.h` in MonitorControl. Don't copy from DisplayDeck, which has no licence that I could find.
-- [ ] **Step 4 (needs both Macs, do this before the rest):** first run `scripts/imac-auto-brightness-test.sh` on the iMac, which needs no build. Expected: `PASS`. If it prints `FAIL`, following uses the instructions of Step 9 only. Then add a `--brightness-test` flag to each app.
+- [ ] **Step 4 (needs both Macs, do this before the rest):** `scripts/imac-auto-brightness-test.sh` already passed on the iMac on December 28. Add a `--brightness-test` flag to each app.
   - Sender: for 60 seconds, print the time, the level and whether a message or a once-a-second check found the change. Also print each brightness key event with its type and code. Write the event tap of Step 6 now for this, and allow Accessibility. Cover the MacBook's light sensor, beside its camera, for 10 seconds, then press both keys on the built-in keyboard and on any external one.
   - Receiver: through `BrightnessControl` (Step 8), written now: print the level and whether automatic brightness is on, once a second. Ease to one step above and one step below the present level, then back. Run it twice, with the iMac's automatic brightness on and off.
   - Expected: covering the sensor gives changing levels, and the iMac moves without visible steps both times. The printed automatic state follows the switch in System Settings. With automatic on, wait 5 minutes and check that macOS still adapts normally.
@@ -681,15 +812,19 @@ func testOtherModifiersPass()                     // macOS uses Option or Contro
   - Lock the Mac and press the keys. This is a finding, not a pass or fail.
 - [ ] **Step 12:** Add the five messages to `docs/PROTOCOL.md`. Commit: `git commit -am "Add brightness keys and optional following"`
 
+---
+
+## Milestone 7: keyboard and trackpad
+
 ### Task 12: Share the keyboard and trackpad
 
 **Files:**
 - Create: `CableCore/Sources/CableCore/InputDefaults.swift`, `InputEvent.swift`, `SealedInput.swift`, `EdgeCrossing.swift`, `InputRouter.swift`, `HeldInput.swift`, `RemotePointer.swift`, `KeyMap.swift`, `FeelReport.swift` (same folder), `Sender/InputCapture.swift`, `Sender/ControlPanel.swift`, `Receiver/InputPlayer.swift`
-- Modify: `CableCore/Sources/CableCore/ConnectionPolicy.swift`, `Handshake.swift`, `Identity.swift` (same folder), `Sender/StreamSender.swift`, `Sender/SenderApp.swift`, `Sender/BrightnessKeys.swift`, `Receiver/StreamReceiver.swift`, `Receiver/ReceiverApp.swift`, `Receiver/ApprovalWindow.swift`, `docs/PROTOCOL.md`
+- Modify: `CableCore/Sources/CableCore/ConnectionPolicy.swift`, `Identity.swift` (same folder), `Sender/StreamSender.swift`, `Sender/SenderApp.swift`, `Sender/BrightnessKeys.swift`, `Receiver/StreamReceiver.swift`, `Receiver/ReceiverApp.swift`, `Receiver/ApprovalWindow.swift`, `docs/PROTOCOL.md`
 - Test: `CableCore/Tests/CableCoreTests/InputEventTests.swift`, `SealedInputTests.swift`, `EdgeCrossingTests.swift`, `InputRouterTests.swift`, `HeldInputTests.swift`, `RemotePointerTests.swift`, `KeyMapTests.swift`, `FeelReportTests.swift`; extend `ConnectionPolicyTests.swift` and `HandshakeTests.swift`
 
 **Interfaces:**
-- Consumes: `Message`, `WireError`, `ConnectionPolicy`, `TrustedPeers`, both handshakes, `BrightnessKeyRouter`, the `step` message from Task 11
+- Consumes: `Message`, `WireError`, `ConnectionPolicy`, `TrustedPeers`, both handshakes and their `SessionKeys`, `BrightnessKeyRouter`, the `step` message from Task 11
 - Produces:
   - `enum InputDefaults { static let share = true; static let push: Double = 20; static let aliveEvery: TimeInterval = 0.1; static let silence: TimeInterval = 0.4 }`
   - `enum GesturePhase: UInt8 { case none, mayBegin, began, changed, ended, cancelled }`
@@ -724,7 +859,7 @@ Message type `mode` carries JSON with sorted keys, only after `start`:
 
 **Input on the wire.** Message type `input` holds one sealed `InputPacket`: event kind `UInt8`, sequence `UInt32`, sender's time in nanoseconds `UInt64`, then the fields in the order above, little-endian. Keys are USB usage codes, page in the upper 16 bits, so a Linux sender can use the same messages. A packet is at most 256 bytes. An unknown kind, a value that isn't finite or leftover bytes is `WireError.malformed`, and `input` before `ready` closes the connection.
 
-**Encryption.** `hello` and `welcome` each gain `exchange`, a fresh `Curve25519.KeyAgreement` public key, and `proof` signs both of them too. Each side derives two keys with HKDF-SHA256, one per direction. `SealedInput` uses `ChaChaPoly` with a counter as nonce, and refuses a counter that isn't the next one.
+**Encryption.** The two keys, one per direction, are the `SessionKeys` from Task 8. `SealedInput` uses `ChaChaPoly` with a counter as nonce, and refuses a counter that isn't the next one.
 
 **Rules for switching:**
 
@@ -787,7 +922,6 @@ func testDisconnectDisplaySwitchesToInput() {
     XCTAssertTrue(p.handle(.userConnect(id: "a")).contains(.use(.display)))
 }
 func testMiniWithoutAScreenKeepsItsDisplay()      // .otherScreens(present: false), .userDisconnect: [.keepDisplay, .use(.input)]
-func testChangedExchangeKeyIsRefused()            // proof over another exchange key: .refuse(.badSignature)
 func testDisplayApprovalDoesNotAllowInput()       // add(key): contains is true, mayControl is nil
 ```
 
@@ -883,93 +1017,9 @@ func testGestureRoundTrip()                       // every kind and phase; an am
 - [ ] **Step 5:** Check: pull the cable and press the shortcut in the middle of a pinch and of a swipe, 20 times each. Expected: the iMac's desktop settles on one space, and the next gesture works.
 - [ ] **Step 6:** Replace "planned" in the design's gesture table with the result for each kind. Add the gesture packet to `docs/PROTOCOL.md`. Commit: `git commit -am "Share pinch and swipes between spaces"`
 
-### Task 14: Sizes picked in System Settings
+---
 
-This task doesn't need Tasks 11 to 13. It can come right after Task 10.
-
-**Files:**
-- Create: `CableCore/Sources/CableCore/DisplaySizePolicy.swift`, `StreamSize.swift` (same folder), `Sender/DisplaySizeWatcher.swift`
-- Modify: `Sender/VirtualDisplay.swift`, `Sender/ScreenCapture.swift`, `Sender/StreamSender.swift`, `Sender/TileComparer.swift`, `Receiver/PictureView.swift`, `Receiver/Picture.metal`, `docs/PROTOCOL.md`
-- Test: `CableCore/Tests/CableCoreTests/DisplaySizePolicyTests.swift`, `StreamSizeTests.swift`
-
-**Interfaces:**
-- Consumes: `DisplaySize`, `DisplaySizes`, `VirtualDisplay.offered` and `select`, `PixelRect`, `TileGrid`, `FramePacket`, `FramePacer`, `width` and `height` of the iMac's panel from `welcome`
-- Produces:
-  - `struct PixelSize: Equatable { let width, height: Int }`
-  - `struct ShownSize: Equatable { let points: PixelSize; let pixels: PixelSize; var isRetina: Bool { get } }`
-  - `struct DisplaySizePolicy { enum Event { case disturbed, shows(ShownSize) }; enum Command: Equatable { case select(DisplaySize), capture(ShownSize), save(DisplaySize) }; init(saved: DisplaySize?, offered: [DisplaySize]); mutating func handle(_ event: Event, at time: TimeInterval) -> [Command] }`
-  - `enum StreamSize { static func toSend(drawn: PixelSize, panel: PixelSize) -> PixelSize; static func place(_ picture: PixelSize, on panel: PixelSize) -> PixelRect }`
-  - On `PixelRect`: `func grown(by pixels: Int, within size: PixelSize) -> PixelRect`
-  - On `ScreenCapture`: `func setSize(drawn: PixelSize, sent: PixelSize) async throws`
-
-The packet needs no change: it already carries width and height.
-
-| Size in points | Drawn | Sent | Full color, whole frame | Reduced color at 60 fps |
-|---|---|---|---|---|
-| 1600 x 900 | 3200 x 1800 | 3200 x 1800 | 138 Mbit | 4.1 Gbit/s |
-| 2048 x 1152 | 4096 x 2304 | 4096 x 2304 | 226 Mbit | 6.8 Gbit/s |
-| 2560 x 1440 | 5120 x 2880 | 5120 x 2880 | 354 Mbit | 10.6 Gbit/s |
-| 2880 x 1620 | 5760 x 3240 | 5120 x 2880 | 354 Mbit | 10.6 Gbit/s |
-| 3200 x 1800 | 6400 x 3600 | 5120 x 2880 | 354 Mbit | 10.6 Gbit/s |
-
-Rules of `DisplaySizePolicy`. macOS doesn't say who changed a size, so the time decides:
-
-- The wanted size is the saved one, or `standard`. If it isn't offered on this Mac, it is the offered size with the nearest width.
-- `disturbed` means that the display was created, the Mac woke, or another screen came, went or changed its mirroring. A size change alone is not a disturbance.
-- In the 5 seconds after `disturbed`, any size but the wanted one gives `select`, at most 5 times. After that, the policy gives in and gives `capture` for what is shown, without `save`.
-- Later, a change is Tuan's own pick. It gives `capture`, and also `save` when it is one of the offered sizes in Retina. Other sizes are followed but not saved, so the saved size returns after the next disturbance.
-- The same size again gives nothing.
-
-`toSend` returns the drawn size when it fits the panel. Otherwise it shrinks it to fit, keeping the shape, rounded to even numbers. `place` centers the picture on the panel as large as it fits.
-
-- [ ] **Step 1: Write the failing tests**
-
-```swift
-func testDefaultIsChosenWhenMacOSStartsIn1x() {
-    var p = DisplaySizePolicy(saved: nil, offered: DisplaySizes.all)
-    XCTAssertEqual(p.handle(.disturbed, at: 0), [])
-    XCTAssertEqual(p.handle(.shows(plain(5120, 2880)), at: 0.2), [.select(DisplaySizes.standard)])
-    XCTAssertEqual(p.handle(.shows(retina(2560, 1440)), at: 0.4), [.capture(retina(2560, 1440))])
-}
-func testPickInSystemSettingsStaysAndIsSaved() {
-    var p = settledAtDefault()
-    XCTAssertEqual(p.handle(.shows(retina(3200, 1800)), at: 10),
-                   [.capture(retina(3200, 1800)), .save(DisplaySize(width: 3200, height: 1800))])
-    XCTAssertEqual(p.handle(.shows(retina(3200, 1800)), at: 11), [])
-}
-func testPickReturnsAfterWaking()               // pick 3200 x 1800, .disturbed at 20, default shown at 21: [.select(3200 x 1800)]
-func testOtherSizesAreFollowedButNotSaved()     // 800 x 600 at 40: [.capture] only; .disturbed at 50, shown at 51: [.select(saved)]
-func testGivesInAfterFiveTries()                // saved 1600 x 900, 1x shown six times in 3 seconds: five .select, then [.capture]; again at 9: []
-func testMissingSizeBecomesTheNearest()         // saved 3200 x 1800, offered up to 3008 x 1692: selects 3008 x 1692
-func testStreamSizes() {
-    let panel = PixelSize(width: 5120, height: 2880)
-    XCTAssertEqual(StreamSize.toSend(drawn: .init(width: 3200, height: 1800), panel: panel), .init(width: 3200, height: 1800))
-    XCTAssertEqual(StreamSize.toSend(drawn: .init(width: 5760, height: 3240), panel: panel), panel)
-    XCTAssertEqual(StreamSize.toSend(drawn: .init(width: 6400, height: 3600), panel: panel), panel)
-    XCTAssertEqual(StreamSize.toSend(drawn: .init(width: 6016, height: 3384), panel: panel), panel)
-    XCTAssertEqual(StreamSize.place(.init(width: 1600, height: 1200), on: panel), .init(x: 640, y: 0, width: 3840, height: 2880))
-}
-func testGrownRectStaysInside()                 // (0, 10, 5, 5) grown by 2 within 100 x 100: (0, 8, 7, 9)
-func testGridForLargerText()                    // 3200 x 1800: 50 x 29 tiles, and the last row is 8 pixels high
-```
-
-`retina(w, h)` is a `ShownSize` with twice as many pixels as points, `plain` one with the same number, and `settledAtDefault()` the policy after the first test.
-
-- [ ] **Step 2:** Run `swift test --package-path CableCore --filter "DisplaySizePolicyTests|StreamSizeTests"`, expected to fail to compile. Implement, then run again, expected to pass.
-- [ ] **Step 3:** `DisplaySizeWatcher`: on `CGDisplayRegisterReconfigurationCallback`, and once a second during the 5 seconds after a disturbance, read `CGDisplayCopyDisplayMode` of the virtual display and pass it to the policy. Pass `disturbed` when the display is created, on `screensDidWake`, and when the set of screens or their mirroring changes. Carry out `select` with `VirtualDisplay.select`, and keep `save` in `UserDefaults` under the iMac's public key.
-- [ ] **Step 4:** On `capture`, `ScreenCapture.setSize` updates the running stream with `updateConfiguration`. It drops every frame until one arrives with the new size, and treats that one as changed everywhere, because WebRTC's authors found that the change list is wrong right after a new configuration. `StreamSender` then makes a new `TileGrid` and `TileComparer`, calls `FramePacer.reset(all:)` and sends a keyframe. If no frame comes within half a second, as on a still screen, restart the stream.
-- [ ] **Step 5:** While macOS shrinks the picture, map the changed areas to the sent size and grow each by 2 pixels, because shrinking spreads a change to its neighbors. Extend `--capture-test` to all five sizes and print the raw rectangles next to `contentRect` and `contentScale`, since it isn't clear which size they refer to.
-- [ ] **Step 6:** Receiver: a keyframe with a new size gets new textures and a new format map, and the old picture stays on screen until that keyframe is complete. Refuse a packet that is larger than the panel, or that has a new size without being a keyframe. Draw 1:1 with nearest sampling when picture and panel are equal, and with a bicubic shader otherwise. `drawableSize` stays the panel's size. Fill what `place` leaves free with black.
-- [ ] **Step 7:** Check each on the real Macs and record it in `docs/measurements.md`:
-  - System Settings on the sending Mac shows the sizes for iMac. Write down whether as a row or a list, and which one it calls Default. Pick each one ten times, in any order. Expected: the new picture is complete within 1 second, with no black screen and no reconnect. Lendlight never changes the pick back.
-  - The MacBook's own size and the windows on it don't change. Windows on the iMac may move, as with any monitor.
-  - Pick More Space, then disconnect and reconnect, pull the cable for 15 seconds, sleep and wake, and restart the Mac. Expected: More Space is back each time, within 5 seconds of the picture.
-  - Pick a 4:3 size from the list of all resolutions. Expected: black bars left and right, and nothing is stretched.
-  - `--verify` prints only `match` at every size, also in the minute after a change.
-  - Put a page of small text side by side: Lendlight at a size, and a photo of the iMac's own desktop at the same size. Expected: about as sharp. If the two larger sizes look worse, note it for open question 19.
-  - At every size, repeat the scrolling and motion checks of Task 7 and the GPU measurement of gate 2. The two smaller sizes must meet the targets. For the two larger ones, record frame rate and GPU use next to TargetBridge's from gate 2.
-  - On the mini with no other screen, change the size from the iMac itself.
-- [ ] **Step 8:** Describe in `docs/PROTOCOL.md` when a picture may change size. Commit: `git commit -am "Follow sizes picked in System Settings"`
+## Milestone 8: final checks
 
 ### Task 15: Final checks
 
@@ -984,37 +1034,27 @@ func testGridForLargerText()                    // 3200 x 1800: 50 x 29 tiles, a
 - [ ] **Step 5:** Eight-hour run with `--verify` on. Expected: only `match`, no steady growth in memory in either app, and the same delay at the end as at the start. Then one hour of controlling the iMac with the display off, with the same expectations for memory and input delay.
 - [ ] **Step 6:** Repeat the checks of Tasks 6 to 14 on the other Mac, so both the MacBook and the mini are covered. On the mini, also check it with no monitor attached: restart, log in by typing the password unseen, and the desktop appears on the iMac within 15 seconds without a click.
 - [ ] **Step 7:** Fill in every target from the spec's "How we'll know it works" table with the measured value and pass or fail, one column per Mac.
-- [ ] **Step 8:** Complete `README.md`: install, permissions (including Accessibility on the sending Mac for the brightness keys and input sharing, its new name and warnings from macOS 27.3, and Accessibility on the iMac for input sharing only), how brightness behaves on each Mac, how to switch the keyboard and trackpad and get them back, which gestures work, turning off Universal Control, the typing method to set on the iMac, the monthly Screen Recording prompt, where the login screen shows on each Mac, the closed-lid result, the display sizes with their measured speed and GPU use, extra battery use, and protected video showing black. Commit.
+- [ ] **Step 8:** Complete `README.md`: install, permissions (including Accessibility on the sending Mac for the brightness keys and input sharing, its new name and warnings from macOS 27.3, and Accessibility on the iMac for input sharing only), how brightness behaves on each Mac, how to switch the keyboard and trackpad and get them back, which gestures work, turning off Universal Control, the typing method to set on the iMac, the monthly Screen Recording prompt, where the login screen shows on each Mac, the closed-lid result, the display sizes that stayed with their measured speed and GPU use, extra battery use, and protected video showing black. Remove the Team ID and the iMac's address from `docs/measurements.md` before the repository becomes public; they stay in the git history, so tell Tuan before that happens. Commit.
 
 ---
 
 ## How to start
 
-Clone the `lendlight` repository, which already holds this plan and the design. It is private for now. Make it public before the building starts, so that automated Mac tests are free. Use a Mac with Xcode if you can. Without one, Claude Code can still write the shared code and let GitHub's Macs run the tests.
+The design and this plan were reviewed together on December 28, 2026. Work through one milestone at a time, and start a new session for each, so it begins with a clear head. The superpowers plugin must be installed in Claude Code. Say:
 
-The superpowers plugin must be installed in Claude Code. Work in separate sessions, so each starts with a clear head.
+> Use superpowers:subagent-driven-development to carry out docs/superpowers/plans/2026-12-27-lendlight-plan.md, Milestone 1 only. Read the design in docs/superpowers/specs first. Stop at Gate 1 and show me the numbers.
 
-**Session 1, deeper design.** Say:
+Repeat for each milestone in the order above. Stop at every gate.
 
-> Use superpowers:brainstorming. Read docs/superpowers/specs/2026-12-27-lendlight-design.md and docs/superpowers/plans/2026-12-27-lendlight-plan.md. The scope, name and GPL-3.0 licence are decided. Challenge the technical design and the open questions at the end of the plan, one at a time, and recommend an answer for each. Update the design file when I approve. Write no code.
+## Open questions
 
-**Session 2, final plan.** Say:
-
-> Use superpowers:writing-plans. Update docs/superpowers/plans/2026-12-27-lendlight-plan.md to match the approved design. Keep both gates and the list of work that needs the real Macs.
-
-**Session 3 and later, building.** Say:
-
-> Use superpowers:subagent-driven-development to carry out docs/superpowers/plans/2026-12-27-lendlight-plan.md, Milestone 1 only. Stop at Gate 1 and show me the numbers.
-
-Repeat for each milestone, and stop at Gate 2 too. With no Macs at hand for testing, replace "Milestone 1 only" with "only the work listed for no Macs at hand", and ask for a list of what is still untested.
-
-## Open questions for the deeper design
+Each is answered by the task that meets it. Question 13 is settled: sharing stays in version 1 in full.
 
 1. **Change list:** does ScreenCaptureKit report tight changed areas on a virtual display, or must every frame be compared?
 2. **Switching formats:** how long does the change between full and reduced color take, and does it drop frames? The other choice is two capture streams.
 3. **P3 color:** can the virtual display carry the iMac's P3 range? If not, is standard color good enough?
 4. **Cursor:** should the pointer be sent separately, so it stays quick when the link is full?
-5. **Network:** is one TCP connection enough for 11 Gbit/s, or are several needed?
+5. **Network:** is one TCP connection enough for 11 Gbit/s, or are several needed? Task 3 measures one and four.
 6. **GPU cost:** how much of TargetBridge's load is encoding, and how much is drawing the desktop? This decides whether Gate 2 can pass.
 7. **Frame timing:** the two Macs' screens refresh at slightly different moments. Show frames at once, or hold one back for smoothness?
 8. **Releases:** sign and notarize the free download with the paid Apple developer account, or ask users to build it or allow it by hand?
@@ -1026,7 +1066,7 @@ Repeat for each milestone, and stop at Gate 2 too. With no Macs at hand for test
 14. **Whole points or finer:** does macOS give the app the trackpad's movement in fractions of a point? If only in whole points, which of the three readings in Task 12 step 3 keeps slow movement fine?
 15. **Pointer distance:** points are about a sixth larger on the iMac, and its desktop is wider. Is 1:1 in points right, as planned, or should there be a speed setting for the iMac?
 16. **Gestures on two macOS versions:** the MacBook may run macOS 27 while the iMac stays on 15. Can a swipe read on one be rebuilt for the other?
-17. **Order:** Tasks 12 and 13 don't depend on the cable's speed or the GPU. If a gate fails, should they go ahead on their own?
+17. **If a gate fails:** Tasks 12 and 13 don't depend on the cable's speed or the GPU. Should they go ahead on their own?
 18. **Which size is called Default:** macOS may mark another size than 2560 x 1440 as Default for a virtual display. Does that matter if everything else works?
 19. **Who shrinks the larger sizes:** macOS does it while capturing, as planned. If that looks worse than on a real iMac, should the Mac send the whole drawn picture and let the iMac shrink it? That takes 1.3 to 1.6 times as much of the cable.
 20. **More Space on a basic M1:** if 3200 x 1800 isn't possible there, is 3008 x 1692 a good largest size?
