@@ -10,6 +10,8 @@ if arguments.contains("--display-test") {
     // An optional size follows, such as 2048x1152. Without one, all of them are tested.
     let size = arguments.dropFirst(flag + 1).first
     runTest(within: 120) { await captureTest(size: size) }
+} else if arguments.contains("--brightness-test") {
+    runTest(within: 75) { await brightnessTest() }
 }
 
 setvbuf(stdout, nil, _IOLBF, 0)

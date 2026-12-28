@@ -12,6 +12,18 @@ if !ReceiverApp.isTest(arguments) {
     ReceiverApp.main()
 }
 
+if arguments.contains("--brightness-test") {
+    var seconds = 30.0
+    if let flag = arguments.firstIndex(of: "--seconds") {
+        guard let given = arguments.dropFirst(flag + 1).first.flatMap(Double.init), given > 0, given.isFinite else {
+            print("--seconds needs a number")
+            exit(2)
+        }
+        seconds = given
+    }
+    runBrightnessTest(watching: seconds)
+}
+
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
 

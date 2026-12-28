@@ -8,7 +8,7 @@ struct ReceiverApp: App {
 
     /// These flags are for tests, without the menu and the window.
     nonisolated static func isTest(_ arguments: [String]) -> Bool {
-        arguments.contains("--loopback") || arguments.contains("--window")
+        ["--loopback", "--window", "--brightness-test"].contains { arguments.contains($0) }
     }
 
     var body: some Scene {
