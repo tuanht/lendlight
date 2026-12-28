@@ -40,3 +40,22 @@ Measured with `linktest run --seconds 30` in a Release build, over `bridge0` wit
 - **Full color:** a whole 5K frame is 354 Mbit, so 60 a second need 21.2 Gbit/s. The cable reaches that only just, without room to spare. Reduced color for full-screen motion is still needed.
 - **"Network is down":** Network.framework on the iMac reports this each time a from-iMac test closes its connections. Neither Mac logged a lost link, so an app must not take this error alone as a pulled cable.
 - **Firewall:** the iMac's firewall drops connections to a program without a code signature, even one that is allowed in its list ("Designated requirement not obtained for flow"). An unsigned build has no signature for Intel. `codesign -s - -i dev.lendlight.linktest` on a copy of `linktest` fixed it, and the iMac allows that program.
+
+## Virtual display
+
+Measured on December 28, 2026 on the MacBook with macOS 27.0.1, with a signed Release build of Sender.
+
+- **Properties of `CGVirtualDisplayDescriptor`:** `displayInfo` (read-only), `vendorID`, `productID`, `serialNumber`, `serialNum`, `name`, `sizeInMillimeters`, `maxPixelsWide`, `maxPixelsHigh`, `redPrimary`, `greenPrimary`, `bluePrimary`, `whitePoint`, `queue`, `terminationHandler`.
+- **Color:** the primaries and the white point exist. Sender sets Display P3, and the system log shows that macOS takes the values.
+- **`Sender --display-test`:** PASS, four runs in a row, three of them started with `open`.
+
+| Step | Result |
+|---|---|
+| Offered as Retina sizes | 1600 x 900, 2048 x 1152, 2560 x 1440, 2880 x 1620, 3200 x 1800 |
+| After creation | 2560 x 1440 points, 5120 x 2880 pixels, 60 Hz, not mirrored |
+| Select 2048 x 1152 | 2048 x 1152 points, 4096 x 2304 pixels, not mirrored |
+| Select 2560 x 1440 | 2560 x 1440 points, 5120 x 2880 pixels, not mirrored |
+| Release while the app runs | The screen disappears after 0.10 to 0.13 seconds. No helper process is needed |
+
+- **The built-in screen** kept its size, its place and its role as main screen.
+- **Main thread:** an app learns of a new screen's sizes only while its main run loop is free. When the waiting code ran on the main thread, one of two starts found no sizes at all, even with a nested run loop. `VirtualDisplay` is therefore created and changed on another thread.

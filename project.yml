@@ -24,6 +24,7 @@ targets:
       base:
         ARCHS: arm64
         PRODUCT_BUNDLE_IDENTIFIER: dev.lendlight.sender
+        SWIFT_OBJC_BRIDGING_HEADER: Sender/Sender-Bridging-Header.h
     info:
       path: Sender/Info.plist
       properties:
