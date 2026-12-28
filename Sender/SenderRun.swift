@@ -64,6 +64,7 @@ final class SenderRun: @unchecked Sendable {
     private var timer: DispatchSourceTimer?
     private var wakeObserver: NSObjectProtocol?
     private var screen = MacScreen()
+    private var sleepCheck = SleepCheck()
     private let lockedDisplay = PowerAssertion(.display, reason: "Lendlight shows the lock screen on the iMac")
     private var lastReport = ""
 
@@ -93,7 +94,7 @@ final class SenderRun: @unchecked Sendable {
             }
         }
         wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
-            forName: NSWorkspace.didWakeNotification, object: nil, queue: nil) { [weak self] _ in self?.handle(.woke) }
+            forName: NSWorkspace.didWakeNotification, object: nil, queue: nil) { [weak self] _ in self?.onQueue { $0.macWoke() } }
         power.onEvent = { [weak self] in self?.screenChanged($0) }
         power.start()
         onQueue { run in
@@ -205,7 +206,8 @@ final class SenderRun: @unchecked Sendable {
         switch mode {
         case .display:
             status.picture = .on
-            picture.show(on: channel)
+            // The policy has already ended the pause.
+            picture.show(on: channel, screen: currentScreen())
         // Control of the iMac comes later, and nothing asks for `input` until then.
         case .idle, .input:
             picture.showNothing(on: channel)
@@ -234,29 +236,48 @@ final class SenderRun: @unchecked Sendable {
 
     private func follow(_ event: MacScreen.Event) {
         log("this Mac: \(event)")
-        screen.handle(event, at: Self.seconds)
+        let time = Self.seconds
+        screen.handle(event, at: time)
         switch event {
         case .slept:
+            sleepCheck.reported(isAsleep: true, at: time)
             // No frame may follow the news.
             picture.displaySlept()
             reportScreen()
         case .woke:
+            sleepCheck.reported(isAsleep: false, at: time)
             // The iMac's screen needs a moment to wake, so tell it first.
             reportScreen()
             checkCapture()
             picture.displayWoke()
             apply(.woke)
+        case .unlocked:
+            if sleepCheck.isWokenByUnlocking { follow(.woke) }
         default:
             break
         }
     }
 
+    private func macWoke() {
+        if sleepCheck.isWokenWithTheMac(VirtualDisplay.sleepState) { follow(.woke) } else { apply(.woke) }
+    }
+
+    /// Makes up for a report that macOS left out. Call it about once a second.
+    private func checkSleep() {
+        guard sleepCheck.looked(at: VirtualDisplay.sleepState, time: Self.seconds) else { return }
+        log("macOS left out a report")
+        follow(sleepCheck.isAsleep ? .woke : .slept)
+    }
+
+    private func currentScreen() -> ScreenStatus {
+        screen.handle(.connection(isOpen: channel != nil, isPaused: policy.isPaused, picture: status.picture), at: Self.seconds)
+        return screen.status
+    }
+
     /// Call it when anything may have changed, and once a second, because the time of the lock screen runs out.
     private func reportScreen() {
-        let time = Self.seconds
-        screen.handle(.connection(isOpen: channel != nil, isPaused: policy.isPaused, picture: status.picture), at: time)
-        picture.report(screen.status)
-        if let rest = screen.timeToStayAwake(at: time) { lockedDisplay.hold(for: rest) } else { lockedDisplay.release() }
+        picture.report(currentScreen())
+        if let rest = screen.timeToStayAwake(at: Self.seconds) { lockedDisplay.hold(for: rest) } else { lockedDisplay.release() }
     }
 
     // MARK: Looking for the iMac, on `queue`
@@ -267,6 +288,7 @@ final class SenderRun: @unchecked Sendable {
 
     private func look() {
         guard !isStopping else { return }
+        checkSleep()
         perform(policy.handle(.otherScreens(present: VirtualDisplay.hasOtherScreen)))
         if !isCaptureAllowed { checkCapture() }
         defer { publish() }

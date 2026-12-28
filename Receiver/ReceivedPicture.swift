@@ -14,11 +14,8 @@ final class ReceivedPicture: @unchecked Sendable {
 
     private let smallWindow: Bool
 
-    /// The Mac's picture is on. Nil until its first `mode`.
-    private var isOn: Bool?
-    var hasMode: Bool { isOn != nil }
-    /// The user hid it, and the Mac doesn't know yet. What it still sends is dropped.
-    private var isHidden = false
+    private var visibility = PictureVisibility()
+    var hasMode: Bool { visibility.isOn != nil }
     private var picture: PictureView?
     private var order = FrameOrder()
     private var lastNumber: UInt32 = 0
@@ -41,18 +38,22 @@ final class ReceivedPicture: @unchecked Sendable {
         switch mode {
         case .display, .idle:
             drop()
-            isOn = mode == .display
-            isHidden = false
+            visibility.macUses(isOn: mode == .display)
         // Only the iMac sends these.
         case .showDisplay, .hideDisplay:
             throw WireError.malformed
         }
     }
 
-    /// Returns the iMac's desktop at once. Tell the Mac as well.
+    /// Returns the iMac's desktop at once. Tell the Mac as well. What it still sends is dropped.
     func hide() {
-        isHidden = true
+        visibility.userHides()
         drop()
+    }
+
+    /// The user wants to see it. Tell the Mac as well, which then starts it.
+    func allow() {
+        visibility.userShows()
     }
 
     /// Takes the picture off the screen and forgets it. The next frame has to be a keyframe again.
@@ -68,8 +69,8 @@ final class ReceivedPicture: @unchecked Sendable {
     }
 
     func show(_ packet: FramePacket) throws {
-        guard isOn == true else { throw WireError.malformed }
-        guard !isHidden else { return }
+        guard visibility.isOn == true else { throw WireError.malformed }
+        guard visibility.isShown else { return }
         try order.accept(packet)
         let picture = try self.picture ?? makePicture()
         self.picture = picture
@@ -82,7 +83,7 @@ final class ReceivedPicture: @unchecked Sendable {
     }
 
     func compare(with expected: PictureChecksum) throws {
-        guard !isHidden else { return }
+        guard visibility.isOn != true || visibility.isShown else { return }
         // The hash belongs to the picture after exactly this frame.
         guard let picture, order.isComplete, expected.number == lastNumber else { throw WireError.malformed }
         let isEqual = picture.checksum() == expected.hash

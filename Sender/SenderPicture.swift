@@ -25,16 +25,16 @@ final class SenderPicture: @unchecked Sendable {
     // Only used on `queue`.
     private var display: VirtualDisplay?
     private var pattern: PatternWindow?
-    /// The connection that has the picture, or was last told that it gets none.
+    /// The connection that has the picture, or gets none.
     private var channel: SenderChannel?
     private var stream: StreamSender?
-    /// `channel` was told that the picture follows. There is no `stream` while the display sleeps.
-    private var isOn = false
+    /// What `channel` was told. There is no `stream` while the display sleeps, although the picture is on.
+    private var news = PictureNews()
     private var patience = PicturePatience()
     /// Another try, or another look at a failure.
     private var retry: DispatchWorkItem?
-    /// What the iMac should know about this Mac's screen, and what `channel` was told.
-    private var screen: ScreenStatus?, toldScreen: ScreenStatus?
+    /// Logged since the last start, sleep or wake. A try can fail many times.
+    private var reported: Set<String> = []
     private var removal: DispatchWorkItem?
 
     init(_ options: StreamSender.Options, showsPattern: Bool) {
@@ -42,12 +42,16 @@ final class SenderPicture: @unchecked Sendable {
         self.showsPattern = showsPattern
     }
 
-    /// Shows the picture on the iMac. Does nothing when it is already there.
-    func show(on channel: SenderChannel) {
+    /// Shows the picture on the iMac, which hears of `screen` before. Only that when the picture is already there.
+    func show(on channel: SenderChannel, screen: ScreenStatus) {
         queue.async { [self] in
-            guard !channel.hasEnded, !isOn || self.channel !== channel else { return }
+            guard !channel.hasEnded else { return }
+            use(channel)
+            send(news.report(screen))
+            guard !news.isOn else { return }
             endStream()
             keepDisplay()
+            reported = []
             start(on: channel)
         }
     }
@@ -55,8 +59,7 @@ final class SenderPicture: @unchecked Sendable {
     /// Tells the iMac, once it knows whether there is a picture.
     func report(_ screen: ScreenStatus) {
         queue.async { [self] in
-            self.screen = screen
-            tellScreen()
+            send(news.report(screen))
         }
     }
 
@@ -64,6 +67,7 @@ final class SenderPicture: @unchecked Sendable {
     func displaySlept() {
         queue.async { [self] in
             patience.slept()
+            reported = []
             endStream()
         }
     }
@@ -72,7 +76,8 @@ final class SenderPicture: @unchecked Sendable {
     func displayWoke() {
         queue.async { [self] in
             patience.woke(at: Self.seconds)
-            guard isOn, stream == nil, let channel, !channel.hasEnded else { return }
+            reported = []
+            guard news.isOn, stream == nil, let channel, !channel.hasEnded else { return }
             start(on: channel)
         }
     }
@@ -87,7 +92,7 @@ final class SenderPicture: @unchecked Sendable {
         queue.async { [self] in
             endStream()
             channel = nil
-            isOn = false
+            news.startConnection()
         }
     }
 
@@ -127,24 +132,27 @@ final class SenderPicture: @unchecked Sendable {
     }
 
     private func hide(on channel: SenderChannel) {
-        cancelRetry()
-        guard self.channel !== channel || isOn else { return }
+        use(channel)
+        guard news.isOn || !news.hasMode else { return cancelRetry() }
         endStream()
-        tell(.idle, to: channel)
+        send(news.use(.idle))
     }
 
-    private func tell(_ mode: ModeMessage, to channel: SenderChannel) {
-        if self.channel !== channel { toldScreen = nil }
+    /// `news` is about this connection from now on.
+    private func use(_ channel: SenderChannel) {
+        guard self.channel !== channel else { return }
+        endStream()
         self.channel = channel
-        isOn = mode == .display
-        channel.transmit(Message(type: .mode, payload: mode.encoded()))
-        tellScreen()
+        news.startConnection()
     }
 
-    private func tellScreen() {
-        guard let channel, let screen, screen != toldScreen else { return }
-        toldScreen = screen
-        channel.transmit(Message(type: .status, payload: screen.encoded()))
+    private func send(_ messages: [Message]) {
+        for message in messages { channel?.transmit(message) }
+    }
+
+    /// Repeats nothing, so that many tries don't fill the log.
+    private func report(_ status: String) {
+        if reported.insert(status).inserted { log(status) }
     }
 
     /// The clock of `patience`.
@@ -152,11 +160,11 @@ final class SenderPicture: @unchecked Sendable {
 
     private func start(on channel: SenderChannel) {
         // macOS creates and captures no display then.
-        guard !patience.isAsleep else { return tell(.display, to: channel) }
+        guard !patience.isAsleep else { return send(news.use(.display)) }
         guard prepareDisplay(), let display else { return failed(on: channel) }
         // Creating the display takes a while.
         guard !channel.hasEnded else { return }
-        tell(.display, to: channel)
+        send(news.use(.display))
         let stream = StreamSender(channel, display: display.displayID, options: options)
         stream.onCaptureEnd = { [weak self, weak stream] error in
             self?.queue.async { if let stream { self?.captureEnded(error, of: stream) } }
@@ -174,9 +182,9 @@ final class SenderPicture: @unchecked Sendable {
             onProblem?(.failed)
             return
         }
-        log("no picture for now: \(answer)")
+        report("no picture for now: \(answer)")
         endStream()
-        if !isOn || self.channel !== channel { tell(.display, to: channel) }
+        if !news.isOn { send(news.use(.display)) }
         switch answer {
         case .tryAgain(let time): later(time) { $0.start(on: channel) }
         case .lookAgain(let time): later(time) { $0.failed(on: channel, hasWaited: true) }
@@ -204,7 +212,7 @@ final class SenderPicture: @unchecked Sendable {
 
     private func captureEnded(_ error: Error, of stream: StreamSender) {
         guard stream === self.stream, let channel else { return }
-        log("macOS ended the capture: \(error)")
+        report("macOS ended the capture: \(error)")
         if (error as? SCStreamError)?.code == .userStopped {
             hide(on: channel)
             onProblem?(.stoppedByUser)
@@ -223,7 +231,7 @@ final class SenderPicture: @unchecked Sendable {
         if display == nil {
             display = VirtualDisplay(name: "iMac", serial: Self.serial)
             guard let display else {
-                log("macOS did not create the virtual display")
+                report("macOS did not create the virtual display")
                 return false
             }
             log("virtual display \(display.displayID) created")
@@ -241,7 +249,7 @@ final class SenderPicture: @unchecked Sendable {
 
     private func removeDisplay() {
         // The capture would otherwise fail, and the iMac would keep the last picture meanwhile.
-        if isOn, let channel { hide(on: channel) }
+        if news.isOn, let channel { hide(on: channel) }
         closePattern()
         guard let id = display?.displayID else { return }
         display = nil

@@ -95,9 +95,27 @@ final class IMacScreenTests: XCTestCase {
         XCTAssertEqual(screen.handle(.status(.active), at: 21), .wake)
         XCTAssertNil(screen.handle(.status(.asleep), at: 22))
         XCTAssertFalse(screen.staysAwake)
-        XCTAssertNil(screen.handle(.tick, at: 29))
-        XCTAssertEqual(screen.handle(.tick, at: 30), .sleep, "a late one still happens")
-        XCTAssertNil(screen.handle(.tick, at: 50))
+        for time in 23 ..< 50 { XCTAssertNil(screen.handle(.tick, at: Double(time)), "somebody may use the iMac by now") }
+    }
+
+    func testAShortDelayStillSleeps() {
+        var screen = shown()
+        _ = screen.handle(.status(.asleep), at: 20)
+        _ = screen.handle(.status(.active), at: 21)
+        XCTAssertNil(screen.handle(.status(.asleep), at: 28.5))
+        XCTAssertNil(screen.handle(.tick, at: 29.5))
+        XCTAssertEqual(screen.handle(.tick, at: 30.5), .sleep)
+    }
+
+    /// The iMac's user asked for the picture of a Mac that sleeps.
+    func testAsleepWhileOffThenOnLeavesTheScreenAlone() {
+        var screen = shown()
+        _ = screen.handle(.display(isOn: false), at: 20)
+        XCTAssertNil(screen.handle(.status(.asleep), at: 40))
+        XCTAssertNil(screen.handle(.display(isOn: true), at: 40))
+        XCTAssertNil(screen.handle(.tick, at: 41))
+        XCTAssertFalse(screen.staysAwake)
+        XCTAssertEqual(screen.handle(.status(.active), at: 50), .wake)
     }
 
     func testALateSleepIsCalledOff() {
@@ -105,9 +123,9 @@ final class IMacScreenTests: XCTestCase {
             var screen = shown()
             _ = screen.handle(.status(.asleep), at: 20)
             _ = screen.handle(.status(.active), at: 21)
-            XCTAssertNil(screen.handle(.status(.asleep), at: 22))
-            XCTAssertNotEqual(screen.handle(event, at: 23), .sleep)
-            XCTAssertNotEqual(screen.handle(.tick, at: 40), .sleep, "\(event)")
+            XCTAssertNil(screen.handle(.status(.asleep), at: 28.5))
+            XCTAssertNotEqual(screen.handle(event, at: 29), .sleep)
+            XCTAssertNotEqual(screen.handle(.tick, at: 30.2), .sleep, "\(event)")
         }
     }
 

@@ -286,7 +286,8 @@ A JSON object in UTF-8 with one key, `kind`. Readers ignore other keys.
   before the next `idle`.
 - The receiver shows the picture once the first keyframe after `display` is complete, and hides it at `idle`.
 - After `hideDisplay`, the receiver hides the picture at once and drops the frames that still arrive, without an `ack`. The
-  sender then sends `idle`, or closes the connection and doesn't connect again until its user clicks.
+  sender then sends `idle`, or closes the connection and doesn't connect again until its user clicks. A `display` that was
+  sent before that shows nothing, unless the receiver's user has asked for the picture again.
 - After `idle`, an `ack` for an earlier frame can still arrive.
 - The sender may send `display` again without an `idle` in between. The picture then starts again.
 - Another `kind`, one that comes from the wrong side, a payload above 4096 bytes, a `frame` at the wrong time, or a
@@ -351,9 +352,13 @@ After the 4 bytes, a JSON object in UTF-8 with one key, `screen`. Readers ignore
 - All of it holds only between `display` and `idle`, except for `noPicture`. While the receiver shows its own desktop, its screen
   belongs to its own user.
 - After its user disconnected the display, the sender reports `active`, whatever its screen does.
-- At `asleep`, the connection and the mode stay. After waking, the sender sends `active` or `locked`, then `display` again, and
+- At `asleep`, the connection and the mode stay. The receiver drops the picture 1 second later. After waking, the sender sends `active` or `locked`, then `display` again, and
   the picture starts with a keyframe.
 - Only a change from `active` or `locked` to `asleep` sends the receiver's screen to sleep. A connection that starts with
   `asleep` doesn't, because somebody may be using the receiver meanwhile.
-- The receiver sends its screen to sleep at most once in 10 seconds. A later `asleep` waits until then, if it still holds.
+- When the receiver shows its own desktop, a new status goes out before `display`, so that a sender that sleeps isn't taken
+  for one that falls asleep.
+- The receiver sends its screen to sleep at most once in 10 seconds. An `asleep` that would have to wait longer than 2 seconds
+  for that only lets the screen sleep by itself.
+- Repeated wakes without a sleep between them are limited to one in 10 seconds. A wake after a sleep never waits for that.
 - Another value of `screen`, or this kind from the receiver, closes the connection.

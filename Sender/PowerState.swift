@@ -28,7 +28,7 @@ final class PowerState: NSObject {
 
         reportPower()
         if (CGSessionCopyCurrentDictionary() as? [String: Any])?["CGSSessionScreenIsLocked"] as? Bool == true { locked() }
-        if CGDisplayIsAsleep(CGMainDisplayID()) != 0 { slept() }
+        if VirtualDisplay.sleepState == .real(areAsleep: true) { slept() }
     }
 
     /// Call it on the main thread.

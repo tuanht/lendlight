@@ -29,12 +29,13 @@ final class StreamReceiver {
     private var published: Status?
     private var declined = DeclinedKeys()
     private var screen = IMacScreen()
-    private let power = ScreenPower()
+    private let power: ScreenPower
     fileprivate private(set) var credentials: Credentials
 
     init(credentials: Credentials, loopback: Bool, smallWindow: Bool) {
         self.credentials = credentials
         self.smallWindow = smallWindow
+        power = ScreenPower(queue: queue)
         listener = CableListener(id: Identity.id(of: credentials.identity.publicKey), loopback: loopback, queue: queue)
     }
 
@@ -164,6 +165,8 @@ private final class ReceiverSession {
     private var peer: Peer?
     private var display = ConnectedMac.Display.unknown
     private var screen: ScreenStatus?
+    /// `picture` has the same on `work`.
+    private var visibility = PictureVisibility()
     private var waiting = 0
     private var isReading = false
     private var hasEnded = false
@@ -252,7 +255,11 @@ private final class ReceiverSession {
         // Doesn't wait for the Mac, so nobody gets stuck behind the picture.
         if mode == .hideDisplay {
             work.async { self.picture.hide() }
+            visibility.userHides()
             receiver?.follow(.display(isOn: false))
+        } else {
+            work.async { self.picture.allow() }
+            visibility.userShows()
         }
         send(Message(type: .mode, payload: mode.encoded()))
     }
@@ -364,7 +371,8 @@ private final class ReceiverSession {
                 guard !hasEnded, leaving == nil else { return }
                 log("the Mac's display is \(mode == .display ? "on" : "off")")
                 display = mode == .display ? .on : .off
-                receiver?.follow(.display(isOn: mode == .display))
+                visibility.macUses(isOn: mode == .display)
+                receiver?.follow(.display(isOn: visibility.isShown))
                 receiver?.update()
             }
         case .heartbeat:

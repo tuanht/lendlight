@@ -19,11 +19,14 @@ public struct IMacScreen: Sendable {
 
     /// Between two sleeps, and between two wakes without a sleep in between.
     private static let pause: TimeInterval = 10
+    /// After that, the iMac's user may already work on the desktop.
+    private static let latestSleep: TimeInterval = 2
 
     private var isOn = false
     private var status: ScreenStatus?
     /// What the Mac wants and didn't get yet.
     private var due: Action?
+    private var dueSince: TimeInterval = 0
     /// Sent to sleep and not woken since.
     private var isDark = false
     private var lastSleep = -TimeInterval.infinity, lastWake = -TimeInterval.infinity
@@ -44,7 +47,8 @@ public struct IMacScreen: Sendable {
         if staysAwake != wasAwake {
             // Only a Mac that goes to sleep takes the screen along, not one that connects asleep.
             due = staysAwake ? .wake : isOn && status == .asleep ? .sleep : nil
-        } else if !isOn || status == .noPicture {
+            dueSince = time
+        } else if !isOn || status == .noPicture || due == .sleep && time - dueSince > Self.latestSleep {
             due = nil
         }
         return takeDue(at: time)

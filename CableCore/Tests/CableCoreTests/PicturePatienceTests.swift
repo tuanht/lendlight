@@ -30,11 +30,19 @@ final class PicturePatienceTests: XCTestCase {
         XCTAssertEqual(patience.failed(at: 101, displaySleeps: false, hasWaited: true), .waitForWaking)
     }
 
-    /// Without a report of the sleep, there may be none of the waking either.
-    func testADisplayThatSleepsWithoutAReportIsTriedAgain() {
-        let patience = PicturePatience()
-        for hasWaited in [false, true] {
-            XCTAssertEqual(patience.failed(at: 100, displaySleeps: true, hasWaited: hasWaited), .tryAgain(after: 1))
+    /// `SleepCheck` notices most missing reports. Without a real display it can't.
+    func testADisplayThatSleepsWithoutAReportIsTriedForTenSeconds() {
+        var patience = PicturePatience()
+        for time in stride(from: 100.0, to: 110, by: 1) {
+            XCTAssertEqual(patience.failed(at: time, displaySleeps: true, hasWaited: false), .tryAgain(after: 1))
         }
+        XCTAssertEqual(patience.failed(at: 110, displaySleeps: true, hasWaited: false), .giveUp)
+        XCTAssertEqual(patience.failed(at: 111, displaySleeps: true, hasWaited: false), .tryAgain(after: 1), "after a click")
+    }
+
+    func testAFailureLongAfterAnotherStartsAgain() {
+        var patience = PicturePatience()
+        _ = patience.failed(at: 100, displaySleeps: true, hasWaited: false)
+        XCTAssertEqual(patience.failed(at: 500, displaySleeps: true, hasWaited: false), .tryAgain(after: 1))
     }
 }

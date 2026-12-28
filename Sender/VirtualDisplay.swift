@@ -23,6 +23,13 @@ final class VirtualDisplay {
     /// Whether this Mac has a screen that isn't a virtual display of Lendlight.
     static var hasOtherScreen: Bool { onlineDisplays().contains { !isOwn($0) } }
 
+    /// What macOS says about the displays now, to compare it with its reports.
+    static var sleepState: SleepCheck.Displays {
+        let displays = onlineDisplays().map { (isOwn: isOwn($0), isAsleep: CGDisplayIsAsleep($0) != 0) }
+        return SleepCheck.Displays(real: displays.filter { !$0.isOwn }.map(\.isAsleep),
+                                   own: displays.filter(\.isOwn).map(\.isAsleep))
+    }
+
     /// The size of the virtual display that exists now.
     static var presentSize: DisplaySize? {
         onlineDisplays().first(where: isOwn).flatMap(CGDisplayCopyDisplayMode)
