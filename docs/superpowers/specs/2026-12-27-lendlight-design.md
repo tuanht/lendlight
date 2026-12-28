@@ -2,11 +2,12 @@
 
 Dec 27, 2026 · @Tuan Ha
 
-Lendlight is a pair of small Mac apps that turn the 2019 iMac 5K into a screen for the M1 MacBook Pro or the M1 Mac mini over one Thunderbolt cable. Below, “the Mac” means whichever of those two is sending the picture. The picture skips video encoding, and the brightness keys work on the iMac too. With the picture off, the Mac’s keyboard and trackpad can control the iMac’s own desktop. The design was approved on December 27, 2026. The brightness and the keyboard and trackpad sections were added on December 28, and their details are proposals. Nothing is built yet.
+Lendlight is a pair of small Mac apps that turn the 2019 iMac 5K into a screen for the M1 MacBook Pro or the M1 Mac mini over one Thunderbolt cable. Below, “the Mac” means whichever of those two is sending the picture. The picture skips video encoding, and the brightness keys work on the iMac too. With the picture off, the Mac’s keyboard and trackpad can control the iMac’s own desktop. The design was approved on December 27, 2026. The sections on brightness, the keyboard and trackpad, and display sizes were added on December 28, and their details are proposals. Nothing is built yet.
 
 ## What version 1 does
 
 - **Screen:** one extended 5K display that adds to the MacBook’s own screen, or is the mini’s only one (5120 × 2880, shown as 2560 × 1440 Retina) at up to 60 fps.
+- **Sizes:** System Settings on the Mac offers the iMac’s own five sizes, from Larger Text to More Space, for the iMac alone.
 - **Color:** full 8-bit color for normal desktop work. Heavy motion may drop to reduced color for a moment.
 - **Discovery:** the iMac appears in the Mac’s menu by itself when the cable is plugged in.
 - **Auto-connect:** after the first approval, the two reconnect without a click.
@@ -53,6 +54,38 @@ Full color at 5K60 does not fit the cable on every frame, which is why only chan
 - **Matching the iMac:** the Mac captures in Display P3 and labels frames that way. The iMac’s own color profile then handles the final step.
 
 Reported speeds for Thunderbolt networking range from about 10 to 20 Gbit/s. Your own cable and Macs must be measured first.
+
+## Display sizes
+
+The iMac gets its own sizes in System Settings on the Mac, as if it were the iMac’s own screen. You open **Displays**, click **iMac**, and choose from a row between Larger Text and More Space. The MacBook’s size doesn’t change.
+
+These are the five sizes of a 27-inch iMac 5K:
+
+| Size | macOS draws | Sent over the cable | On the iMac |
+| --- | --- | --- | --- |
+| 1600 × 900 (Larger Text) | 3200 × 1800, 0.4 times the default’s work | As drawn | Enlarged 1.6 times, the softest |
+| 2048 × 1152 | 4096 × 2304, 0.6 times | As drawn | Enlarged 1.25 times, a little soft |
+| **2560 × 1440 (Default)** | 5120 × 2880 | As drawn | Every pixel exact |
+| 2880 × 1620 | 5760 × 3240, 1.3 times | Shrunk to 5120 × 2880 | A little soft |
+| 3200 × 1800 (More Space) | 6400 × 3600, 1.6 times | Shrunk to 5120 × 2880 | A little soft |
+
+- **Who scales:** for the two smaller sizes, the iMac’s GPU enlarges the picture, so the Mac and the cable do less than at the default. For the two larger ones, macOS shrinks it while capturing. The cable carries no more than at the default, but the Mac draws more.
+- **Changing the size:** the old picture stays until the new one is complete, within about a second. Nothing reconnects.
+- **Remembered:** the app keeps your choice for this iMac and puts it back after a reconnect or a restart. At any other time, what you pick in System Settings counts.
+- **Other sizes:** macOS can list more of them under its option to show all resolutions. They work, with black bars if the shape differs, but aren’t remembered.
+- **The iMac’s own desktop:** its size is a separate setting on the iMac. Leave it at Default, or the picture is scaled a second time.
+
+### What can’t match a built-in screen
+
+- **Listed as a separate screen:** it appears as “iMac”, not as “Built-in Display”. I found no way for an app to mark a virtual screen as built in.
+- **Not Apple’s identity:** the app doesn’t give the screen an Apple display’s identity numbers. That would claim to be Apple hardware, and macOS could apply settings meant for the real one. I found nothing that needs it.
+- **More Space on a basic M1:** BetterDisplay’s guide from 2023 gives a limit of 6144 pixels across for virtual screens on basic M1 and M2 chips. More Space needs 6400. If macOS refuses it, the largest size becomes 3008 × 1692, which fits. The M1 Pro and M1 Max have a higher limit.
+
+### How sure this is
+
+SideScreen, another open-source app, does this for Android screens. Its author found that macOS builds the row from the Retina sizes a screen lists, and that one size alone gives no row. After listing five, they switched seven times in System Settings during a session on macOS 26, with no reconnect. I found no report for a 5K screen or an M1, and no picture of the row.
+
+A short test, `scripts/display-sizes-test.sh`, settles it on the MacBook or the mini, without the iMac or the cable. If the row doesn’t appear but the sizes are in a list, you can still choose them in System Settings. If they can’t be chosen there at all, version 1 keeps the default size. A size menu in Lendlight could then replace it, but that isn’t the same thing, so it would be your decision.
 
 ## Discovery and connecting
 
@@ -200,9 +233,9 @@ The iMac could show the login screen in a later version. An Apple engineer confi
 
 | Part | Runs on | Job |
 | --- | --- | --- |
-| Sender | MacBook Pro or Mac mini, macOS 14 or later | Menu bar app, virtual display, capture, change tiles, connection, reading brightness, catching keys and trackpad movements |
+| Sender | MacBook Pro or Mac mini, macOS 14 or later | Menu bar app, virtual display and its sizes, capture, change tiles, connection, reading brightness, catching keys and trackpad movements |
 | Receiver | iMac, macOS 13 or later | Announces itself, approves the Mac, draws the full-screen picture, sets the iMac’s brightness, plays keys and movements |
-| Shared code | Both | Message format, tile packing, approval keys, and the rules for reconnecting, brightness and input |
+| Shared code | Both | Message format, tile packing, approval keys, and the rules for reconnecting, brightness, input and display sizes |
 | Link test | Both | Command-line tool for speed and delay, kept for troubleshooting |
 
 Version 1 is all Swift, in one Xcode project, using Apple’s frameworks only. The message format is written down separately and holds nothing Mac-only, so a Linux sender can use the same iMac app later.
@@ -215,6 +248,7 @@ Version 1 is all Swift, in one Xcode project, using Apple’s frameworks only. T
 4. **Daily use:** discovery, approval, auto-connect, lock, sleep and the menu bar app.
 5. **Brightness:** the keys, then following the MacBook. It starts with a short test on the real Macs, because it relies on private Apple functions.
 6. **Keyboard and trackpad:** first a test of movement and scrolling on both Macs, then switching between them, then the gestures.
+7. **Display sizes:** following a size picked in System Settings, and scaling the picture. Its test script can run on the MacBook at any time before this.
 
 Steps 1 and 2 are the real test of the idea, and they come before any polish.
 
@@ -224,11 +258,11 @@ These targets are proposals to adjust after step 2. Version 1 is ready only when
 
 | Check | Target |
 | --- | --- |
-| Still picture | Every pixel received equals the pixel captured |
+| Still picture | Every pixel received equals the pixel captured. At the two larger sizes, that is after macOS has shrunk it |
 | Normal desktop work | 55 fps or more while scrolling a full-screen page |
 | Full-screen motion | 55 fps or more at 5K in reduced color, if the link reaches 11 Gbit/s |
 | Delay added | Under 30 ms |
-| Mac’s GPU use | Clearly below TargetBridge in the same test |
+| Mac’s GPU use | Clearly below TargetBridge in the same test, at the default size |
 | Reconnect after cable or wake | Under 5 seconds, 20 times in a row |
 | Long run | 8 hours with no growing memory use or delay |
 | Brightness following, when on | The iMac settles within 2 seconds of a change on the MacBook, with no visible jump or flicker |
@@ -240,6 +274,9 @@ These targets are proposals to adjust after step 2. Version 1 is ready only when
 | Trackpad on screen | During a steady movement, the iMac skips no more refreshes than the MacBook does at 60 Hz |
 | Trackpad by feel | You make the same ten movements on both Macs and notice no difference beyond the two named above |
 | Getting control back | Within half a second of a pulled cable or a crash, 20 times in a row. No key stays stuck on either Mac |
+| Display sizes in System Settings | All five, or four and 3008 × 1692, can be chosen there, and the MacBook’s size never moves |
+| Changing the size | The new picture is complete within 1 second, with no reconnect and no black screen, 20 times in a row |
+| Speed at other sizes | The two smaller sizes meet the default’s targets. For the two larger ones 55 fps is the goal, and the README gives what was measured |
 
 ## Phase 2: Linux sender
 
@@ -272,6 +309,8 @@ Buy neither until version 1 passes its step 2 test.
 - **Permissions:** macOS needs Screen Recording and Local Network approval, plus Accessibility for the brightness keys. Sharing the keyboard and trackpad uses the same Accessibility permission, and adds one on the iMac. From macOS 27.3, Apple calls it System & App Protection Override and shows much stronger warnings before you can allow it. The iMac stays on macOS 15, so only the sending Mac is affected. Sequoia may ask about Screen Recording again each month. Builds need a stable signing certificate, or the permission resets every time.
 - **Trackpad smoothness is unproven:** the method is sound on paper, and other apps use parts of it. Nobody has published measurements on these Macs. If slow movements turn out to arrive only in whole points, precise pointing would feel coarser, and that has to be solved first.
 - **Private gesture events:** pinch and swipes between spaces rely on undocumented Apple events, and macOS 26 and 27 both changed them. A macOS update on the MacBook could break them again. Moving, clicking and scrolling don’t depend on them.
+- **Display sizes are unproven on your Macs:** the row in System Settings, and which size macOS marks as Default, need the test. Another developer reports that a virtual screen can’t be removed after its size was changed, until the app that made it quits. OpenDisplay changes sizes too, so the plan checks this.
+- **Larger sizes cost the Mac more:** More Space makes macOS draw 1.6 times as many pixels. On a basic M1 that may miss 55 fps, or use as much GPU as TargetBridge does at the default.
 - **Protected video:** Netflix and similar services show as black, as in every app of this kind.
 
 ## Decisions made
@@ -282,6 +321,7 @@ Buy neither until version 1 passes its step 2 test.
 4. Let the brightness keys change the screen the pointer is on.
 5. Offer following the MacBook’s automatic brightness as a setting that is off by default. While it follows, the app turns the iMac’s own off, with instructions as the fallback.
 6. Share the keyboard and trackpad while the display is disconnected. Smoothness equal to the MacBook’s is a condition for finishing it.
+7. Offer the iMac’s five sizes in macOS’s own System Settings, for the iMac alone. A size menu in Lendlight is only a fallback.
 
 ## Sources
 
@@ -329,3 +369,13 @@ Buy neither until version 1 passes its step 2 test.
 - [Symless forum: sharing works on a locked Mac, not before login](https://forums.symless.com/topic/6140-doesnt-work-when-os-x-as-guest-is-locked/)
 - [Apple: trackpad gestures](https://support.apple.com/102482)
 - [MacBook Pro screens](https://en.wikipedia.org/wiki/MacBook_Pro_%28Apple_silicon%29): refresh rates and pixel density
+
+- [EveryMac: sizes of the Retina 5K iMac](https://everymac.com/systems/apple/imac/imac-aluminum-tapered-edge-faq/how-to-run-imac-retina-5k-at-full-resolution.html), the five sizes
+- [SideScreen change 63](https://github.com/tranvuongquocdat/SideScreen/pull/63): sizes listed for a virtual screen, and switching between them in System Settings
+- [OpenDisplay issue 542](https://github.com/peetzweg/opendisplay/issues/542): why it puts its own size back every 2 seconds, which Lendlight must not copy
+- [BetterDisplay guide, 2023](https://github.com/waydabber/BetterDisplay/wiki/Fully-scalable-HiDPI-desktop/50692efe336ee1ef20a2f440e11610417f8db22d): the limit on basic M1 and M2 chips
+- [go-macos/virtualdisplay](https://pkg.go.dev/github.com/go-macos/virtualdisplay): how macOS remembers sizes, and the report on removing a virtual screen
+- [iDroid change 2180](https://github.com/tiann/iDroid/pull/2180): how macOS picks a default size from the screen’s width in millimetres
+- [Chromium’s list of the private virtual display functions](https://chromium.googlesource.com/chromium/src/+/d441ddf663e568fe8383d59a31e0dfacb9d9535b/ui/display/mac/test/virtual_display_mac_util.mm), with nothing for a built-in screen
+- [WebRTC’s capture code](https://webrtc.googlesource.com/src//+/ab009c27b4ff22b15f81a2de730f3075bf676cfd/modules/desktop_capture/mac/screen_capturer_sck.mm): following a changed screen size
+- [Apple: ScreenCaptureKit talk](https://developer.apple.com/videos/play/wwdc2022/10155/): scaling, and changing a running capture
