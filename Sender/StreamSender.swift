@@ -208,32 +208,44 @@ final class StreamSender: @unchecked Sendable {
     private func sendNewest() {
         guard !hasEnded, let dirty = takeNewest() else { return }
         let tiles = pacer.offer(dirty: dirty)
+        judge(isHeld: tiles == nil && !dirty.isEmpty, changed: tiles.map(send) ?? 0)
+    }
+
+    /// Call it for each captured frame that `queue` took.
+    private func judge(isHeld: Bool, changed: Int) {
         // Until the first confirmation, the receiver is still opening its window, which says nothing about the link.
-        let isBusy = tiles == nil && !dirty.isEmpty && lastConfirmed > 0
+        let isBusy = isHeld && lastConfirmed > 0
         if isBusy {
             statistics.heldBack += 1
             busy = busy ?? (DispatchTime.now().uptimeNanoseconds, 0)
         } else {
             busy = nil
         }
-        let changed = tiles.map(send) ?? 0
         let fits = Double(changed * Self.fullColorTile * 60) <= 0.8 * linkSpeed
         follow(policy.frameArrived(linkBusy: isBusy, fitsFullColor: fits, at: Self.seconds))
     }
 
     private func confirmed(_ number: UInt32, at time: UInt64) {
         guard number <= lastNumber else { return finish(.lost("it confirmed a frame that was never sent")) }
-        // The held-back tiles are read from `current`, so make that the newest frame first.
-        sendNewest()
         guard !hasEnded else { return }
+        // The held-back tiles are read from `current`, so make that the newest frame first.
+        let dirty = takeNewest()
+        // Without room, this only adds them to the held-back tiles, and the confirmation sends them all.
+        let tiles = dirty.flatMap { pacer.offer(dirty: $0) }
+        var isHeld = tiles == nil && dirty?.isEmpty == false, changed = tiles.map(send) ?? 0
         lastConfirmed = max(lastConfirmed, number)
         while let frame = underWay.first, frame.number <= number {
             underWay.removeFirst()
             statistics.delay.add(from: frame.captured, to: time)
             statistics.wholeDelay.add(from: frame.delivered, to: time)
             busy?.confirmedTiles += frame.tiles
-            if let tiles = pacer.acknowledged() { send(tiles) }
+            if let tiles = pacer.acknowledged() {
+                isHeld = false
+                changed += send(tiles)
+            }
         }
+        // Only now, because a frame that got the place just freed did not have to wait for the link.
+        if dirty != nil { judge(isHeld: isHeld, changed: changed) }
     }
 
     /// Sends those of the tiles that really changed, and returns their number.
