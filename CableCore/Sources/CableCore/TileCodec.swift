@@ -14,6 +14,27 @@ public struct EncodedTile: Equatable, Sendable {
         self.bytes = bytes
         self.isCompressed = isCompressed
     }
+
+    /// Hands over the raw bytes, decompressed if needed. Throws before that unless they are exactly `count`.
+    func withRawBytes(count: Int, _ body: (UnsafeRawPointer) -> Void) throws {
+        try bytes.withUnsafeBytes { bytes in
+            guard let source = bytes.baseAddress else { throw WireError.malformed }
+            guard isCompressed else {
+                guard bytes.count == count else { throw WireError.malformed }
+                return body(source)
+            }
+            // Decompressed aside first, so that bad input never leaves a partly written tile.
+            // The extra byte tells output that is too long from output that fits exactly.
+            try withUnsafeTemporaryAllocation(byteCount: count + 1, alignment: 16) { raw in
+                let size = compression_decode_buffer(
+                    raw.baseAddress!.assumingMemoryBound(to: UInt8.self), count + 1,
+                    source.assumingMemoryBound(to: UInt8.self), bytes.count,
+                    nil, COMPRESSION_LZ4_RAW)
+                guard size == count else { throw WireError.malformed }
+                body(raw.baseAddress!)
+            }
+        }
+    }
 }
 
 /// Lossless BGR24 tiles. Every call has its own buffers, so any number of threads may use it at once.
@@ -32,11 +53,7 @@ public enum TileCodec {
             let scratch = buffer.baseAddress!
             let raw = scratch + scratchSize
             let compressed = raw + rawSize
-            var source = image(of: UnsafeMutableRawPointer(mutating: bgra), stride: stride, rect: rect)
-            var packed = vImage_Buffer(data: raw, height: source.height, width: source.width,
-                                       rowBytes: rect.width * 3)
-            let error = vImageConvert_RGBA8888toRGB888(&source, &packed, vImageFlags)
-            precondition(error == kvImageNoError, "cannot drop alpha")
+            pack(bgra: bgra, stride: stride, rect: rect, to: raw)
 
             // Returns 0 when the result does not fit in the limit.
             let size = compression_encode_buffer(
@@ -46,6 +63,14 @@ public enum TileCodec {
             let bytes = size > 0 ? Data(bytes: compressed, count: size) : Data(bytes: raw, count: rawSize)
             return EncodedTile(index: UInt32(index), bytes: bytes, isCompressed: size > 0)
         }
+    }
+
+    /// Writes the raw bytes of a tile: without alpha and without gaps.
+    static func pack(bgra: UnsafeRawPointer, stride: Int, rect: PixelRect, to raw: UnsafeMutableRawPointer) {
+        var source = image(of: UnsafeMutableRawPointer(mutating: bgra), stride: stride, rect: rect)
+        var packed = vImage_Buffer(data: raw, height: source.height, width: source.width, rowBytes: rect.width * 3)
+        let error = vImageConvert_RGBA8888toRGB888(&source, &packed, vImageFlags)
+        precondition(error == kvImageNoError, "cannot drop alpha")
     }
 
     /// Writes nothing to `bgra` when it throws. It checks the tile's bytes, but trusts `rect` and
@@ -62,23 +87,7 @@ public enum TileCodec {
             precondition(error == kvImageNoError, "cannot add alpha")
         }
 
-        try tile.bytes.withUnsafeBytes { bytes in
-            guard let source = bytes.baseAddress else { throw WireError.malformed }
-            guard tile.isCompressed else {
-                guard bytes.count == rawSize else { throw WireError.malformed }
-                return write(source)
-            }
-            // Decompressed aside first, so that bad input never leaves a partly written tile.
-            // The extra byte tells output that is too long from output that fits exactly.
-            try withUnsafeTemporaryAllocation(byteCount: rawSize + 1, alignment: 16) { raw in
-                let size = compression_decode_buffer(
-                    raw.baseAddress!.assumingMemoryBound(to: UInt8.self), rawSize + 1,
-                    source.assumingMemoryBound(to: UInt8.self), bytes.count,
-                    nil, COMPRESSION_LZ4_RAW)
-                guard size == rawSize else { throw WireError.malformed }
-                write(raw.baseAddress!)
-            }
-        }
+        try tile.withRawBytes(count: rawSize, write)
     }
 
     private static func image(of bgra: UnsafeMutableRawPointer, stride: Int, rect: PixelRect) -> vImage_Buffer {
