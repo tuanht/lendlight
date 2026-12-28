@@ -40,7 +40,9 @@ final class SenderDelegate: NSObject, NSApplicationDelegate {
 
     private init(_ credentials: Credentials) {
         hasApproval = !credentials.trusted.all.isEmpty
-        model = SenderModel(SenderRun(SenderRun.Options(), credentials: credentials, settings: .standard),
+        var options = SenderRun.Options()
+        options.sharesInput = SenderSharing.isOn(in: .standard)
+        model = SenderModel(SenderRun(options, credentials: credentials, settings: .standard),
                             loginItem: LoginItem(SMAppService.mainApp))
         super.init()
     }
@@ -86,6 +88,9 @@ struct SenderMenu: View {
                 Text(text)
             case .action(let action, let id):
                 Button(action.title) { model.perform(action, on: id) }
+            case .control:
+                Button("Control iMac") { model.startControl() }
+                    .keyboardShortcut("k", modifiers: [.control, .option, .command])
             case .problem(let problem):
                 ProblemLine(title: problem.menuTitle, open: open)
             }

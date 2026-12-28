@@ -24,6 +24,8 @@ final class SenderChannel: @unchecked Sendable {
     var onOutdated: ((Bool) -> Void)?
     /// The iMac's answer after `wantsInput`, and again when it changes.
     var onReadiness: ((InputReadiness) -> Void)?
+    /// After `wantsInput`: the iMac's app is too old for that.
+    var onInputOutdated: (() -> Void)?
     /// The connection ended, and why. Never after `close`.
     var onEnd: ((String) -> Void)?
 
@@ -106,6 +108,7 @@ final class SenderChannel: @unchecked Sendable {
                 guard let self, !self.hasEnded, self.features == nil else { return }
                 self.isOutdated = true
                 self.onOutdated?(true)
+                self.useInputMode()
             }
         }
     }
@@ -299,6 +302,7 @@ final class SenderChannel: @unchecked Sendable {
     private func useInputMode() {
         guard !hasEnded else { return }
         let isForInput = isForInput
+        if isForInput, features?.input == false || isOutdated { onInputOutdated?() }
         if isForInput, mode == .idle, features?.input == true {
             hasAskedForInput = true
             use(.input)

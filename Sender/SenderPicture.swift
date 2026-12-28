@@ -349,6 +349,7 @@ final class SenderPicture: @unchecked Sendable {
         closePattern()
         stopWatching()
         guard let id = display?.displayID else { return }
+        if let edge = VirtualDisplay.sharedEdge { settings?.set(edge.stored, forKey: VirtualDisplay.sharedEdgeKey) }
         display = nil
         log(waitForDisplays(upTo: 10) { !isOnline(id) } ? "virtual display \(id) removed"
             : "virtual display \(id) is still there")

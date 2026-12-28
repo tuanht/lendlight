@@ -152,6 +152,7 @@ An approved iMac that isn't found keeps its name in the window, with the "No dir
 | The iMac is asking | "Click Allow on the iMac." | |
 | Refused, or stopped on the iMac | "Turned off on the iMac. Turn it on there in Lendlight Display." | |
 | Accessibility missing on the iMac | "On the iMac, allow Lendlight Display under Accessibility." | |
+| The iMac's app is too old for it | "Update Lendlight Display on the iMac to use this." | |
 
 **Open at login** is turned on once, when the first iMac is approved, because connecting must not need a click each day. After that it stays as you set it. If macOS wants it approved, the line says "Allow it under Login Items in System Settings." with **Open Settings…**.
 

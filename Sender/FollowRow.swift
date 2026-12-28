@@ -47,10 +47,6 @@ struct BrightnessSetupSheet: View {
 
 /// From macOS 27.3 on, the Accessibility permission has another name and a strong warning.
 struct AccessibilitySheet: View {
-    static var isNeeded: Bool {
-        ProcessInfo.processInfo.isOperatingSystemAtLeast(.init(majorVersion: 27, minorVersion: 3, patchVersion: 0))
-    }
-
     let openSettings: () -> Void
     let dismiss: () -> Void
 

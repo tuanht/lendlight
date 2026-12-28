@@ -58,6 +58,8 @@ final class SenderRun: @unchecked Sendable {
     enum InputLink {
         /// The iMac's answer to this Mac, which wants to control it. Only after `ready` does `channel` take input.
         case answer(InputReadiness, SenderChannel)
+        /// This Mac wants to control the iMac, whose app is too old for that.
+        case outdated
         /// The connection ended, or carries something else now.
         case ended
         /// This Mac is locked, its screens sleep or another user has it, or none of them any more.
@@ -488,6 +490,12 @@ final class SenderRun: @unchecked Sendable {
                 guard let channel, $0.channel === channel, channel.isForInput else { return }
                 log("control of the iMac: \(readiness)")
                 $0.onInput?(.answer(readiness, channel))
+            }
+        }
+        channel.onInputOutdated = { [weak self, weak channel] in
+            self?.onQueue {
+                guard let channel, $0.channel === channel, channel.isForInput else { return }
+                $0.onInput?(.outdated)
             }
         }
         channel.onEnd = { [weak self, weak channel] reason in

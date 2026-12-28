@@ -39,6 +39,27 @@ final class VirtualDisplay {
             .map { DisplaySize(width: $0.width, height: $0.height) }
     }
 
+    static let sharedEdgeKey = "sharedEdge"
+
+    /// Where the virtual display touches another screen now.
+    static var sharedEdge: SharedEdge? {
+        presentID.flatMap { SharedEdge(of: CGDisplayBounds($0), with: otherScreens) }
+    }
+
+    /// Where it touched one when it was removed last, on the screens that are there now.
+    static var sharedPlace: InputCapture.Edge {
+        let saved = SharedEdge(stored: UserDefaults.standard.object(forKey: sharedEdgeKey))
+        let place = SharedEdge.place(of: saved, on: otherScreens, main: CGDisplayBounds(CGMainDisplayID()))
+        return InputCapture.Edge(edge: place.edge, screen: place.screen, span: place.span)
+    }
+
+    private static var otherScreens: [SharedEdge.Screen] {
+        onlineDisplays().filter { !isOwn($0) }.compactMap { display in
+            guard let id = CGDisplayCreateUUIDFromDisplayID(display)?.takeRetainedValue() else { return nil }
+            return .init(id: CFUUIDCreateString(nil, id) as String, frame: CGDisplayBounds(display))
+        }
+    }
+
     /// What macOS says about this screen's size, and about all screens.
     var look: DisplaySizeWatch.Look {
         let size = CGDisplayCopyDisplayMode(displayID).map(ShownSize.init)

@@ -180,4 +180,49 @@ final class MacOverviewTests: XCTestCase {
         XCTAssertEqual(now.announcements(since: before), [FollowSituation.failed.line])
         XCTAssertEqual(before.announcements(since: now), [])
     }
+
+    // MARK: Sharing the keyboard and trackpad
+
+    private func sharing(_ situation: SharingSituation, isControlling: Bool = false) -> MacOverview {
+        var overview = overview(found: [found(old)], approved: [old], connection: (old, .connected))
+        overview.isPaused = true
+        overview.sharing = situation
+        overview.isControlling = isControlling
+        return overview
+    }
+
+    func testMenuOffersControlOnlyWhenReady() {
+        XCTAssertEqual(sharing(.ready(.right)).menu, [.status("iMac 5K: display off"), .action(.connect, id: id(old)), .control])
+        for situation in [.off, .needsAccessibility, .displayOn, .asking, .refused, .noPermissionOnIMac, .outdated] as [SharingSituation] {
+            XCTAssertFalse(sharing(situation).menu.contains(.control), "\(situation)")
+        }
+        var on = sharing(.ready(.right))
+        on.isPaused = false
+        XCTAssertFalse(on.menu.contains(.control))
+    }
+
+    func testControlling() {
+        let overview = sharing(.ready(.right), isControlling: true)
+        XCTAssertEqual(overview.menu, [.status("iMac 5K: controlling"), .action(.connect, id: id(old))])
+        XCTAssertEqual(overview.iMacs[0].status.detail, "You're controlling this iMac.")
+    }
+
+    func testControlStandsUnderTheConnectedOne() {
+        var overview = sharing(.ready(.right))
+        overview.found.append(found(other))
+        XCTAssertEqual(overview.menu.firstIndex(of: .control), 2)
+    }
+
+    func testSharingProblemsInTheMenu() {
+        XCTAssertEqual(sharing(.needsAccessibility).menu.last, .problem(.sharingHere))
+        XCTAssertEqual(sharing(.noPermissionOnIMac).menu.last, .problem(.sharingOnIMac))
+        XCTAssertEqual(sharing(.refused).problems, [])
+        XCTAssertEqual(sharing(.off).problems, [])
+    }
+
+    func testSharingIsAnnounced() {
+        XCTAssertEqual(sharing(.asking).announcements(since: sharing(.displayOn)), ["Click Allow on the iMac."])
+        XCTAssertEqual(sharing(.asking).announcements(since: sharing(.asking)), [])
+        XCTAssertEqual(sharing(.off).announcements(since: sharing(.asking)), [])
+    }
 }

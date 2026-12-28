@@ -17,6 +17,7 @@ struct SenderView: View {
             Section {
                 FollowRow(isOn: Binding { model.isFollowing } set: { model.follow($0) }, situation: model.overview.following,
                           resolve: model.resolveFollowing)
+                SharingRow(isOn: Binding { model.isSharing } set: { model.share($0) }, situation: model.overview.sharing)
                 LoginRow(isOn: Binding { model.opensAtLogin } set: { model.openAtLogin($0) }, needsApproval: model.loginNeedsApproval)
             }
             Section("Permissions") {
@@ -79,7 +80,7 @@ extension SenderView {
                 Text("Allowed").foregroundStyle(.secondary)
             } else {
                 Button("Allow…") {
-                    if AccessibilitySheet.isNeeded { explainsAccessibility = true } else { model.allowAccessibility() }
+                    if Permission.hasProtectionOverride { explainsAccessibility = true } else { model.allowAccessibility() }
                 }
                 .accessibilityLabel("Allow Accessibility…")
             }

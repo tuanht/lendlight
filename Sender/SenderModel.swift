@@ -11,6 +11,7 @@ final class SenderModel: ObservableObject {
     @Published private(set) var askedForScreenRecording = false
     @Published private(set) var isAccessibilityAllowed = false
     @Published private(set) var isFollowing = false
+    @Published private(set) var isSharing = false
     /// The instructions for the iMac's automatic brightness.
     @Published private(set) var isSetupOpen = false
     /// The last one stays, because it is still seen while it closes.
@@ -24,15 +25,24 @@ final class SenderModel: ObservableObject {
 
     private let run: SenderRun
     private let brightness: SenderBrightness
+    private let sharing: SenderSharing
     private let loginItem: LoginItem
     /// The first status only tells what was approved before.
     private var hasStatus = false
 
-    init(_ run: SenderRun, loginItem: LoginItem) {
+    /// `run` has to start with `SenderSharing.isOn(in:)` of the same `settings`.
+    init(_ run: SenderRun, loginItem: LoginItem, settings: UserDefaults = .standard, sharing system: SharingSystem = SharingSystem()) {
         self.run = run
         self.loginItem = loginItem
-        brightness = SenderBrightness(settings: .standard, asksForPermission: true) { run.send($0) }
+        brightness = SenderBrightness(settings: settings, asksForPermission: true) { run.send($0) }
+        sharing = SenderSharing(settings: settings, system: system)
         brightness.onChange = { [weak self] in self?.refresh() }
+        sharing.onChange = { [weak self] in self?.refresh() }
+        sharing.onControl = { [brightness] in brightness.controls($0) }
+        sharing.onConnectDisplay = { [weak self] in
+            guard let self, let id = self.overview.id else { return }
+            self.perform(.connect, on: id)
+        }
         refresh()
     }
 
@@ -44,11 +54,15 @@ final class SenderModel: ObservableObject {
         run.onBrightness = { [brightness] event in
             DispatchQueue.main.async { MainActor.assumeIsolated { brightness.handle(event) } }
         }
+        run.onInput = { [sharing] in sharing.handle($0) }
+        sharing.start()
         run.start()
     }
 
     /// Calls `done` on any thread when the connection is closed and the virtual display is gone.
     func stop(done: @escaping () -> Void) {
+        // First, because everything after it can take a while.
+        sharing.stop()
         run.stop(done: done)
     }
 
@@ -87,6 +101,14 @@ final class SenderModel: ObservableObject {
         refresh()
     }
 
+    func share(_ isOn: Bool) {
+        sharing.share(isOn)
+        run.handle(.sharing(isOn: isOn))
+    }
+
+    /// Does nothing while already controlling.
+    func startControl() { sharing.startControl() }
+
     func follow(_ isOn: Bool) { brightness.follow(isOn) }
 
     /// The button under the switch for following.
@@ -116,6 +138,9 @@ final class SenderModel: ObservableObject {
         if isAccessibilityAllowed != isAccessible { isAccessibilityAllowed = isAccessible }
         let situation = brightness.situation
         if overview.following != situation { overview.following = situation }
+        if overview.sharing != sharing.situation { overview.sharing = sharing.situation }
+        if overview.isControlling != sharing.isControlling { overview.isControlling = sharing.isControlling }
+        if isSharing != sharing.isOn { isSharing = sharing.isOn }
         if isFollowing != brightness.isFollowing { isFollowing = brightness.isFollowing }
         if let sheet = brightness.sheet, sheet != setupSheet { setupSheet = sheet }
         if isSetupOpen != (brightness.sheet != nil) { isSetupOpen.toggle() }

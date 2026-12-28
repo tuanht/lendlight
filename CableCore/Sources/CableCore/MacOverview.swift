@@ -18,6 +18,8 @@ public struct MacOverview: Equatable, Sendable {
     public enum MenuEntry: Hashable, Sendable {
         case status(String)
         case action(LinkAction, id: String)
+        /// Begin to control the connected iMac.
+        case control
         case problem(MacProblem)
     }
 
@@ -49,6 +51,10 @@ public struct MacOverview: Equatable, Sendable {
     public var isCaptureAllowed = true
     /// Following this Mac's brightness.
     public var following = FollowSituation.off
+    /// Sharing the keyboard and trackpad.
+    public var sharing = SharingSituation.off
+    /// This Mac's keyboard and trackpad control the iMac now.
+    public var isControlling = false
 
     public init() {}
 
@@ -68,6 +74,7 @@ public struct MacOverview: Equatable, Sendable {
         let shown = here.isEmpty ? [("", searchStatus)] : here.map { ($0.id, $0.status) }
         return shown.flatMap { id, status in
             [.status(status.menu)] + (status.action.map { [.action($0, id: id)] } ?? [])
+                + (id == self.id && isPaused && !isControlling && sharing.isReady ? [.control] : [])
         } + (MacProblem.first(of: problems).map { [.problem($0)] } ?? [])
     }
 
@@ -75,6 +82,8 @@ public struct MacOverview: Equatable, Sendable {
         var problems: Set<MacProblem> = []
         if !isCaptureAllowed { problems.insert(.screenRecording) }
         if isLocalNetworkRefused { problems.insert(.localNetwork) }
+        if sharing == .needsAccessibility { problems.insert(.sharingHere) }
+        if sharing == .noPermissionOnIMac { problems.insert(.sharingOnIMac) }
         if following == .failed { problems.insert(.followFailed) }
         if following == .paused { problems.insert(.followPaused) }
         return problems
@@ -101,11 +110,13 @@ public struct MacOverview: Equatable, Sendable {
         return Changes(hasNewApproval: !new.isEmpty, replaced: replaced.filter { !here.contains($0) })
     }
 
-    /// For VoiceOver: the status of each iMac that has another one than before, and a new problem with following.
+    /// For VoiceOver: the status of each iMac that has another one than before, a new problem with following, and what is new
+    /// about sharing.
     public func announcements(since before: MacOverview) -> [String] {
         let old = before.statusLines
         return statusLines.filter { line in !old.contains { $0 == line } }.map(\.1)
             + [following].filter { $0.isProblem && $0 != before.following }.compactMap(\.line)
+            + [sharing].filter { $0 != .displayOn && $0 != before.sharing }.compactMap(\.line)
     }
 
     private var statusLines: [(String, String)] {
@@ -117,7 +128,8 @@ public struct MacOverview: Equatable, Sendable {
         let isCurrent = id == self.id
         // The Mac doesn't connect to a second one by itself.
         let usesAnother = !isCurrent && [.connecting, .asking, .connected, .lost].contains(connection)
-        return IMacLink(id: id, name: name, isApproved: isApproved, isDisplayOff: isPaused || usesAnother, isControlling: false,
+        return IMacLink(id: id, name: name, isApproved: isApproved, isDisplayOff: isPaused || usesAnother,
+                        isControlling: isCurrent && isControlling,
                         search: search(for: id), connection: isCurrent ? connection : .none, picture: picture, size: size)
     }
 

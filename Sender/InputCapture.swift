@@ -18,7 +18,7 @@ final class InputCapture: @unchecked Sendable {
     }
 
     /// Where the pointer goes over to the iMac.
-    struct Edge {
+    struct Edge: Equatable {
         var edge: ScreenEdge
         /// In the coordinates of `CGEvent`, with y downwards.
         var screen: CGRect
@@ -117,6 +117,8 @@ final class InputCapture: @unchecked Sendable {
             detach(.stoppedByIMac)
         case .ended:
             detach(.connection)
+        case .outdated:
+            break
         case .screenOff(let isOff):
             thread.perform { [self] in
                 isScreenOff = isOff
@@ -138,6 +140,11 @@ final class InputCapture: @unchecked Sendable {
     /// `endsAtEdge`, the pointer stays on the iMac when it is pushed against the edge.
     func begin(edge: ScreenEdge, position: Double, limit: TimeInterval? = nil, endsAtEdge: Bool = true) {
         thread.perform { [self] in start(edge, position, limit, endsAtEdge) }
+    }
+
+    /// As in `begin`, while controlling.
+    func endAtEdge(_ isOn: Bool) {
+        thread.perform { [self] in endsAtEdge = isOn }
     }
 
     func end() {
