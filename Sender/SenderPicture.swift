@@ -232,15 +232,15 @@ final class SenderPicture: @unchecked Sendable {
             // Neither does one that sleeps, perhaps without a report yet.
             if $0.displaySleeps { return $0.checkLater(stream, on: channel) }
             $0.report("macOS says nothing about the display since the start of the capture")
-            $0.failed(on: channel)
+            $0.failed(on: channel, isSilent: true)
         }
     }
 
     private var displaySleeps: Bool { CGDisplayIsAsleep(display?.displayID ?? CGMainDisplayID()) != 0 }
 
-    private func failed(on channel: SenderChannel, hasWaited: Bool = false) {
+    private func failed(on channel: SenderChannel, hasWaited: Bool = false, isSilent: Bool = false) {
         guard !channel.hasEnded else { return }
-        let answer = patience.failed(at: Self.seconds, displaySleeps: displaySleeps, hasWaited: hasWaited)
+        let answer = patience.failed(at: Self.seconds, displaySleeps: displaySleeps, hasWaited: hasWaited, isSilent: isSilent)
         if answer == .giveUp {
             hide(on: channel)
             onProblem?(.failed)
@@ -297,12 +297,14 @@ final class SenderPicture: @unchecked Sendable {
     private func captureEnded(_ error: Error, of stream: StreamSender) {
         guard stream === self.stream, let channel else { return }
         report("macOS ended the capture: \(error)")
-        if (error as? SCStreamError)?.code == .userStopped {
+        var reason = error, isFormatRefused = false
+        if case ScreenCapture.Failure.formatRefused(let inner) = error { (reason, isFormatRefused) = (inner, true) }
+        if (reason as? SCStreamError)?.code == .userStopped {
             hide(on: channel)
             onProblem?(.stoppedByUser)
         } else {
             // As after a change of the size, which can fail once as well. The next capture starts in full color.
-            if case ScreenCapture.Failure.formatRefused = error { patience.displayChanged(at: Self.seconds) }
+            if isFormatRefused { patience.displayChanged(at: Self.seconds) }
             failed(on: channel)
         }
     }

@@ -24,7 +24,9 @@ public struct PicturePatience: Sendable {
     public private(set) var isAsleep = false
     private var wokeAt = -TimeInterval.infinity, changedAt = -TimeInterval.infinity
     /// The first failure since the picture last worked.
-    private var failingSince: TimeInterval?
+    private var failingSince: TimeInterval? { didSet { if failingSince == nil { wasSilent = false } } }
+    /// One of these failures was a silent capture.
+    private var wasSilent = false
     /// The first frame since the last failure.
     private var showedAt: TimeInterval?
 
@@ -58,15 +60,20 @@ public struct PicturePatience: Sendable {
     }
 
     /// `displaySleeps` is what macOS says about the display now, which can come before its report or without one.
-    public mutating func failed(at time: TimeInterval, displaySleeps: Bool, hasWaited: Bool) -> Answer {
+    /// `isSilent`: the capture began without an error, and macOS then said nothing about the display.
+    public mutating func failed(at time: TimeInterval, displaySleeps: Bool, hasWaited: Bool, isSilent: Bool = false) -> Answer {
         if isAsleep { return .waitForWaking }
         if let showedAt, time - showedAt >= Self.timeToRecover { failingSince = nil }
         showedAt = nil
         let since = failingSince ?? time
         failingSince = since
+        let isFirstSilence = isSilent && !wasSilent
+        if isSilent { wasSilent = true }
         // Not for ever, because the iMac stays awake meanwhile.
         if time - wokeAt < Self.timeToWake || displaySleeps && time - since < Self.timeToWake { return .tryAgain(after: 1) }
         if time - changedAt < Self.timeToChange, time - since < Self.mostTime { return .tryAgain(after: 1) }
+        // It took so long to notice that the last change may be too old by now. Only once, because each try takes as long again.
+        if isFirstSilence { return .tryAgain(after: 1) }
         if !displaySleeps, !hasWaited { return .lookAgain(after: 1) }
         failingSince = nil
         return .giveUp

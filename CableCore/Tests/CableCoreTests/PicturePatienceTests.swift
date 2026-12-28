@@ -117,4 +117,30 @@ final class PicturePatienceTests: XCTestCase {
         patience.slept()
         XCTAssertEqual(patience.failed(at: 101, displaySleeps: false, hasWaited: false), .waitForWaking)
     }
+
+    /// The display can be an old one by then, as after a cable that was out for a moment.
+    func testASilentCaptureGetsOneMoreTry() {
+        var patience = PicturePatience()
+        XCTAssertEqual(patience.failed(at: 100, displaySleeps: false, hasWaited: false, isSilent: true), .tryAgain(after: 1))
+        XCTAssertEqual(patience.failed(at: 109, displaySleeps: false, hasWaited: false, isSilent: true), .lookAgain(after: 1))
+        XCTAssertEqual(patience.failed(at: 110, displaySleeps: false, hasWaited: true), .giveUp)
+        // The user clicked.
+        patience.started()
+        XCTAssertEqual(patience.failed(at: 200, displaySleeps: false, hasWaited: false, isSilent: true), .tryAgain(after: 1))
+    }
+
+    /// The try after a change is the one more.
+    func testASilentCaptureOfANewDisplayGetsNoThirdTry() {
+        var patience = PicturePatience()
+        patience.displayChanged(at: 100)
+        XCTAssertEqual(patience.failed(at: 108, displaySleeps: false, hasWaited: false, isSilent: true), .tryAgain(after: 1))
+        XCTAssertEqual(patience.failed(at: 117, displaySleeps: false, hasWaited: false, isSilent: true), .lookAgain(after: 1))
+    }
+
+    func testAPictureInBetweenAllowsASilentCaptureAnotherTry() {
+        var patience = PicturePatience()
+        XCTAssertEqual(patience.failed(at: 100, displaySleeps: false, hasWaited: false, isSilent: true), .tryAgain(after: 1))
+        patience.showed(at: 102)
+        XCTAssertEqual(patience.failed(at: 200, displaySleeps: false, hasWaited: false, isSilent: true), .tryAgain(after: 1))
+    }
 }
