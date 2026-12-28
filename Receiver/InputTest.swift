@@ -3,9 +3,9 @@ import CableCore
 
 /// The iMac's part of the Mac's `--input-test`. Every approved Mac may control the iMac until it ends, and nothing of that is
 /// saved. It logs numbers of movements and scroll steps, and nothing about keys. Ends the process after the test, or after
-/// 15 minutes.
-func runInputTest() -> Never {
-    let limit = 15 * 60
+/// 15 minutes. With `gestures`, it counts those instead, and waits a little longer than the Mac's test can take.
+func runInputTest(gestures: Bool) -> Never {
+    let limit = (gestures ? 65 : 15) * 60
     // A closed remote login would otherwise end the process at the next line, before anything is let go.
     signal(SIGPIPE, SIG_IGN)
     guard !isAnotherCopyRunning else {
@@ -30,7 +30,7 @@ func runInputTest() -> Never {
         log("Accessibility is not allowed for Lendlight Display. Allow it in System Settings > Privacy & Security > Accessibility, "
             + "then start the test on the Mac")
     }
-    let report = PlayReport()
+    let report: InputTestReport = gestures ? GestureReport() : PlayReport()
     let receiver = StreamReceiver(credentials: credentials, loopback: false, smallWindow: true, input: .test(report))
     var isEnding = false
     let stop: (String, Bool) -> Void = { reason, hasPassed in
@@ -66,8 +66,47 @@ func runInputTest() -> Never {
     exit(1)
 }
 
+protocol InputTestReport: InputRecorder {
+    var hasParts: Bool { get }
+    /// Without the part that runs.
+    var present: InputTestResult { get }
+}
+
+/// Reports each time that the Mac took control for a test of gestures. The Mac knows which one it was.
+final class GestureReport: InputTestReport, @unchecked Sendable {
+    private let lock = NSLock()
+    private var tally = GestureTally()
+    private var count = 0
+    private var result = InputTestResult(parts: 0), hasGestures = false
+
+    var hasParts: Bool { lock.withLock { count > 0 } }
+    var present: InputTestResult {
+        lock.withLock {
+            var present = result
+            if !hasGestures { present.note(.notTested) }
+            return present
+        }
+    }
+
+    func began() { lock.withLock { tally = GestureTally() } }
+    func played(_ packet: InputPacket, drift: CGVector, arrived: UInt64, posted: UInt64) {}
+    func drifted(_ drift: CGVector) {}
+    func gestured(_ step: GestureStep, isPlayed: Bool) { lock.withLock { tally.add(step, isPlayed: isPlayed) } }
+
+    func ended() {
+        let (number, lines) = lock.withLock {
+            count += 1
+            hasGestures = hasGestures || !tally.isEmpty
+            tally.lines.forEach { result.note($0.mark) }
+            return (count, tally.lines)
+        }
+        // Not on the thread that plays.
+        DispatchQueue.main.async { lines.forEach { log("control \(number): \($0.mark.rawValue): \($0.text)") } }
+    }
+}
+
 /// Reports each part of the test, which is each time that the Mac took control.
-final class PlayReport: InputRecorder, @unchecked Sendable {
+final class PlayReport: InputTestReport, @unchecked Sendable {
     private let parts: [InputTestPart]
     private let lock = NSLock()
     private var tally = PlayedTally()
@@ -80,7 +119,6 @@ final class PlayReport: InputRecorder, @unchecked Sendable {
     }
 
     var hasParts: Bool { lock.withLock { count > 0 } }
-    /// Without the part that runs.
     var present: InputTestResult { lock.withLock { result } }
 
     func began() { lock.withLock { tally = PlayedTally() } }

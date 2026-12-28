@@ -24,7 +24,7 @@ if arguments.contains("--brightness-test") {
     runBrightnessTest(watching: seconds)
 }
 
-if arguments.contains("--input-test") { runInputTest() }
+if arguments.contains("--input-test") { runInputTest(gestures: arguments.contains("gestures")) }
 
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)

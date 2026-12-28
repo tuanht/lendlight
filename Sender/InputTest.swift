@@ -29,6 +29,9 @@ final class InputTest: @unchecked Sendable {
         /// The slow movement goes on until there is enough of it.
         var fineSeconds = 10 ... 40
         var countdown = 5
+        var gestures = GestureLimits()
+        /// Stands in for the user, who answers with the number of a button.
+        var ask: ((String, [String]) async -> Int)?
     }
 
     /// In the order of `InputTestPart.all`.
@@ -40,28 +43,32 @@ final class InputTest: @unchecked Sendable {
         ("On the iMac, move the pointer to and fro while the video plays.", 20 ... 60),
     ]).map { Part(part: $0, instruction: $1.0, seconds: $1.1) }
 
-    private struct State {
+    struct State {
         var isReady = false, isControlling = false
         var end: InputControl.End?
         /// Of the last part, once it is over.
         var fine = FineMovement()
     }
 
-    private let setup: Setup
-    private let state = OSAllocatedUnfairLock(initialState: State())
-    private let capture: InputCapture
+    let setup: Setup
+    /// Only the gestures, which have a test of their own.
+    private let testsGestures: Bool
+    let state = OSAllocatedUnfairLock(initialState: State())
+    let capture: InputCapture
+    let gestureLog = GestureLog()
     /// The numbers of a part have a queue of their own, so that the thread of the tap waits for nobody.
     private let numbers = DispatchQueue(label: "dev.lendlight.sender.input-test.numbers", qos: .userInitiated)
     private var tally = SentTally()
     /// Only used on the thread of the tap.
     private var fine = FineMovement()
-    @MainActor private lazy var panel = InstructionPanel()
-    private var result: InputTestResult
+    @MainActor lazy var panel = InstructionPanel()
+    var result: InputTestResult
 
-    init(_ setup: Setup = Setup()) {
+    init(_ setup: Setup = Setup(), gestures: Bool = false) {
         self.setup = setup
+        testsGestures = gestures
         capture = InputCapture(system: setup.system)
-        result = InputTestResult(parts: setup.parts.count)
+        result = InputTestResult(parts: gestures ? Self.gestureKinds.count : setup.parts.count)
     }
 
     /// Gives this Mac its keyboard, trackpad and pointer back at once. The process has to end after it.
@@ -96,19 +103,24 @@ final class InputTest: @unchecked Sendable {
         }
         defer { watching.cancel() }
 
-        capture.use(await fineMovement())
+        if !testsGestures { capture.use(await fineMovement()) }
         guard let sender = await connect() else { return false }
-        await controlParts()
+        if testsGestures { await MainActor.run { panel.makeRoom() } }
+        if testsGestures { await gestureParts() } else { await controlParts() }
         capture.end()
         await MainActor.run { panel.close() }
         await withCheckedContinuation { done in sender.stop { done.resume() } }
+        guard !testsGestures else {
+            log("RESULT on this Mac: \(result.text)")
+            return result.hasPassed
+        }
         log("only you can tell: whether pages ran out and bounced at the end as on the MacBook, and whether the direction was right "
             + "with \"Natural scrolling\" set differently on the two Macs")
         log("RESULT on this Mac: \(result.text). The iMac's log has distance and evenness.")
         return result.hasPassed
     }
 
-    private func note(_ mark: InputTestLine.Mark, _ text: String) {
+    func note(_ mark: InputTestLine.Mark, _ text: String) {
         log("\(mark.rawValue): \(text)")
         result.note(mark)
     }
@@ -225,7 +237,7 @@ final class InputTest: @unchecked Sendable {
     // MARK: Controlling the iMac
 
     private func connect() async -> SenderRun? {
-        await show("Looking for the iMac. Its app has to run with --input-test.")
+        await show("Looking for the iMac. Its app has to run with --input-test\(testsGestures ? " gestures" : "").")
         capture.onEvent = { [self] event in
             if case .began = event { fine = FineMovement() }
             // A copy, because `fine` belongs to this thread.
@@ -248,6 +260,7 @@ final class InputTest: @unchecked Sendable {
             fine.add(deltas: MovementSource.deltas.movement(in: event), unaccelerated: MovementSource.unaccelerated.movement(in: event),
                      location: event.location)
         }
+        capture.onGesture = { [gestureLog] event, step, passes in gestureLog.add(event, step, passes: passes) }
         let credentials: Credentials
         do { credentials = try setup.credentials() } catch {
             log("FAIL: cannot read this Mac's key: \(error)")
@@ -283,8 +296,8 @@ final class InputTest: @unchecked Sendable {
             // The capture ends control itself, even if nothing else here goes on.
             capture.begin(edge: .right, position: 0.5, limit: TimeInterval(part.seconds.upperBound + 2), endsAtEdge: false)
             guard await wait(upTo: 2, for: { $0.isControlling || $0.end != nil }) else { return note(.fail, "control did not begin") }
-            _ = await wait(upTo: part.seconds.lowerBound) { $0.end != nil }
-            _ = await wait(upTo: part.seconds.upperBound - part.seconds.lowerBound) { [self] in
+            _ = await wait(upTo: Double(part.seconds.lowerBound)) { $0.end != nil }
+            _ = await wait(upTo: Double(part.seconds.upperBound - part.seconds.lowerBound)) { [self] in
                 $0.end != nil || numbers.sync { tally.movements } >= part.part.movements
             }
             // First the end, then the numbers. A finger that still moves would otherwise leave a packet without its answer.
@@ -305,7 +318,7 @@ final class InputTest: @unchecked Sendable {
         }
     }
 
-    private func waitForSecureInput() async -> Bool {
+    func waitForSecureInput() async -> Bool {
         guard setup.isSecureInputOn() else { return true }
         await show("A password field is active on this Mac, so Control-Option-Command-K would not work. "
             + "Click somewhere else or close it within 60 seconds.")
@@ -325,7 +338,7 @@ final class InputTest: @unchecked Sendable {
         }
     }
 
-    private func wait(upTo seconds: Int, for condition: @escaping @Sendable (State) -> Bool) async -> Bool {
+    func wait(upTo seconds: Double, for condition: @escaping @Sendable (State) -> Bool) async -> Bool {
         let end = ContinuousClock.now + .seconds(seconds)
         while ContinuousClock.now < end {
             // On a copy, so that nobody waits for the condition.
@@ -338,9 +351,11 @@ final class InputTest: @unchecked Sendable {
 
 /// Tells the user on this Mac's screen what to do, because the log may be read elsewhere.
 @MainActor
-private final class InstructionPanel {
+final class InstructionPanel {
     private let panel: NSPanel
     private let label = NSTextField(wrappingLabelWithString: "")
+    private let buttons = NSStackView()
+    private var answer: ((Int) -> Void)?
 
     init() {
         panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 520, height: 170), styleMask: [.titled, .nonactivatingPanel],
@@ -354,7 +369,40 @@ private final class InstructionPanel {
         label.isSelectable = false
         label.frame = NSRect(x: 20, y: 20, width: 480, height: 130)
         panel.contentView?.addSubview(label)
+        buttons.isHidden = true
+        buttons.spacing = 12
+        buttons.translatesAutoresizingMaskIntoConstraints = false
+        panel.contentView?.addSubview(buttons)
+        if let content = panel.contentView {
+            buttons.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -20).isActive = true
+            buttons.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -16).isActive = true
+        }
         panel.center()
+    }
+
+    /// Makes room for buttons. Before the first `show`.
+    func makeRoom() {
+        panel.setContentSize(NSSize(width: 520, height: 300))
+        label.frame = NSRect(x: 20, y: 60, width: 480, height: 220)
+        panel.center()
+    }
+
+    /// Waits for a click on one of `answers`, and gives its number.
+    func ask(_ text: String, _ answers: [String]) async -> Int {
+        buttons.setViews(answers.enumerated().map { index, title in
+            let button = NSButton(title: title, target: self, action: #selector(clicked))
+            button.tag = index
+            return button
+        }, in: .trailing)
+        show(text)
+        buttons.isHidden = false
+        defer { buttons.isHidden = true }
+        return await withCheckedContinuation { continuation in answer = { continuation.resume(returning: $0) } }
+    }
+
+    @objc private func clicked(_ button: NSButton) {
+        answer?(button.tag)
+        answer = nil
     }
 
     func show(_ text: String) {
