@@ -12,7 +12,7 @@ public struct CaptureOrder: Sendable {
     private var size: PixelSize?
     /// macOS has not answered the change yet.
     private var isChanging = false
-    /// The change keeps the size, so a frame doesn't tell whether it is from before.
+    /// The change keeps the size, or may keep it, so a frame doesn't tell whether it is from before.
     private var keepsSize = false
     /// The first frame after such a change can still be an old one, so the next one counts as changed everywhere too.
     private var distrustsNext = false
@@ -27,7 +27,7 @@ public struct CaptureOrder: Sendable {
     /// macOS is asked for frames of this size. It can be the same as before, when only the display's size changed.
     public mutating func change(to size: PixelSize) {
         self.size = size
-        keepsSize = size == lastSize
+        keepsSize = lastSize == nil || size == lastSize
         isChanging = true
         isWaiting = true
     }

@@ -16,13 +16,17 @@ public struct PicturePatience: Sendable {
     private static let timeToWake: TimeInterval = 10
     /// The same after a change of the displays. A new try can change them again, so there is also an end to all tries together.
     private static let timeToChange: TimeInterval = 10, mostTime: TimeInterval = 30
-    /// Creating a display can take a while, so the next try can fail that much later.
-    private static let mostBetweenTries: TimeInterval = 20
+    /// A picture that lasted so long after its first frame ends a row of failures. Short, because the user can pick one size
+    /// after the other.
+    private static let timeToRecover: TimeInterval = 2
 
     /// macOS reported that the displays sleep.
     public private(set) var isAsleep = false
     private var wokeAt = -TimeInterval.infinity, changedAt = -TimeInterval.infinity
-    private var failingSince: TimeInterval?, lastFailure = -TimeInterval.infinity
+    /// The first failure since the picture last worked.
+    private var failingSince: TimeInterval?
+    /// The first frame since the last failure.
+    private var showedAt: TimeInterval?
 
     public init() {}
 
@@ -42,12 +46,24 @@ public struct PicturePatience: Sendable {
         changedAt = time
     }
 
+    /// The picture starts for another reason than a failure, such as a new connection or a click.
+    public mutating func started() {
+        failingSince = nil
+        showedAt = nil
+    }
+
+    /// The first frame came. A still screen may bring no other, so call it only once for each start of the capture.
+    public mutating func showed(at time: TimeInterval) {
+        showedAt = time
+    }
+
     /// `displaySleeps` is what macOS says about the display now, which can come before its report or without one.
     public mutating func failed(at time: TimeInterval, displaySleeps: Bool, hasWaited: Bool) -> Answer {
         if isAsleep { return .waitForWaking }
-        let since = time - lastFailure < Self.mostBetweenTries ? failingSince ?? time : time
+        if let showedAt, time - showedAt >= Self.timeToRecover { failingSince = nil }
+        showedAt = nil
+        let since = failingSince ?? time
         failingSince = since
-        lastFailure = time
         // Not for ever, because the iMac stays awake meanwhile.
         if time - wokeAt < Self.timeToWake || displaySleeps && time - since < Self.timeToWake { return .tryAgain(after: 1) }
         if time - changedAt < Self.timeToChange, time - since < Self.mostTime { return .tryAgain(after: 1) }

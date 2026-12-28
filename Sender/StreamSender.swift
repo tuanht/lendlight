@@ -35,6 +35,9 @@ final class StreamSender: @unchecked Sendable {
     /// macOS ended the capture or didn't start it. Set it before `start`. Not called after `stop`.
     var onCaptureEnd: ((Error) -> Void)?
 
+    /// The capture brought its first frame. Set it before `start`.
+    var onFirstFrame: (() -> Void)?
+
     private let channel: SenderChannel
     private let capture: ScreenCapture
     private let firstSize: ShownSize
@@ -192,6 +195,7 @@ final class StreamSender: @unchecked Sendable {
             let wait = Double(DispatchTime.now().uptimeNanoseconds - formatWantedAt) / 1e6
             log(String(format: "the first frame in \(newest.format) came after %.0f ms", wait))
         }
+        if current == nil { onFirstFrame?() }
         if newest.size != current?.size { startPicture(newest.size) }
         current = newest
         statistics.heldBack += taken.replaced

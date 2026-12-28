@@ -40,10 +40,46 @@ final class PicturePatienceTests: XCTestCase {
         XCTAssertEqual(patience.failed(at: 111, displaySleeps: true, hasWaited: false), .tryAgain(after: 1), "after a click")
     }
 
-    func testAFailureLongAfterAnotherStartsAgain() {
+    func testAFailureAfterAnotherStartStandsAlone() {
         var patience = PicturePatience()
         _ = patience.failed(at: 100, displaySleeps: true, hasWaited: false)
+        patience.started()
         XCTAssertEqual(patience.failed(at: 500, displaySleeps: true, hasWaited: false), .tryAgain(after: 1))
+    }
+
+    // MARK: A picture between the failures
+
+    /// The user tries all sizes, and each change fails once before the picture is back.
+    func testFailuresThatRecoveredDoNotAddUp() {
+        var patience = PicturePatience()
+        for time in stride(from: 100.0, to: 300, by: 4) {
+            patience.displayChanged(at: time)
+            XCTAssertEqual(patience.failed(at: time + 1.5, displaySleeps: false, hasWaited: false), .tryAgain(after: 1), "at \(time)")
+            patience.showed(at: time + 3)
+        }
+    }
+
+    /// A still screen brings no second frame, so the time since the first one counts.
+    func testAPictureThatEndsAtOnceIsNoRecovery() {
+        var patience = PicturePatience(), time = 100.0
+        patience.displayChanged(at: time)
+        while patience.failed(at: time, displaySleeps: false, hasWaited: true) != .giveUp, time < 1000 {
+            patience.showed(at: time + 1.5)
+            time += 3
+            patience.displayChanged(at: time)
+        }
+        XCTAssertEqual(time, 130)
+    }
+
+    /// Slow tries, such as creating the display and then waiting for its size.
+    func testGivesUpAlthoughEachTryTakesLong() {
+        var patience = PicturePatience(), time = 100.0
+        patience.displayChanged(at: time)
+        while patience.failed(at: time, displaySleeps: false, hasWaited: true) != .giveUp, time < 1000 {
+            time += 22
+            patience.displayChanged(at: time)
+        }
+        XCTAssertEqual(time, 144)
     }
 
     /// After a new size or another screen, macOS may not list the display for a while.

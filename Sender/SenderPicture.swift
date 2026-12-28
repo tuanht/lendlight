@@ -68,6 +68,7 @@ final class SenderPicture: @unchecked Sendable {
             endStream()
             keepDisplay()
             reported = []
+            patience.started()
             start(on: channel)
         }
     }
@@ -207,6 +208,10 @@ final class SenderPicture: @unchecked Sendable {
         let stream = StreamSender(channel, display: display.displayID, size: size, options: options)
         stream.onCaptureEnd = { [weak self, weak stream] error in
             self?.queue.async { if let stream { self?.captureEnded(error, of: stream) } }
+        }
+        stream.onFirstFrame = { [weak self, weak stream] in
+            let time = Self.seconds
+            self?.queue.async { if let self, let stream, stream === self.stream { self.patience.showed(at: time) } }
         }
         self.stream = stream
         stream.start()

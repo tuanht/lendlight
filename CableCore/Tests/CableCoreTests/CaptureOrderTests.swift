@@ -58,6 +58,19 @@ final class CaptureOrderTests: XCTestCase {
         XCTAssertEqual(order.frame(large, .bgr24), .listed)
     }
 
+    /// The capture started again, and before its first frame the user picked another size that is sent alike.
+    func testAChangeBeforeTheFirstFrameTrustsNoOldFrame() {
+        var order = CaptureOrder()
+        order.change(to: large)
+        XCTAssertEqual(order.frame(large, .bgr24), .everything)
+        XCTAssertTrue(order.isWaiting, "it may be from before")
+        order.changed()
+        XCTAssertEqual(order.frame(large, .bgr24), .everything)
+        XCTAssertFalse(order.isWaiting)
+        XCTAssertEqual(order.frame(large, .bgr24), .everything)
+        XCTAssertEqual(order.frame(large, .bgr24), .listed)
+    }
+
     /// Otherwise a size that macOS rounds would leave the iMac without a picture.
     func testAfterARestartEverySizeCounts() {
         var order = CaptureOrder()
