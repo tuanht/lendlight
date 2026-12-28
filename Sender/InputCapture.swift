@@ -299,6 +299,10 @@ final class InputCapture: @unchecked Sendable {
         }
         if !answer.passes { wasUsed = true }
         perform(answer.commands, nanos: nanos)
+        if !answer.passes, let step, gestures.endsHere(step.kind, step.phase) {
+            GestureEvent.removeMovement(from: event)
+            return true
+        }
         return answer.passes
     }
 

@@ -14,8 +14,17 @@ if arguments.contains("--display-test") {
 } else if arguments.contains("--brightness-test") {
     runTest(within: 75) { await brightnessTest() }
 } else if arguments.contains("--input-test") {
-    let gestures = arguments.contains("gestures"), test = InputTest(gestures: gestures)
-    runTest(within: gestures ? InputTest.longestForGestures : InputTest.longest, cleanUp: { test.giveBack() }) { await test.run() }
+    // Words for the kinds can follow, such as `gestures pinch sideways`. Without one, all of them are tested.
+    var gestures: [GestureKind]?
+    if let first = arguments.firstIndex(of: "gestures") {
+        gestures = GestureKind.toTest(Array(arguments[(first + 1)...]))
+        if gestures == nil {
+            print("after gestures: \(GestureKind.allCases.map(\.word).joined(separator: ", ")), or nothing for all of them")
+            exit(2)
+        }
+    }
+    let test = InputTest(gestures: gestures)
+    runTest(within: gestures.map(InputTest.longest(forGestures:)) ?? InputTest.longest, cleanUp: { test.giveBack() }) { await test.run() }
 }
 
 setvbuf(stdout, nil, _IOLBF, 0)

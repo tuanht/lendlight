@@ -4,11 +4,8 @@ import CableCore
 /// `--input-test gestures`: which gestures the iMac can follow while this Mac leaves them alone. It tests every kind, whatever
 /// `InputDefaults` says, and asks the user what only they can see. Only they can start each part.
 extension InputTest {
-    /// In seconds, like `longest`.
-    static let longestForGestures = 60 * 60
-
-    /// The safest first: a pinch changes a page, the last ones move the desktop.
-    static let gestureKinds: [GestureKind] = [.magnify, .smartMagnify, .rotate, .spread, .swipeUpDown, .swipeSideways]
+    /// In seconds, like `longest`. The iMac doesn't know the kinds, and waits longer than for all of them.
+    static func longest(forGestures kinds: [GestureKind]) -> Int { (5 + 15 * kinds.count) * 60 }
 
     struct GestureLimits {
         var tries = 50, cuts = 20
@@ -18,9 +15,16 @@ extension InputTest {
         var pause = 2.0
     }
 
-    func gestureParts() async {
-        var findings: [GestureFinding] = []
-        for kind in Self.gestureKinds {
+    func gestureParts(_ kinds: [GestureKind]) async {
+        if let trouble = InputTestLine.trouble(iMacTakesGestures: state.withLock({ $0.iMacTakesGestures })) {
+            return note(trouble.mark, trouble.text)
+        }
+        var findings: [GestureFinding] = [], isDockDisturbed = false
+        for kind in kinds {
+            guard !(isDockDisturbed && kind.isForDock) else {
+                note(.notTested, "\(kind.name): left out, because this Mac's own gestures don't work any more")
+                continue
+            }
             let answer = await choose("Next: \(kind.name).\n\n\(Self.instruction(kind))\n\nControl-Option-Command-K brings you back to the "
                 + "questions.", ["Start", "Leave Out", "End Test"])
             guard answer < 2 else {
@@ -31,41 +35,62 @@ extension InputTest {
                 note(.notTested, "\(kind.name): left out")
                 continue
             }
-            let finding = await test(kind)
+            // What one swipe needs for the Dock, the others will need too.
+            let finding = await test(kind, endsHere: findings.contains { $0.endsHere })
             findings.append(finding)
             log("\(finding.line.mark.rawValue): \(finding.line.text)")
             result.add([finding.line])
+            // After each one, in case the test doesn't come to its end.
+            for line in GestureFinding.settings(findings) { log("for InputDefaults so far, \(line)") }
+            if finding.ownWorks == false {
+                isDockDisturbed = true
+                _ = await choose("To get this MacBook's own gestures back, log out and in again after the test. Until then, this test leaves "
+                    + "out the swipes between spaces and the like.", ["OK"])
+            }
         }
-        if !findings.isEmpty, let ownWork = await question("Do this MacBook's own gestures still work? Try a pinch and the swipes between "
-            + "spaces here.\n\nIf they don't, log out and in again.") {
-            note(ownWork ? .pass : .fail, "this Mac's own gestures \(ownWork ? "still work" : "don't work") after the test")
-        }
-        for line in GestureFinding.settings(findings) { log("for InputDefaults, \(line)") }
     }
 
-    private func test(_ kind: GestureKind) async -> GestureFinding {
+    private func test(_ kind: GestureKind, endsHere: Bool) async -> GestureFinding {
+        var finding = await firstTry(kind, endsHere: endsHere && kind.isForDock)
+        if kind.isForDock, finding.ownWorks == false, !finding.endsHere {
+            let answer = await choose("Lendlight can leave the last event of each swipe to this MacBook, without its movement. That may also bring "
+                + "its own gestures back. Try the \(kind.name) that way?", ["Start", "Leave Out"])
+            if answer == 0 { finding = await firstTry(kind, endsHere: true) }
+            log("NOTE: \(kind.name): this Mac's own gestures stopped when it got nothing of a swipe. With the last event, "
+                + (finding.endsHere ? finding.ownWorks == true ? "they work" : "they don't work either, or there was no answer" : "it was not tried"))
+        }
+        // Before the many tries, which would only make it worse.
+        guard finding.isSeen == true, finding.macReacts != true, !kind.isForDock || finding.ownWorks == true else { return finding }
+        finding.follows = await question(kind == .smartMagnify ? "Did the iMac zoom in and out again at each double tap?"
+            : "Did the iMac FOLLOW your fingers, stop with them, turn back with them, and settle when you lifted them? Also say Yes if it went "
+                + "the wrong way.")
+        if finding.follows == true, kind != .smartMagnify {
+            finding.isRightWay = await question("Did it go the same way as on this MacBook?")
+        }
+        let isComplete = finding.follows == true ? await repeats(kind, &finding) : true
+        if isComplete, kind.hasShortcut, finding.hasFailed { await testShortcut(kind, &finding) }
+        finding.ownWorks = await question(Self.ownQuestion)
+        return finding
+    }
+
+    /// A short one, and what this Mac did. For the kinds that the Dock reacts to, also whether it still does so by itself.
+    private func firstTry(_ kind: GestureKind, endsHere: Bool) async -> GestureFinding {
         var finding = GestureFinding(kind: kind)
-        capture.use(GestureSharing(steps: Set(GestureKind.allCases)))
+        finding.endsHere = endsHere
+        // All of them, as in the app later, so that two that get in each other's way are found.
+        capture.use(GestureSharing(steps: Set(GestureKind.allCases), endsHere: endsHere ? Set(GestureKind.allCases) : []))
         guard await control(kind, Self.instruction(kind), upTo: setup.gestures.trying, until: { _ in false }) != nil else { return finding }
         gestureLog.texts.forEach { log("  \($0)") }
-        if gestureLog.tally.tries(of: kind) > 0 {
+        let tally = gestureLog.tally
+        finding.add(tally)
+        if tally.tries(of: kind) > 0 {
             finding.isSeen = true
         } else if await question("Lendlight saw no \(kind.name). Did you make one?") == true {
             finding.isSeen = false
         }
         guard finding.isSeen == true else { return finding }
         finding.macReacts = await question("Did THIS MACBOOK react to a \(kind.name) itself? For example, its own page or desktop moved.")
-        guard finding.macReacts != true else { return finding }
-        finding.follows = await question(kind == .smartMagnify ? "Did the iMac zoom in and out again at each double tap?"
-            : "Did the iMac FOLLOW your fingers, stop with them, turn back with them, and settle when you lifted them?")
-        if finding.follows == true, kind != .smartMagnify {
-            finding.isRightWay = await question("Did it go the same way as on this MacBook?")
-        }
-        if finding.follows == true {
-            guard await repeats(kind, &finding) else { return finding }
-        }
-        let hasFailed = finding.follows == false || finding.getsStuck == true || finding.getsStuckAtTheEnd == true
-        if kind.hasShortcut, hasFailed { finding.shortcutWorks = await testShortcut(kind) }
+        if kind.isForDock { finding.ownWorks = await question(Self.ownQuestion) }
         return finding
     }
 
@@ -74,6 +99,7 @@ extension InputTest {
         let tries = setup.gestures.tries
         guard await control(kind, "\(tries) times on the iMac: \(kind.name). Quickly and slowly, and some of them only halfway and back.",
                             upTo: setup.gestures.repeating, until: { $0.tries(of: kind) >= tries }) != nil else { return false }
+        finding.add(gestureLog.tally)
         let done = gestureLog.tally.tries(of: kind)
         if done < tries { log("NOTE: only \(done) of \(tries) tries") }
         let isStuck = await question(Self.stuckQuestion)
@@ -82,30 +108,36 @@ extension InputTest {
         guard finding.getsStuck != true, kind != .smartMagnify else { return true }
 
         // Control ends in the middle, as with the shortcut or without the cable.
-        for round in 1 ... setup.gestures.cuts {
-            let text = "Round \(round) of \(setup.gestures.cuts): begin a slow \(kind.name) on the iMac, and keep your fingers down until "
+        var cuts = GestureCuts(setup.gestures.cuts)
+        while !cuts.isOver {
+            let text = "\(cuts.count + 1) of \(cuts.wanted): begin a slow \(kind.name) on the iMac, and keep your fingers down until "
                 + "this window says that you can lift them."
-            guard let wasInTheMiddle = await control(kind, text, upTo: setup.gestures.waiting,
-                                                     until: { $0.isInTheMiddle(of: kind, after: 5) }) else { return false }
-            guard wasInTheMiddle else { break }
-            await MainActor.run { panel.show("Lift your fingers.") }
+            guard let wasDone = await control(kind, text, upTo: setup.gestures.waiting,
+                                              until: { $0.isInTheMiddle(of: kind, after: 5) }) else { return false }
+            guard wasDone else { break }
+            finding.add(gestureLog.tallyAtEnd)
+            let counts = cuts.add(gestureLog.tallyAtEnd, of: kind)
+            if !counts { log("NOTE: this one was over before control ended, so it does not count") }
+            await MainActor.run { panel.show(counts ? "Lift your fingers." : "That was too short. Keep your fingers down longer.") }
             try? await Task.sleep(for: .seconds(setup.gestures.pause))
-            if round == setup.gestures.cuts {
-                finding.getsStuckAtTheEnd = await question("Control ended \(round) times in the middle. \(Self.stuckQuestion)")
-            }
         }
-        if finding.getsStuckAtTheEnd == nil { log("NOTE: control did not end \(setup.gestures.cuts) times in the middle, or there was no answer") }
+        guard cuts.count > 0 else { return true }
+        let isStuckNow = await question("Control ended \(cuts.count) times in the middle. \(Self.stuckQuestion)")
+        finding.getsStuckAtTheEnd = isStuckNow == false && !cuts.isComplete ? nil : isStuckNow
+        if !cuts.isComplete { log("NOTE: control ended only \(cuts.count) of \(cuts.wanted) times in the middle") }
         return true
     }
 
-    private func testShortcut(_ kind: GestureKind) async -> Bool? {
+    private func testShortcut(_ kind: GestureKind, _ finding: inout GestureFinding) async {
         let answer = await choose("The iMac could get Control and an arrow key for each \(kind.name) instead, when you lift your fingers. Try that?",
                                   ["Start", "Leave Out"])
-        guard answer == 0 else { return nil }
-        capture.use(GestureSharing(steps: [], shortcuts: [kind]))
+        guard answer == 0 else { return }
+        capture.use(GestureSharing(steps: [], shortcuts: [kind], endsHere: finding.endsHere ? [kind] : []))
         guard await control(kind, "On the iMac, 10 times: \(kind.name), in both directions.", upTo: setup.gestures.trying,
-                            until: { $0.tries(of: kind) >= 10 }) != nil else { return nil }
-        return await question("Did the iMac do each of them once, in the right direction, when you lifted your fingers?")
+                            until: { $0.tries(of: kind) >= 10 }) != nil else { return }
+        finding.shortcutRunsOnce = await question("Did the iMac react ONCE to each of them, when you lifted your fingers? Also say Yes if it "
+            + "went the wrong way.")
+        finding.isShortcutRightWay = await question("Did it go the same way as on this MacBook?")
     }
 
     /// One time of control, until `isDone`, the shortcut or the limit. Returns whether `isDone` ended it, and nil
@@ -145,7 +177,7 @@ extension InputTest {
         gestureLog.tally.notes.forEach { log("\($0.mark.rawValue): \($0.text)") }
         let end = state.withLock { $0.end }
         guard end == .app || end == .shortcut || end == .timeLimit else {
-            note(.fail, "control ended by itself: \(end.map { "\($0)" } ?? "for no reason")")
+            note(.fail, "control ended by itself: \(end.map { CaptureReport.Cause($0).rawValue } ?? "for no reason")")
             return nil
         }
         return wasDone
@@ -163,6 +195,7 @@ extension InputTest {
         return answer
     }
 
+    private static let ownQuestion = "Do this MacBook's OWN gestures still work? Try here: a pinch, a swipe between spaces, and Mission Control."
     private static let stuckQuestion = "Did anything on the iMac get stuck, such as a desktop between two spaces?"
 
     private static func instruction(_ kind: GestureKind) -> String {
@@ -184,10 +217,14 @@ final class GestureLog: @unchecked Sendable {
     private static let mostTexts = 6
 
     private let lock = NSLock()
-    private var counted = GestureTally(), passed = 0
+    private var counted = GestureTally(), atEnd = GestureTally(), passed = 0
     private var seen: [String: (first: [String], count: Int)] = [:]
 
     var tally: GestureTally { lock.withLock { counted } }
+    /// From the moment when control ended. The fingers go on after it.
+    var tallyAtEnd: GestureTally { lock.withLock { atEnd } }
+
+    func controlEnded() { lock.withLock { atEnd = counted } }
 
     /// How often each sort of event came, with the first ones.
     var texts: [String] {
@@ -200,6 +237,7 @@ final class GestureLog: @unchecked Sendable {
     func start() {
         lock.withLock {
             counted = GestureTally()
+            atEnd = GestureTally()
             passed = 0
             seen = [:]
         }

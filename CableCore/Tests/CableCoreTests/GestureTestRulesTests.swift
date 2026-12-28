@@ -12,8 +12,8 @@ final class GestureTestRulesTests: XCTestCase {
     func testTriesAreGesturesThatAreOver() {
         var tally = GestureTally()
         for _ in 0 ..< 3 { [step(.magnify, .began), step(.magnify, .changed, 0.1), step(.magnify, .ended)].forEach { tally.add($0) } }
-        [step(.magnify, .began), step(.magnify, .cancelled), step(.magnify, .began)].forEach { tally.add($0) }
         tally.add(step(.smartMagnify, .none))
+        [step(.magnify, .began), step(.magnify, .cancelled), step(.magnify, .began)].forEach { tally.add($0) }
         XCTAssertEqual(tally.tries(of: .magnify), 4)
         XCTAssertEqual(tally.tries(of: .smartMagnify), 1)
         XCTAssertEqual(tally.tries(of: .rotate), 0)
@@ -47,7 +47,7 @@ final class GestureTestRulesTests: XCTestCase {
 
     private func finding(_ kind: GestureKind = .swipeSideways, isSeen: Bool? = true, macReacts: Bool? = false, follows: Bool? = true,
                          isRightWay: Bool? = true, getsStuck: Bool? = false, getsStuckAtTheEnd: Bool? = false,
-                         shortcutWorks: Bool? = nil) -> GestureFinding {
+                         ownWorks: Bool? = true, runsOnce: Bool? = nil, shortcutWay: Bool? = nil) -> GestureFinding {
         var finding = GestureFinding(kind: kind)
         finding.isSeen = isSeen
         finding.macReacts = macReacts
@@ -55,7 +55,9 @@ final class GestureTestRulesTests: XCTestCase {
         finding.isRightWay = isRightWay
         finding.getsStuck = getsStuck
         finding.getsStuckAtTheEnd = getsStuckAtTheEnd
-        finding.shortcutWorks = shortcutWorks
+        finding.ownWorks = ownWorks
+        finding.shortcutRunsOnce = runsOnce
+        finding.isShortcutRightWay = shortcutWay
         return finding
     }
 
@@ -73,13 +75,13 @@ final class GestureTestRulesTests: XCTestCase {
         XCTAssertEqual(finding(isSeen: false, macReacts: nil, follows: nil).advice, .leave)
         XCTAssertEqual(finding(macReacts: true).advice, .leave)
         XCTAssertEqual(finding(isSeen: nil, macReacts: nil, follows: nil).advice, .unclear, "the user made none")
-        XCTAssertEqual(finding(macReacts: true, follows: false, shortcutWorks: true).advice, .leave)
+        XCTAssertEqual(finding(macReacts: true, follows: false, runsOnce: true, shortcutWay: true).advice, .leave)
     }
 
     func testTheShortcutStandsIn() {
-        XCTAssertEqual(finding(follows: false, shortcutWorks: true).advice, .shortcut)
-        XCTAssertEqual(finding(getsStuck: true, shortcutWorks: true).advice, .shortcut)
-        XCTAssertEqual(finding(follows: false, shortcutWorks: false).advice, .leave)
+        XCTAssertEqual(finding(follows: false, runsOnce: true, shortcutWay: true).advice, .shortcut)
+        XCTAssertEqual(finding(getsStuck: true, runsOnce: true, shortcutWay: true).advice, .shortcut)
+        XCTAssertEqual(finding(follows: false, runsOnce: false).advice, .leave)
         XCTAssertEqual(finding(follows: false).advice, .unclear)
         XCTAssertEqual(finding(.magnify, follows: false).advice, .leave, "a pinch has none")
     }
@@ -88,14 +90,119 @@ final class GestureTestRulesTests: XCTestCase {
     func testTheWrongWayIsNoReasonToGiveUp() {
         XCTAssertEqual(finding(isRightWay: false).advice, .turnAround)
         XCTAssertEqual(finding(isRightWay: false, getsStuck: nil).advice, .unclear)
-        XCTAssertEqual(finding(isRightWay: false, getsStuck: true, shortcutWorks: false).advice, .leave)
+        XCTAssertEqual(finding(isRightWay: false, getsStuck: true, runsOnce: false).advice, .leave)
     }
 
     func testWhatToWriteIntoTheApp() {
-        let findings = [finding(.magnify), finding(.rotate, macReacts: true), finding(.swipeSideways, follows: false, shortcutWorks: true),
+        let findings = [finding(.magnify), finding(.rotate, macReacts: true), finding(.swipeSideways, follows: false, runsOnce: true, shortcutWay: true),
                         finding(.swipeUpDown)]
         XCTAssertEqual(GestureFinding.settings(findings),
-                       ["gestures: magnify, swipeUpDown", "gesturesAsShortcuts: swipeSideways"])
-        XCTAssertEqual(GestureFinding.settings([]), ["gestures: none", "gesturesAsShortcuts: none"])
+                       ["gestures: magnify, swipeUpDown", "gesturesAsShortcuts: swipeSideways", "gesturesThatEndHere: none"])
+        XCTAssertEqual(GestureFinding.settings([]), ["gestures: none", "gesturesAsShortcuts: none", "gesturesThatEndHere: none"])
+    }
+
+    // MARK: What the Dock of this Mac says
+
+    func testAKindThatBreaksTheMacBooksOwnGesturesStaysThere() {
+        for kind in GestureKind.allCases {
+            XCTAssertEqual(finding(kind, ownWorks: false).advice, .leave, "\(kind)")
+            XCTAssertEqual(finding(kind, ownWorks: nil).advice, .unclear, "\(kind)")
+        }
+        XCTAssertEqual(finding(follows: nil, ownWorks: false).advice, .leave)
+        XCTAssertEqual(finding(follows: false, ownWorks: false, runsOnce: true, shortcutWay: true).advice, .leave, "a shortcut swallows it too")
+        XCTAssertTrue(finding(ownWorks: false).line.text.contains("own gestures stop working"))
+        XCTAssertEqual(GestureFinding.settings([finding(ownWorks: false)])[0], "gestures: none")
+    }
+
+    func testTheWayThatWorkedIsKept() {
+        var steps = finding(), shortcut = finding(.swipeUpDown, follows: false, runsOnce: true, shortcutWay: true), failed = finding(.spread, ownWorks: false)
+        steps.endsHere = true
+        shortcut.endsHere = true
+        failed.endsHere = true
+        XCTAssertEqual(steps.advice, .steps)
+        XCTAssertEqual(GestureFinding.settings([steps, shortcut, failed])[2], "gesturesThatEndHere: swipeSideways, swipeUpDown")
+        XCTAssertTrue(steps.line.text.contains("its last event"))
+    }
+
+    // MARK: The shortcut's direction
+
+    func testAShortcutInTheWrongDirectionOnlyNeedsItsSign() {
+        XCTAssertEqual(finding(follows: false, runsOnce: true, shortcutWay: false).advice, .turnAround)
+        XCTAssertEqual(finding(follows: false, runsOnce: true, shortcutWay: nil).advice, .unclear)
+        XCTAssertEqual(finding(follows: false, runsOnce: false, shortcutWay: false).advice, .leave)
+        XCTAssertEqual(finding(follows: false, runsOnce: nil, shortcutWay: false).advice, .unclear)
+    }
+
+    // MARK: Overlap
+
+    func testARotationThatCancelsAPinchIsCounted() {
+        var tally = GestureTally()
+        [step(.magnify, .began), step(.magnify, .changed, 0.1), step(.rotate, .began), step(.magnify, .changed, 0.1)].forEach { tally.add($0) }
+        XCTAssertEqual(tally.overlaps(of: .magnify), [.rotate: 1])
+        XCTAssertEqual(tally.overlaps(of: .rotate), [:])
+        XCTAssertFalse(tally.isInTheMiddle(of: .magnify, after: 0), "the iMac was told that it is over")
+        XCTAssertTrue(tally.notes.contains(InputTestLine(.note, "a rotation began during a pinch and cancelled it: 1 times")))
+    }
+
+    /// That is what the iMac gets.
+    func testCancelledRightBeforeTheOther() {
+        var tally = GestureTally()
+        [step(.magnify, .began), step(.magnify, .cancelled), step(.rotate, .began), step(.rotate, .ended),
+         step(.magnify, .began), step(.magnify, .cancelled), step(.magnify, .began), step(.magnify, .ended), step(.rotate, .began),
+         step(.rotate, .ended)].forEach { tally.add($0) }
+        XCTAssertEqual(tally.overlaps(of: .magnify), [.rotate: 1])
+        XCTAssertEqual(tally.lines.last?.mark, .pass)
+    }
+
+    func testTheOverlapIsNamedAsTheCause() {
+        var tally = GestureTally()
+        [step(.magnify, .began), step(.rotate, .began)].forEach { tally.add($0) }
+        var bad = finding(.magnify, follows: false), good = finding(.magnify)
+        bad.add(tally)
+        bad.add(tally)
+        good.add(tally)
+        XCTAssertTrue(bad.line.text.hasSuffix("A rotation began during it and cancelled it 2 times, which can be the cause"), bad.line.text)
+        XCTAssertFalse(good.line.text.contains("cause"))
+    }
+
+    // MARK: Control that ends in the middle
+
+    func testOnlyAnEndInTheMiddleCounts() {
+        var cuts = GestureCuts(2), middle = GestureTally(), over = GestureTally()
+        [step(.swipeSideways, .began), step(.swipeSideways, .changed, 0.2)].forEach {
+            middle.add($0)
+            over.add($0)
+        }
+        over.add(step(.swipeSideways, .ended, 0.2))
+        XCTAssertTrue(cuts.add(middle, of: .swipeSideways))
+        XCTAssertFalse(cuts.add(over, of: .swipeSideways))
+        XCTAssertFalse(cuts.add(GestureTally(), of: .swipeSideways))
+        XCTAssertEqual(cuts.count, 1)
+        XCTAssertFalse(cuts.isComplete || cuts.isOver)
+        XCTAssertTrue(cuts.add(middle, of: .swipeSideways))
+        XCTAssertTrue(cuts.isComplete && cuts.isOver)
+    }
+
+    func testRoundsThatDoNotCountComeToAnEnd() {
+        var cuts = GestureCuts(2)
+        for _ in 0 ..< 4 { cuts.add(GestureTally(), of: .rotate) }
+        XCTAssertTrue(cuts.isOver)
+        XCTAssertFalse(cuts.isComplete)
+    }
+
+    // MARK: Before the test
+
+    func testAnOldIMacAppFailsTheTestAtOnce() {
+        XCTAssertNil(InputTestLine.trouble(iMacTakesGestures: true))
+        let trouble = InputTestLine.trouble(iMacTakesGestures: false)
+        XCTAssertEqual(trouble?.mark, .fail)
+        XCTAssertEqual(trouble?.text, "Lendlight Display on the iMac is too old for gestures. Update it, then test again")
+    }
+
+    func testKindsByTheirWords() {
+        XCTAssertEqual(GestureKind.toTest([]), [.magnify, .smartMagnify, .rotate, .spread, .swipeUpDown, .swipeSideways])
+        XCTAssertEqual(GestureKind.toTest(["sideways", "pinch", "pinch"]), [.magnify, .swipeSideways])
+        XCTAssertEqual(GestureKind.toTest(GestureKind.allCases.map(\.word)).map(Set.init), Set(GestureKind.allCases))
+        XCTAssertNil(GestureKind.toTest(["pinch", "swipe"]))
     }
 }

@@ -1,11 +1,13 @@
 import AppKit
 import CableCore
+import os
 
 /// The iMac's part of the Mac's `--input-test`. Every approved Mac may control the iMac until it ends, and nothing of that is
 /// saved. It logs numbers of movements and scroll steps, and nothing about keys. Ends the process after the test, or after
-/// 15 minutes. With `gestures`, it counts those instead, and waits a little longer than the Mac's test can take.
+/// 15 minutes. With `gestures`, it counts those instead, and waits a little longer than the Mac's test can take, from the moment when
+/// the Mac connects.
 func runInputTest(gestures: Bool) -> Never {
-    let limit = (gestures ? 65 : 15) * 60
+    let limit = (gestures ? 100 : 15) * 60
     // A closed remote login would otherwise end the process at the next line, before anything is let go.
     signal(SIGPIPE, SIG_IGN)
     guard !isAnotherCopyRunning else {
@@ -32,7 +34,9 @@ func runInputTest(gestures: Bool) -> Never {
     }
     let report: InputTestReport = gestures ? GestureReport() : PlayReport()
     let receiver = StreamReceiver(credentials: credentials, loopback: false, smallWindow: true, input: .test(report))
-    var isEnding = false
+    // Of the present wait. The Mac can connect long after this start.
+    let end = OSAllocatedUnfairLock(initialState: DispatchTime.now() + .seconds(limit))
+    var isEnding = false, hasConnected = false
     let stop: (String, Bool) -> Void = { reason, hasPassed in
         guard !isEnding else { return }
         isEnding = true
@@ -43,6 +47,10 @@ func runInputTest(gestures: Bool) -> Never {
     }
     receiver.onChange = { status in
         DispatchQueue.main.async {
+            if gestures, !hasConnected, status.connected != nil {
+                hasConnected = true
+                end.withLock { $0 = .now() + .seconds(limit) }
+            }
             guard status.connected == nil, report.hasParts else { return }
             // It can come back after a short break.
             DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
@@ -55,14 +63,17 @@ func runInputTest(gestures: Bool) -> Never {
     let signals = onStopSignals([SIGINT, SIGTERM, SIGHUP]) { stop("stopped", false) }
     let watching = Timer(timeInterval: 1, repeats: true) { _ in
         if isAnotherCopyRunning { stop("FAIL: Lendlight Display was started during the test", false) }
+        if end.withLock({ $0 }) <= .now() { stop("FAIL: no end within \(limit / 60) minutes", false) }
     }
     RunLoop.main.add(watching, forMode: .common)
-    DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(limit)) { stop("FAIL: no end within \(limit / 60) minutes", false) }
     // In case the main thread hangs.
-    DispatchQueue.global().asyncAfter(deadline: .now() + .seconds(limit + 5)) { exit(1) }
+    let last = DispatchSource.makeTimerSource(queue: .global())
+    last.schedule(deadline: .now() + 5, repeating: 5)
+    last.setEventHandler { if end.withLock({ $0 }) + 5 <= .now() { exit(1) } }
+    last.resume()
     receiver.start()
     log("waiting for the Mac. Leave this iMac's own mouse alone during the test")
-    withExtendedLifetime(signals) { app.run() }
+    withExtendedLifetime((signals, last)) { app.run() }
     exit(1)
 }
 

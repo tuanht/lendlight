@@ -18,4 +18,7 @@ public enum InputDefaults {
     /// For a swipe that the iMac can't follow, while the Mac doesn't react to it any more: the iMac gets Control and an arrow key
     /// at its end. Only for the swipes sideways, up and down.
     public static let gesturesAsShortcuts: Set<GestureKind> = []
+    /// Those of both sets above whose last event this Mac still gets, without any movement. Its Dock may take the swipe for
+    /// unfinished otherwise, and then ignore this Mac's own swipes. Only for the swipes and spreading.
+    public static let gesturesThatEndHere: Set<GestureKind> = []
 }

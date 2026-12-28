@@ -44,15 +44,15 @@ final class InputTest: @unchecked Sendable {
     ]).map { Part(part: $0, instruction: $1.0, seconds: $1.1) }
 
     struct State {
-        var isReady = false, isControlling = false
+        var isReady = false, isControlling = false, iMacTakesGestures = false
         var end: InputControl.End?
         /// Of the last part, once it is over.
         var fine = FineMovement()
     }
 
     let setup: Setup
-    /// Only the gestures, which have a test of their own.
-    private let testsGestures: Bool
+    /// Only these, which have a test of their own. Nil for the five parts.
+    private let gestures: [GestureKind]?
     let state = OSAllocatedUnfairLock(initialState: State())
     let capture: InputCapture
     let gestureLog = GestureLog()
@@ -64,11 +64,11 @@ final class InputTest: @unchecked Sendable {
     @MainActor lazy var panel = InstructionPanel()
     var result: InputTestResult
 
-    init(_ setup: Setup = Setup(), gestures: Bool = false) {
+    init(_ setup: Setup = Setup(), gestures: [GestureKind]? = nil) {
         self.setup = setup
-        testsGestures = gestures
+        self.gestures = gestures
         capture = InputCapture(system: setup.system)
-        result = InputTestResult(parts: gestures ? Self.gestureKinds.count : setup.parts.count)
+        result = InputTestResult(parts: gestures?.count ?? setup.parts.count)
     }
 
     /// Gives this Mac its keyboard, trackpad and pointer back at once. The process has to end after it.
@@ -103,14 +103,18 @@ final class InputTest: @unchecked Sendable {
         }
         defer { watching.cancel() }
 
-        if !testsGestures { capture.use(await fineMovement()) }
+        if gestures == nil { capture.use(await fineMovement()) }
         guard let sender = await connect() else { return false }
-        if testsGestures { await MainActor.run { panel.makeRoom() } }
-        if testsGestures { await gestureParts() } else { await controlParts() }
+        if let gestures {
+            await MainActor.run { panel.makeRoom() }
+            await gestureParts(gestures)
+        } else {
+            await controlParts()
+        }
         capture.end()
         await MainActor.run { panel.close() }
         await withCheckedContinuation { done in sender.stop { done.resume() } }
-        guard !testsGestures else {
+        guard gestures == nil else {
             log("RESULT on this Mac: \(result.text)")
             return result.hasPassed
         }
@@ -237,9 +241,10 @@ final class InputTest: @unchecked Sendable {
     // MARK: Controlling the iMac
 
     private func connect() async -> SenderRun? {
-        await show("Looking for the iMac. Its app has to run with --input-test\(testsGestures ? " gestures" : "").")
+        await show("Looking for the iMac. Its app has to run with --input-test\(gestures == nil ? "" : " gestures").")
         capture.onEvent = { [self] event in
             if case .began = event { fine = FineMovement() }
+            if case .ended = event { gestureLog.controlEnded() }
             // A copy, because `fine` belongs to this thread.
             let fine = fine
             state.withLock {
@@ -271,7 +276,10 @@ final class InputTest: @unchecked Sendable {
         options.startsPaused = true
         // Without the settings, so that the app later shows its picture or not as before.
         let sender = SenderRun(options, credentials: credentials, settings: nil)
-        sender.onInput = { [capture] in capture.handle($0) }
+        sender.onInput = { [capture, state] link in
+            if case .answer(.ready, let channel) = link { state.withLock { $0.iMacTakesGestures = channel.takesGestures } }
+            capture.handle(link)
+        }
         sender.start()
         guard await wait(upTo: 60, for: { $0.isReady }) else {
             log("FAIL: the iMac was not ready within 60 seconds")
@@ -311,7 +319,7 @@ final class InputTest: @unchecked Sendable {
             guard end == .app else {
                 // The part isn't complete, but a FAIL in it counts.
                 lines.forEach { result.note($0.mark) }
-                if let end, end != .shortcut { note(.fail, "control ended by itself: \(end)") }
+                if let end, end != .shortcut { note(.fail, "control ended by itself: \(CaptureReport.Cause(end).rawValue)") }
                 return log("the rest of the test was left out")
             }
             result.add(lines)

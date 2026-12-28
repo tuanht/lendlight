@@ -36,6 +36,12 @@ enum GestureEvent {
         return [event]
     }
 
+    /// Takes the movement out of a swipe that is over, so that the Dock only hears that it is. InstantSpaceSwitcher does the same on
+    /// macOS 27. An attached event stays as it was.
+    static func removeMovement(from event: CGEvent) {
+        for field in [124, 129, 130] as [UInt32] { set(field, 0.0, in: event) }
+    }
+
     /// For the log of a test. It holds no more than the finger's movement.
     static func text(_ event: CGEvent) -> String {
         let fields = Self.fields(of: event)

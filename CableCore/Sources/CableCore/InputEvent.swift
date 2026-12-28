@@ -36,6 +36,9 @@ public enum GestureKind: UInt8, CaseIterable, Sendable {
     case smartMagnify
     case swipeSideways, swipeUpDown, spread
 
+    /// The Dock reacts to it, and not the app under the pointer.
+    public var isForDock: Bool { amountIsProgress }
+
     /// The amount is how far it has come since it began. For the others, it is what the one step adds.
     public var amountIsProgress: Bool {
         switch self {
