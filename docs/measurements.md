@@ -177,3 +177,5 @@ The stages overlap now, because a frame goes out in parts.
 **Frames under way,** clip, 2 runs each: with 2, 53 to 60 fps were sent and frames were held back. With 3 and 4, 60 fps. 4 brought no more shown frames than 3 (57.4 and 57.5 against 59.2 and 58.0). It stays at 3.
 
 **Changing the format** took 36 to 123 ms until the first frame in the new format, also on a still screen.
+
+**One small change after 2 or 3 seconds without any:** mostly 48 to 66 ms until the confirmation, some 4 to 16 ms. In the slow cases macOS gave no display time for the first draw, and the confirmation came from the repeat 50 ms later. The delay until the picture itself appears wasn't measured.
