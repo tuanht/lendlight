@@ -53,7 +53,8 @@ public enum CapturedEvent: Equatable, Sendable, WithoutContent {
 
     /// Far above any real usage code.
     private static let withoutUsage: UInt32 = 0xFFFF_0000
-    private static let shortcutKey: UInt16 = 40
+    /// K.
+    public static let shortcutKey: UInt16 = 40
 
     public init(_ event: CGEvent, _ type: CGEventType, movement source: MovementSource) {
         switch type {
@@ -88,7 +89,7 @@ public enum CapturedEvent: Equatable, Sendable, WithoutContent {
         let code = UInt16(truncatingIfNeeded: event.getIntegerValueField(.keyboardEventKeycode))
         let isRepeat = event.getIntegerValueField(.keyboardEventAutorepeat) != 0
         if BrightnessKeyPress(keyCode: Int(code), isDown: isDown, isRepeat: isRepeat) != nil { return .notShared }
-        if isDown, !isRepeat, code == shortcutKey, isShortcut(event.flags) { return .input(.switchShortcut, nil) }
+        if isDown, !isRepeat, isShortcut(code, event.flags) { return .input(.switchShortcut, nil) }
         guard let usage = KeyMap.usage(forKeyCode: code) else {
             return .input(.key(withoutUsage | UInt32(code), isDown: isDown, isRepeat: isRepeat), nil)
         }
@@ -100,8 +101,8 @@ public enum CapturedEvent: Equatable, Sendable, WithoutContent {
     }
 
     /// Control-Option-Command, and not Shift too, because that is another shortcut.
-    private static func isShortcut(_ flags: CGEventFlags) -> Bool {
-        flags.isSuperset(of: [.maskControl, .maskAlternate, .maskCommand]) && !flags.contains(.maskShift)
+    public static func isShortcut(_ code: UInt16, _ flags: CGEventFlags) -> Bool {
+        code == shortcutKey && flags.isSuperset(of: [.maskControl, .maskAlternate, .maskCommand]) && !flags.contains(.maskShift)
     }
 
     private static func modifier(_ event: CGEvent) -> CapturedEvent {
