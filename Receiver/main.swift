@@ -5,10 +5,17 @@ import CableCore
 setvbuf(stdout, nil, _IOLBF, 0)
 
 let arguments = CommandLine.arguments
+if !arguments.contains("--loopback"), !arguments.contains("--window") {
+    // launchd also starts a copy at once when "Open at login" is turned on, and no window may open then.
+    yieldToFirstCopy(quietly: ReceiverApp.isAgent)
+    ReceiverApp.main()
+}
+
+// With one of these flags, it is a test, without the menu and the window.
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
 
-// The flags are for tests on one Mac. Without `--loopback`, only a Mac that the user allowed gets in.
+// Without `--loopback`, only a Mac that the user allowed gets in.
 let loopback = arguments.contains("--loopback")
 let credentials: Credentials
 do {

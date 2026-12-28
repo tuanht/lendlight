@@ -7,8 +7,10 @@ import os
 final class ReceivedPicture: @unchecked Sendable {
     /// The frame was shown, and all before it. Called on any thread.
     var onShown: ((UInt32) -> Void)?
-    /// Control-Option-Command-D was pressed. Called on the main thread.
-    var onHideKey: (() -> Void)?
+    /// The user wants the iMac's own desktop back. Called on the main thread.
+    var onLeave: (() -> Void)?
+    /// As the Mac sent it.
+    var macName = ""
 
     private let smallWindow: Bool
 
@@ -75,7 +77,7 @@ final class ReceivedPicture: @unchecked Sendable {
         statistics.withLock { $0.tiles += packet.tiles.count }
         guard order.isComplete else { return }
         // Only now, so that bad data never covers the screen.
-        if lastNumber == 0 { DispatchQueue.main.async { self.openWindow(with: picture) } }
+        if lastNumber == 0 { DispatchQueue.main.async { [macName] in self.openWindow(with: picture, of: macName) } }
         lastNumber = packet.number
     }
 
@@ -123,10 +125,10 @@ final class ReceivedPicture: @unchecked Sendable {
     }
 
     @MainActor
-    private func openWindow(with picture: PictureView) {
-        let window = PictureWindow(picture: picture, isSmall: smallWindow)
+    private func openWindow(with picture: PictureView, of macName: String) {
+        let window = PictureWindow(picture: picture, macName: macName, isSmall: smallWindow)
         self.window = window
-        window.onHideKey = { [weak self] in self?.onHideKey?() }
+        window.onLeave = { [weak self] in self?.onLeave?() }
         window.show()
     }
 }

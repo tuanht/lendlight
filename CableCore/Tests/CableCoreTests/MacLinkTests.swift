@@ -27,5 +27,7 @@ final class MacLinkTests: XCTestCase {
                            + "If it has no other screen, plug one in or use Screen Sharing.")
         XCTAssertEqual(IMacNote.displaySize.text, "Set this iMac's display to Default for a sharp picture.")
         XCTAssertEqual(IMacNote.automaticBrightness.text, "Turn on automatic brightness in Display settings.")
+        XCTAssertEqual([IMacNote.localNetwork, .noPicture(name: "a"), .displaySize, .automaticBrightness].map(\.button),
+                       ["Open Settings…", nil, "Open Display Settings…", "Open Display Settings…"])
     }
 }

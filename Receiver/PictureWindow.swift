@@ -1,18 +1,24 @@
 import AppKit
+import Carbon.HIToolbox
 import CableCore
 
 /// Covers the whole built-in screen with the picture, or shows it small for tests on one Mac.
 @MainActor
 final class PictureWindow: NSWindow {
-    /// Control-Option-Command-D was pressed. Heard only while this window has the keyboard.
-    var onHideKey: (() -> Void)?
+    /// The bar's button was clicked, or Control-Option-Command-D pressed. Keys are heard only while this window has
+    /// the keyboard.
+    var onLeave: (() -> Void)?
 
     private let picture: PictureView
+    private let macName: String
     private let isSmall: Bool
     private var observers: [NSObjectProtocol] = []
+    /// Only while the picture covers the screen.
+    private var bar: PictureBar?
 
-    init(picture: PictureView, isSmall: Bool) {
+    init(picture: PictureView, macName: String, isSmall: Bool) {
         self.picture = picture
+        self.macName = macName
         self.isSmall = isSmall
         super.init(contentRect: NSRect(x: 0, y: 0, width: 960, height: 540),
                    styleMask: isSmall ? [.titled] : .borderless, backing: .buffered, defer: false)
@@ -31,8 +37,13 @@ final class PictureWindow: NSWindow {
               event.charactersIgnoringModifiers?.lowercased() == "d" else {
             return super.performKeyEquivalent(with: event)
         }
-        onHideKey?()
+        onLeave?()
         return true
+    }
+
+    override func keyDown(with event: NSEvent) {
+        guard event.keyCode == kVK_Escape, let bar else { return super.keyDown(with: event) }
+        bar.reveal()
     }
 
     func show() {
@@ -42,9 +53,14 @@ final class PictureWindow: NSWindow {
             collectionBehavior = .canJoinAllSpaces
         } else {
             // The options hide them while the app is active, and the level covers them otherwise.
-            level = .mainMenu + 1
+            level = .picture
             collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary]
             NSApp.presentationOptions = [.hideDock, .hideMenuBar]
+            // AppKit sends no movements otherwise, also not to the bar's monitors.
+            acceptsMouseMovedEvents = true
+            let bar = PictureBar(name: macName) { [weak self] in self?.onLeave?() }
+            bar.onChange = { [picture] in picture.showsPointer = $0 }
+            self.bar = bar
         }
         observe(NSApplication.didChangeScreenParametersNotification, of: nil) {
             $0.place()
@@ -62,6 +78,8 @@ final class PictureWindow: NSWindow {
     override func close() {
         observers.forEach(NotificationCenter.default.removeObserver)
         observers = []
+        bar?.close()
+        bar = nil
         NSApp.presentationOptions = []
         super.close()
     }
@@ -102,11 +120,19 @@ final class PictureWindow: NSWindow {
     }
 }
 
+extension NSWindow.Level {
+    static let picture = mainMenu + 1
+    static let pictureBar = picture + 1
+    static let approval = pictureBar + 1
+}
+
 extension NSScreen {
     /// The iMac's own screen, or another one when that is missing.
     static var builtIn: NSScreen? {
-        screens.first { CGDisplayIsBuiltin($0.displayID) != 0 } ?? .main
+        screens.first(where: \.isBuiltIn) ?? .main
     }
+
+    var isBuiltIn: Bool { CGDisplayIsBuiltin(displayID) != 0 }
 
     var displayID: CGDirectDisplayID {
         deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID ?? kCGNullDirectDisplay

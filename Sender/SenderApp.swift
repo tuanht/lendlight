@@ -78,10 +78,7 @@ struct SenderMenu: View {
             case .action(let action, let id):
                 Button(action.title) { model.perform(action, on: id) }
             case .problem(let problem):
-                Button(action: open) {
-                    Label { Text(problem.menuTitle) } icon: { Image(nsImage: .problem) }
-                }
-                .labelStyle(.titleAndIcon)
+                ProblemLine(title: problem.menuTitle, open: open)
             }
         }
         Divider()
@@ -94,18 +91,6 @@ private struct SenderIcon: View {
     @ObservedObject var model: SenderModel
 
     var body: some View {
-        // The menu bar ignores `accessibilityLabel`, and takes only the description of the image.
-        Image(nsImage: NSImage(systemSymbolName: model.overview.isPictureStopped ? "display.trianglebadge.exclamationmark" : "display",
-                               accessibilityDescription: model.overview.iconDescription) ?? NSImage())
+        MenuBarIcon(isPictureStopped: model.overview.isPictureStopped, description: model.overview.iconDescription)
     }
-}
-
-private extension NSImage {
-    /// Menus take the color only from the image itself.
-    static let problem: NSImage = {
-        let image = NSImage(systemSymbolName: "exclamationmark.triangle.fill", accessibilityDescription: nil)?
-            .withSymbolConfiguration(.preferringMulticolor()) ?? NSImage()
-        image.isTemplate = false
-        return image
-    }()
 }

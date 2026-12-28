@@ -88,9 +88,21 @@ final class PictureView: NSView {
 
     var drawableSize: CGSize { metalLayer.drawableSize }
 
+    /// Off, so that the pointer doesn't cover the picture.
+    var showsPointer = false {
+        didSet {
+            guard showsPointer != oldValue else { return }
+            window?.invalidateCursorRects(for: self)
+            // The new rectangles count only after the next movement.
+            (showsPointer ? .arrow : Self.noPointer).set()
+        }
+    }
+
+    /// An empty picture as the pointer needs no bookkeeping, unlike NSCursor.hide.
+    private static let noPointer = NSCursor(image: NSImage(size: NSSize(width: 16, height: 16)), hotSpot: .zero)
+
     override func resetCursorRects() {
-        // An empty picture as the pointer needs no bookkeeping, unlike NSCursor.hide.
-        addCursorRect(bounds, cursor: NSCursor(image: NSImage(size: NSSize(width: 16, height: 16)), hotSpot: .zero))
+        if !showsPointer { addCursorRect(bounds, cursor: Self.noPointer) }
     }
 
     /// The picture changes when the last part of a frame is applied. Throws before that when any part is bad.

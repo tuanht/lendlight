@@ -21,7 +21,7 @@ final class ApprovalWindow: NSPanel {
         title = question.title
         titleVisibility = .hidden
         titlebarAppearsTransparent = true
-        level = .modalPanel
+        level = .approval
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         contentView = makeContent(question)
     }

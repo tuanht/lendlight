@@ -13,7 +13,9 @@ struct SenderView: View {
             ForEach(model.iMacs) { link in
                 Section { IMacRow(link: link) { model.perform($0, on: link.id) } forget: { model.forget(link.id) } }
             }
-            Section { loginRow }
+            Section {
+                LoginRow(isOn: Binding { model.opensAtLogin } set: { model.openAtLogin($0) }, needsApproval: model.loginNeedsApproval)
+            }
             Section("Permissions") { screenRecordingRow }
         }
         .formStyle(.grouped)
@@ -27,22 +29,6 @@ struct SenderView: View {
             }
         }
     }
-
-    private var loginRow: some View {
-        VStack(alignment: .leading) {
-            Toggle("Open at login", isOn: Binding { model.opensAtLogin } set: { model.openAtLogin($0) })
-                .accessibilityLabel(model.loginNeedsApproval ? "Open at login. \(Self.loginProblem)" : "Open at login")
-            if model.loginNeedsApproval {
-                HStack {
-                    DetailText(Self.loginProblem, isProblem: true).accessibilityHidden(true)
-                    Spacer()
-                    Button("Open Settings…") { SettingsPage.loginItems.open() }
-                }
-            }
-        }
-    }
-
-    private static let loginProblem = "Allow it under Login Items in System Settings."
 
     private var screenRecordingRow: some View {
         HStack {
@@ -69,8 +55,6 @@ struct IMacRow: View {
     let perform: (LinkAction) -> Void
     let forget: () -> Void
 
-    @State private var isAsking = false
-
     private var name: String { PeerName.shown(link.name) }
 
     var body: some View {
@@ -84,17 +68,14 @@ struct IMacRow: View {
             Spacer()
             VStack(alignment: .trailing) {
                 if let action = status.action { Button(action.title) { perform(action) } }
-                if link.isApproved { Button("Forget…") { isAsking = true } }
+                if link.isApproved {
+                    ForgetButton(name: name, consequence: "Lendlight disconnects and won't connect by itself again. "
+                        + "Your display size for this iMac is forgotten too.", forget: forget)
+                }
             }
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(name)
-        .confirmationDialog("Forget “\(name)”?", isPresented: $isAsking) {
-            Button("Forget", role: .destructive, action: forget)
-            Button("Cancel", role: .cancel) {}.keyboardShortcut(.defaultAction)
-        } message: {
-            Text("Lendlight disconnects and won't connect by itself again. Your display size for this iMac is forgotten too.")
-        }
     }
 }
 
@@ -113,26 +94,5 @@ private struct SearchRow: View {
             Spacer()
             if let action = status.action { Button(action.title) { perform(action) } }
         }
-    }
-}
-
-/// The smaller line under a title, with a warning symbol if it is about a problem.
-private struct DetailText: View {
-    private let text: String
-    private let isProblem: Bool
-
-    init(_ text: String, isProblem: Bool = false) {
-        self.text = text
-        self.isProblem = isProblem
-    }
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 4) {
-            if isProblem {
-                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow).accessibilityHidden(true)
-            }
-            Text(text).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-        }
-        .font(.callout)
     }
 }

@@ -8,6 +8,8 @@ final class CableListener {
         didSet { if isBusy != oldValue { entries.values.forEach { announce($0.listener) } } }
     }
     var onConnection: ((NWConnection, Cable) -> Void)?
+    /// Whether there is a cable. Called about once a second.
+    var onLook: ((Bool) -> Void)?
     /// Nil when it is solved.
     var onProblem: ((SearchProblem?) -> Void)?
 
@@ -55,6 +57,7 @@ final class CableListener {
         for cable in cables where entries[cable.name] == nil { listen(on: cable) }
         problems.keep(Set(cables.map(\.name)))
         publishProblem()
+        onLook?(!cables.isEmpty)
     }
 
     private func listen(on cable: Cable) {

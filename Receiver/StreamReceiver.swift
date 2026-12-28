@@ -5,27 +5,19 @@ import os
 
 /// Shows the picture of one Mac at a time, and lets only Macs in that the user allowed.
 final class StreamReceiver {
-    enum Display {
-        /// The Mac has just connected and prepares its display, or finds out that it can't.
-        case unknown
-        /// The Mac sends its picture, or no picture.
-        case on, off
-    }
-
-    /// The Mac that is connected.
-    struct ConnectedMac: Equatable {
-        /// `Identity.id(of:)` of its key.
-        let id: String
-        /// As the Mac sent it.
-        let name: String
-        let display: Display
+    struct Status: Equatable {
+        var approved: [Peer] = []
+        var connected: ConnectedMac?
+        var problem: SearchProblem?
+        /// Nil until the first look.
+        var hasCable: Bool?
     }
 
     /// Whoever is on the cable can open connections. Only one of them gets the screen.
     private static let mostSessions = 8
 
-    /// Called on a queue of its own when the Mac or its display changed. Set it before `start`.
-    var onChange: ((ConnectedMac?) -> Void)?
+    /// Called on a queue of its own when the status changed. Set it before `start`.
+    var onChange: ((Status) -> Void)?
 
     private let smallWindow: Bool
     private let queue = DispatchQueue(label: "dev.lendlight.receiver.network", qos: .userInteractive)
@@ -33,7 +25,8 @@ final class StreamReceiver {
     // Only used on `queue`.
     private let listener: CableListener
     private var sessions: [ReceiverSession] = []
-    private var published: ConnectedMac?
+    private var status = Status()
+    private var published: Status?
     private var declined = DeclinedKeys()
     fileprivate private(set) var credentials: Credentials
 
@@ -46,21 +39,40 @@ final class StreamReceiver {
     func start() {
         queue.async { [self] in
             listener.onConnection = { [weak self] in self?.accept($0, on: $1) }
-            listener.onProblem = { problem in
+            listener.onProblem = { [weak self] problem in
                 log(problem.map { "\($0): macOS doesn't let this app use the local network" } ?? "the local network is allowed again")
+                self?.status.problem = problem
+                self?.update()
+            }
+            listener.onLook = { [weak self] in
+                self?.status.hasCable = $0
+                self?.update()
             }
             listener.start()
+            update()
         }
     }
 
-    /// Asks the connected Mac for its picture.
-    func showDisplay() {
-        queue.async { self.sessions.forEach { $0.request(.showDisplay) } }
+    /// Asks the Mac for its picture, if it is connected. `id` is `Identity.id(of:)` of its key.
+    func showDisplay(_ id: String) {
+        queue.async { self.sessions(of: id).forEach { $0.request(.showDisplay) } }
     }
 
     /// Returns to the iMac's desktop at once, and asks the Mac to stop sending. It then doesn't connect again by itself.
-    func hideDisplay() {
-        queue.async { self.sessions.forEach { $0.request(.hideDisplay) } }
+    func hideDisplay(_ id: String) {
+        queue.async { self.sessions(of: id).forEach { $0.request(.hideDisplay) } }
+    }
+
+    /// Removes the key of the Mac and ends its connection. The Mac then has to ask again.
+    func forget(_ id: String) {
+        queue.async { [self] in
+            log("the user forgets a Mac")
+            for peer in credentials.trusted.all where Identity.id(of: peer.publicKey) == id {
+                do { try credentials.forget(peer.publicKey) } catch { log("cannot save the approved Macs: \(error)") }
+            }
+            sessions(of: id).forEach { $0.end("the user forgot this Mac") }
+            update()
+        }
     }
 
     /// Says goodbye, ends the connections and takes the name off the network, within about 0.3 seconds.
@@ -69,6 +81,10 @@ final class StreamReceiver {
             sessions.forEach { $0.quit() }
             listener.stop()
         }
+    }
+
+    private func sessions(of id: String) -> [ReceiverSession] {
+        sessions.filter { $0.mac?.id == id }
     }
 
     private func accept(_ connection: NWConnection, on cable: Cable) {
@@ -88,10 +104,11 @@ final class StreamReceiver {
     /// Call it when `hasScreen` or `mac` of a session may have changed.
     fileprivate func update() {
         listener.isBusy = sessions.contains(where: \.hasScreen)
-        let mac = sessions.lazy.compactMap(\.mac).first
-        guard mac != published else { return }
-        published = mac
-        onChange?(mac)
+        status.connected = sessions.lazy.compactMap(\.mac).first
+        status.approved = credentials.trusted.all
+        guard status != published else { return }
+        published = status
+        onChange?(status)
     }
 
     fileprivate func allowed(_ peer: Peer) {
@@ -132,7 +149,7 @@ private final class ReceiverSession {
     private var approval: ReceiverApproval?
     /// The Mac, once it is allowed.
     private var peer: Peer?
-    private var display = StreamReceiver.Display.unknown
+    private var display = ConnectedMac.Display.unknown
     private var waiting = 0
     private var isReading = false
     private var hasEnded = false
@@ -157,7 +174,7 @@ private final class ReceiverSession {
     /// Shows the picture, or the question whether it may.
     var hasScreen: Bool { !hasEnded && (peer != nil || approval?.isAsking == true) }
 
-    var mac: StreamReceiver.ConnectedMac? {
+    var mac: ConnectedMac? {
         guard !hasEnded, let peer else { return nil }
         return .init(id: Identity.id(of: peer.publicKey), name: peer.name, display: display)
     }
@@ -167,7 +184,7 @@ private final class ReceiverSession {
 
     func start() {
         picture.onShown = { [weak self] in self?.send(.ack($0)) }
-        picture.onHideKey = { [weak self] in
+        picture.onLeave = { [weak self] in
             guard let self else { return }
             self.queue.async { self.request(.hideDisplay) }
         }
@@ -253,6 +270,7 @@ private final class ReceiverSession {
             decoder.limit = FramePacket.maxEncodedSize(
                 width: PictureView.pixelWidth, height: PictureView.pixelHeight, format: .bgr24)
             startHeartbeat()
+            work.async { self.picture.macName = peer.name }
             receiver?.allowed(peer)
         case .refused(let reason, let peer):
             if reason == .declined, let peer { receiver?.declined(peer) }

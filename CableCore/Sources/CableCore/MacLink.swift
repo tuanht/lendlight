@@ -2,6 +2,18 @@
 public struct MacLink: Equatable, Identifiable, Sendable {
     public enum State: Sendable { case notConnected, displayOn, displayOff, controlling }
 
+    /// The button in the window.
+    public enum Action: Sendable {
+        case showDisplay, hideDisplay
+
+        public var title: String {
+            switch self {
+            case .showDisplay: "Show its screen"
+            case .hideDisplay: "Disconnect display"
+            }
+        }
+    }
+
     public var id: String
     /// As the Mac sent it.
     public var name: String
@@ -33,6 +45,15 @@ public struct MacLink: Equatable, Identifiable, Sendable {
         case .controlling: "Controlling this iMac"
         }
     }
+
+    public var action: Action? {
+        switch state {
+        case .notConnected: nil
+        case .displayOn: .hideDisplay
+        // The display is off while the Mac controls the iMac.
+        case .displayOff, .controlling: .showDisplay
+        }
+    }
 }
 
 /// Something that the iMac's user should know, shown at the top of the window.
@@ -50,6 +71,15 @@ public enum IMacNote: Equatable, Sendable {
                 + "If it has no other screen, plug one in or use Screen Sharing."
         case .displaySize: "Set this iMac's display to Default for a sharp picture."
         case .automaticBrightness: "Turn on automatic brightness in Display settings."
+        }
+    }
+
+    /// Opens the page of System Settings that solves it. Nil if that is up to the Mac.
+    public var button: String? {
+        switch self {
+        case .localNetwork: "Open Settings…"
+        case .noPicture: nil
+        case .displaySize, .automaticBrightness: "Open Display Settings…"
         }
     }
 }

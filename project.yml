@@ -43,6 +43,12 @@ targets:
     deploymentTarget: "13.0"
     sources:
       - path: Receiver
+        excludes: ["*.agent.plist"]
+      - path: Receiver/dev.lendlight.receiver.agent.plist
+        buildPhase:
+          copyFiles:
+            destination: wrapper
+            subpath: Contents/Library/LaunchAgents
       - path: Shared
     dependencies:
       - package: CableCore

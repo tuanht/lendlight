@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>dev.lendlight.receiver.agent</string>
+	<key>BundleProgram</key>
+	<string>Contents/MacOS/Lendlight Display</string>
+	<key>KeepAlive</key>
+	<dict>
+		<key>SuccessfulExit</key>
+		<false/>
+	</dict>
+	<!-- As fast as an app that the user opened. launchd would slow it down otherwise. -->
+	<key>ProcessType</key>
+	<string>Interactive</string>
+	<!-- Tells the app that launchd started it. -->
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>LENDLIGHT_AGENT</key>
+		<string>1</string>
+	</dict>
+</dict>
+</plist>
