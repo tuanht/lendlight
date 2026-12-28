@@ -46,6 +46,19 @@ public struct EdgeCrossing: Sendable {
         return (along - span.lowerBound) / (span.upperBound - span.lowerBound)
     }
 
+    /// Where the pointer belongs when it comes back at this place, measured as in `moved`.
+    public func place(at position: Double) -> CGPoint {
+        let along = span.lowerBound + position * (span.upperBound - span.lowerBound)
+        // The last whole point, because `maxX` and `maxY` are already outside.
+        let x = max(screen.minX, min(along, screen.maxX - 1)), y = max(screen.minY, min(along, screen.maxY - 1))
+        return switch edge {
+        case .left: CGPoint(x: screen.minX, y: y)
+        case .right: CGPoint(x: screen.maxX - 1, y: y)
+        case .top: CGPoint(x: x, y: screen.minY)
+        case .bottom: CGPoint(x: x, y: screen.maxY - 1)
+        }
+    }
+
     /// How far inside the screen a point is, seen from the edge.
     private func depth(of point: CGPoint) -> Double {
         switch edge {

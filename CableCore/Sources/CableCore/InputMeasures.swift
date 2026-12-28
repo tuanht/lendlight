@@ -113,7 +113,52 @@ public struct SentTally: Sendable {
     public var report: FeelReport { FeelReport(sent: packets, played: played, playedAt: playedAt) }
 }
 
+/// What the iMac played, and what became of it. It keeps movements and scroll steps, and nothing else.
+public struct PlayedTally: Sendable {
+    private var packets: [InputPacket] = []
+    private var effects: [InputPacket] = []
+    private var postedAt: [UInt64] = []
+    /// From the arrival of a packet until it was played.
+    public private(set) var playing = Durations()
+    public private(set) var movementRate = EventRate(), scrollRate = EventRate()
+
+    public init() {}
+
+    public var count: Int { packets.count }
+    public var movements: Int { packets.filter { if case .move = $0.event { true } else { false } }.count }
+
+    /// `drift` is how far the pointer had gone without the Mac just before.
+    public mutating func played(_ packet: InputPacket, drift: CGVector, arrived: UInt64, posted: UInt64) {
+        switch packet.event {
+        case .move(let dx, let dy):
+            effects.append(InputPacket(sequence: packet.sequence, nanos: packet.nanos,
+                                       event: .move(dx: dx + drift.dx, dy: dy + drift.dy)))
+            movementRate.add(at: packet.nanos)
+        case .scroll:
+            effects.append(packet)
+            scrollRate.add(at: packet.nanos)
+        default:
+            return
+        }
+        packets.append(packet)
+        postedAt.append(posted)
+        playing.add(from: arrived, to: posted)
+    }
+
+    /// The pointer went on by itself after the last packet.
+    public mutating func drifted(_ drift: CGVector) {
+        guard let index = effects.lastIndex(where: { if case .move = $0.event { true } else { false } }),
+              case .move(let dx, let dy) = effects[index].event else { return }
+        effects[index] = InputPacket(sequence: effects[index].sequence, nanos: effects[index].nanos,
+                                     event: .move(dx: dx + drift.dx, dy: dy + drift.dy))
+    }
+
+    public var report: FeelReport { FeelReport(sent: packets, played: effects, playedAt: postedAt) }
+}
+
 extension FeelReport {
     /// What the trackpad has to reach, in points and seconds.
     public static let mostDistance = 1.0, mostUnevenness = 0.002, mostDelay = 0.003, mostDelay99 = 0.008
+
+    public var isComplete: Bool { missing == 0 && outOfOrder == 0 }
 }

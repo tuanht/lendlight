@@ -128,17 +128,10 @@ public struct InputPlayback: Sendable {
         let isUpright = edge == .left || edge == .right
         let span: ClosedRange<Double> = isUpright ? main.minY ... main.maxY : main.minX ... main.maxX
         crossing = EdgeCrossing(edge: edge, screen: main, span: span)
-        let along = min(span.lowerBound + position * (span.upperBound - span.lowerBound), max(span.lowerBound, span.upperBound - 1))
-        let start = switch edge {
-        case .left: CGPoint(x: main.minX, y: along)
-        case .right: CGPoint(x: main.maxX - 1, y: along)
-        case .top: CGPoint(x: along, y: main.minY)
-        case .bottom: CGPoint(x: along, y: main.maxY - 1)
-        }
         pointer = RemotePointer(screens: screens)
         left = [(time, actual)]
-        place = pointer.move(dx: 0, dy: 0, actual: start)
-        return releases + [.declareUse, post(.move(to: start, dx: 0, dy: 0, button: nil))]
+        place = pointer.move(dx: 0, dy: 0, actual: crossing.place(at: position))
+        return releases + [.declareUse, post(.move(to: place ?? actual, dx: 0, dy: 0, button: nil))]
     }
 
     /// Where the pointer belongs after this movement.

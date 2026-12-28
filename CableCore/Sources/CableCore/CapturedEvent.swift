@@ -112,14 +112,20 @@ public enum CapturedEvent: Equatable, Sendable, WithoutContent {
     }
 
     private static func mediaKey(_ event: CGEvent) -> CapturedEvent {
-        // NX_SUBTYPE_AUX_CONTROL_BUTTONS.
-        guard let event = NSEvent(cgEvent: event), event.type == .systemDefined, event.subtype.rawValue == 8,
-              let usage = MediaKeys.usage(forCode: BrightnessKeyPress.code(data1: event.data1)) else { return .notShared }
-        switch (event.data1 >> 8) & 0xFF {
-        case 0x0A: return key(usage, isDown: true, isRepeat: event.data1 & 1 == 1)
+        // Not by way of NSEvent, because AppKit has crashed apps that made one for Caps Lock away from the main thread. The
+        // fields have no names: 99 is the subtype, here NX_SUBTYPE_AUX_CONTROL_BUTTONS, and 149 is what NSEvent calls data1.
+        guard value(99, in: event) == 8 else { return .notShared }
+        let data = value(149, in: event)
+        guard let usage = MediaKeys.usage(forCode: BrightnessKeyPress.code(data1: data)) else { return .notShared }
+        switch (data >> 8) & 0xFF {
+        case 0x0A: return key(usage, isDown: true, isRepeat: data & 1 == 1)
         case 0x0B: return key(usage, isDown: false, isRepeat: false)
         default: return .notShared
         }
+    }
+
+    private static func value(_ field: UInt32, in event: CGEvent) -> Int {
+        CGEventField(rawValue: field).map { Int(event.getIntegerValueField($0)) } ?? 0
     }
 
     /// The iMac would close the connection at a value beyond `InputPacket`'s limits.

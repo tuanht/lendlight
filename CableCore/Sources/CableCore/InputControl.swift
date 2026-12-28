@@ -22,7 +22,8 @@ public struct InputControl: Sendable {
         case timeLimit
         /// The guard over this app is gone, so nothing would help if the app hung.
         case noGuard
-        case quit
+        /// This app itself: it quits, for example.
+        case app
     }
 
     public enum Command: Equatable, Sendable {

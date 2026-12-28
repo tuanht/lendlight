@@ -101,4 +101,16 @@ final class EdgeCrossingTests: XCTestCase {
         right = EdgeCrossing(edge: .right, screen: screen, span: 450...450)
         for _ in 0 ..< 5 { XCTAssertNil(push(50, y: 450)) }
     }
+
+    /// The way back ends where the way over began.
+    func testThePlaceAtTheEdge() {
+        let screen = CGRect(x: 100, y: 50, width: 1000, height: 800)
+        for (edge, place) in [(ScreenEdge.left, CGPoint(x: 100, y: 350)), (.right, CGPoint(x: 1099, y: 350))] {
+            XCTAssertEqual(EdgeCrossing(edge: edge, screen: screen, span: 250 ... 650).place(at: 0.25), place)
+        }
+        for (edge, place) in [(ScreenEdge.top, CGPoint(x: 600, y: 50)), (.bottom, CGPoint(x: 600, y: 849))] {
+            XCTAssertEqual(EdgeCrossing(edge: edge, screen: screen, span: 100 ... 1100).place(at: 0.5), place)
+        }
+        XCTAssertEqual(EdgeCrossing(edge: .left, screen: screen, span: 50 ... 850).place(at: 1), CGPoint(x: 100, y: 849), "on the screen")
+    }
 }

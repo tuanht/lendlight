@@ -79,6 +79,33 @@ final class InputTestRulesTests: XCTestCase {
         XCTAssertEqual(tally.answers.count, 0)
     }
 
+    // MARK: What the iMac played
+
+    /// If macOS accelerates what is posted, the pointer goes further each time.
+    func testPointerThatGoesFurther() {
+        var fair = PlayedTally(), further = PlayedTally()
+        for number in 1 ... 10 as ClosedRange<UInt32> {
+            let time = move(number).nanos
+            fair.played(move(number), drift: .zero, arrived: time, posted: time + 200_000)
+            further.played(move(number), drift: CGVector(dx: 0.5, dy: 0), arrived: time, posted: time + (number == 5 ? 5_000_000 : 0))
+        }
+        XCTAssertEqual(fair.report.distanceError, 0, accuracy: 1e-9)
+        XCTAssertEqual(fair.report.unevenness99, 0)
+        XCTAssertEqual(fair.playing.seconds(share: 0.5) ?? 0, 0.0002, accuracy: 1e-9)
+        XCTAssertEqual(fair.movementRate.perSecond ?? 0, 125, accuracy: 0.01)
+        XCTAssertEqual(further.report.distanceError, 5, accuracy: 1e-9)
+        XCTAssertEqual(further.report.unevenness99, 0.005, accuracy: 1e-9)
+        fair.drifted(CGVector(dx: 0, dy: 7))
+        XCTAssertEqual(fair.report.distanceError, 7, accuracy: 1e-9)
+    }
+
+    func testTheIMacKeepsNoKeysEither() {
+        var tally = PlayedTally()
+        tally.played(InputPacket(sequence: 1, nanos: 0, event: .key(usage: 0x070004, isDown: true, isRepeat: false)), drift: .zero, arrived: 0, posted: 0)
+        XCTAssertEqual(tally.count, 0)
+        XCTAssertEqual(tally.playing.count, 0)
+    }
+
     // MARK: The guard
 
     func testAStoppedAppIsEnded() {

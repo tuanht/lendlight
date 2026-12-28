@@ -96,7 +96,7 @@ final class InputControlTests: XCTestCase {
     }
 
     func testEveryOtherReasonEndsIt() {
-        for reason in [InputControl.End.pushedBack(position: 0.5), .stoppedByIMac, .connection, .screenOff, .quit] {
+        for reason in [InputControl.End.pushedBack(position: 0.5), .stoppedByIMac, .connection, .screenOff, .noGuard, .app] {
             var c = controlling()
             XCTAssertEqual(c.end(reason, at: 1), [.ended(reason), .send(.releaseAll), .removeTap])
             XCTAssertEqual(c.end(reason, at: 1), [], "only once")
