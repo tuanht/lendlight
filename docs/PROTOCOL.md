@@ -288,6 +288,7 @@ A JSON object in UTF-8 with one key, `kind`. Readers ignore other keys.
 - After `hideDisplay`, the receiver hides the picture at once and drops the frames that still arrive, without an `ack`. The
   sender then sends `idle`, or closes the connection and doesn't connect again until its user clicks.
 - After `idle`, an `ack` for an earlier frame can still arrive.
+- The sender may send `display` again without an `idle` in between. The picture then starts again.
 - Another `kind`, one that comes from the wrong side, a payload above 4096 bytes, a `frame` at the wrong time, or a
   `status` before the first `mode` closes the connection.
 
@@ -318,7 +319,8 @@ A sender may take 5 seconds without an `ack` for a frame under way as a lost con
 
 ## Status payload
 
-The first 4 bytes, a `UInt32`, say what kind of status it is. A side ignores kinds it does not know.
+The first 4 bytes, a `UInt32`, say what kind of status it is. A side ignores kinds it does not know. A malformed one of a kind
+that it knows closes the connection.
 
 ### Kind 1: picture checksum
 
@@ -333,3 +335,25 @@ This is a debugging aid, which a sender needs only for tests. It follows directl
 The hash covers the picture as the receiver should have it after that frame: the raw bytes of every tile,
 in ascending index order, each in the format in which it was last sent. The receiver compares it with
 its own picture and logs the result. It sends no answer.
+
+### Kind 2: the sender's screen
+
+After the 4 bytes, a JSON object in UTF-8 with one key, `screen`. Readers ignore other keys. The whole payload has at most
+4096 bytes. Only the sender sends it: directly after its first `mode`, and then on each change.
+
+| `screen`    | Meaning                                                       | What the receiver does                              |
+|-------------|---------------------------------------------------------------|-----------------------------------------------------|
+| `active`    | The sender is in use, or there is nothing to tell             | Wakes its screen and keeps it awake                 |
+| `locked`    | The sender is locked, and the picture is its lock screen      | The same                                            |
+| `asleep`    | The sender's displays sleep. No `frame` follows until they wake | Lets its screen sleep, and sends it to sleep now  |
+| `noPicture` | Screen Recording is missing, or the capture failed            | Says so to its user, while the mode is `idle`       |
+
+- All of it holds only between `display` and `idle`, except for `noPicture`. While the receiver shows its own desktop, its screen
+  belongs to its own user.
+- After its user disconnected the display, the sender reports `active`, whatever its screen does.
+- At `asleep`, the connection and the mode stay. After waking, the sender sends `active` or `locked`, then `display` again, and
+  the picture starts with a keyframe.
+- Only a change from `active` or `locked` to `asleep` sends the receiver's screen to sleep. A connection that starts with
+  `asleep` doesn't, because somebody may be using the receiver meanwhile.
+- The receiver sends its screen to sleep at most once in 10 seconds. A later `asleep` waits until then, if it still holds.
+- Another value of `screen`, or this kind from the receiver, closes the connection.

@@ -19,6 +19,24 @@ final class ConnectionPolicyTests: XCTestCase {
         commands.contains { if case .connect = $0 { true } else { false } }
     }
 
+    // MARK: Waking
+
+    /// The display may have been about to sleep when the capture failed.
+    func testWakingTriesAFailedPictureAgain() {
+        var p = policy(after: .found(id: "a", trusted: true), .connected, .captureFailed)
+        XCTAssertEqual(p.handle(.woke), [.use(.display)])
+        XCTAssertEqual(p.handle(.woke), [.none], "only once")
+    }
+
+    func testWakingShowsNothingThatIsNotWanted() {
+        var paused = policy(after: .otherScreens(present: false), .found(id: "a", trusted: true), .connected, .userDisconnect)
+        XCTAssertEqual(paused.handle(.woke), [.none])
+        var forbidden = policy(after: .found(id: "a", trusted: true), .connected, .mayCapture(false))
+        XCTAssertEqual(forbidden.handle(.woke), [.none])
+        var shown = policy(after: .found(id: "a", trusted: true), .connected)
+        XCTAssertEqual(shown.handle(.woke), [.none])
+    }
+
     // MARK: Connecting
 
     func testTrustedReceiverConnectsByItself() {

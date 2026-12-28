@@ -178,7 +178,10 @@ final class SenderChannel: @unchecked Sendable {
             onRequest?(request)
         case .goodbye:
             end("Lendlight Display was quit")
-        case .heartbeat, .status:
+        case .status:
+            // The screen that sleeps or is locked is the Mac's. Other kinds may come later.
+            guard try ScreenStatus(decoding: message.payload) == nil else { throw WireError.malformed }
+        case .heartbeat:
             break
         default:
             throw WireError.malformed

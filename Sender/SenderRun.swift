@@ -46,6 +46,7 @@ final class SenderRun: @unchecked Sendable {
     private let settings: UserDefaults?
     private let browser: ReceiverBrowser
     private let picture: SenderPicture
+    private let power = PowerState()
     private let queue = DispatchQueue(label: "dev.lendlight.sender.run", qos: .userInitiated)
 
     // Only used on `queue`.
@@ -62,6 +63,8 @@ final class SenderRun: @unchecked Sendable {
     private var isStopping = false
     private var timer: DispatchSourceTimer?
     private var wakeObserver: NSObjectProtocol?
+    private var screen = MacScreen()
+    private let lockedDisplay = PowerAssertion(.display, reason: "Lendlight shows the lock screen on the iMac")
     private var lastReport = ""
 
     /// `settings` keeps the pause. Nil forgets it, for tests.
@@ -91,6 +94,8 @@ final class SenderRun: @unchecked Sendable {
         }
         wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didWakeNotification, object: nil, queue: nil) { [weak self] _ in self?.handle(.woke) }
+        power.onEvent = { [weak self] in self?.screenChanged($0) }
+        power.start()
         onQueue { run in
             if run.policy.isPaused { log("the display was disconnected by the user") }
             run.checkCapture()
@@ -110,6 +115,11 @@ final class SenderRun: @unchecked Sendable {
         onQueue { $0.apply(event) }
     }
 
+    /// `PowerState` reports these.
+    func screenChanged(_ event: MacScreen.Event) {
+        onQueue { $0.follow(event) }
+    }
+
     /// Removes the iMac from the approved ones and disconnects from it, without a pause. It connects again only after a click.
     func forget(_ id: String) {
         onQueue {
@@ -126,6 +136,8 @@ final class SenderRun: @unchecked Sendable {
                 timer?.cancel()
                 wakeObserver.map(NSWorkspace.shared.notificationCenter.removeObserver)
                 browser.stop()
+                DispatchQueue.main.async { self.power.stop() }
+                lockedDisplay.release()
                 disconnect()
             }
             picture.end(done: done)
@@ -213,6 +225,38 @@ final class SenderRun: @unchecked Sendable {
         log("Screen Recording is \(isAllowed ? "allowed" : "not allowed, so there is no picture")")
         status.picture = isAllowed ? .on : .notAllowed
         perform(policy.handle(.mayCapture(isAllowed)))
+    }
+
+    // MARK: The lock screen and sleep, on `queue`
+
+    /// The clock of `screen`. It goes on while the Mac sleeps.
+    private static var seconds: TimeInterval { Double(clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW)) / 1e9 }
+
+    private func follow(_ event: MacScreen.Event) {
+        log("this Mac: \(event)")
+        screen.handle(event, at: Self.seconds)
+        switch event {
+        case .slept:
+            // No frame may follow the news.
+            picture.displaySlept()
+            reportScreen()
+        case .woke:
+            // The iMac's screen needs a moment to wake, so tell it first.
+            reportScreen()
+            checkCapture()
+            picture.displayWoke()
+            apply(.woke)
+        default:
+            break
+        }
+    }
+
+    /// Call it when anything may have changed, and once a second, because the time of the lock screen runs out.
+    private func reportScreen() {
+        let time = Self.seconds
+        screen.handle(.connection(isOpen: channel != nil, isPaused: policy.isPaused, picture: status.picture), at: time)
+        picture.report(screen.status)
+        if let rest = screen.timeToStayAwake(at: time) { lockedDisplay.hold(for: rest) } else { lockedDisplay.release() }
     }
 
     // MARK: Looking for the iMac, on `queue`
@@ -375,6 +419,7 @@ final class SenderRun: @unchecked Sendable {
     private var published: Status?
 
     private func publish() {
+        reportScreen()
         status.isPaused = policy.isPaused
         status.id = progress.id
         status.connection = progress.connection

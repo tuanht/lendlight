@@ -1,0 +1,134 @@
+import CableCore
+import XCTest
+
+final class IMacScreenTests: XCTestCase {
+    private typealias Event = IMacScreen.Event
+
+    /// A Mac connected at 0 and shows its picture. That woke the screen.
+    private func shown() -> IMacScreen {
+        var screen = IMacScreen()
+        XCTAssertNil(screen.handle(.display(isOn: true), at: 0))
+        XCTAssertEqual(screen.handle(.status(.active), at: 0), .wake)
+        return screen
+    }
+
+    func testStaysAwakeWhileActiveOrLocked() {
+        var screen = IMacScreen()
+        XCTAssertFalse(screen.staysAwake)
+        screen = shown()
+        XCTAssertTrue(screen.staysAwake)
+        XCTAssertNil(screen.handle(.status(.locked), at: 1))
+        XCTAssertTrue(screen.staysAwake)
+    }
+
+    func testFollowsTheMacToSleepAndBack() {
+        for status in [ScreenStatus.active, .locked] {
+            var screen = shown()
+            XCTAssertEqual(screen.handle(.status(.asleep), at: 20), .sleep)
+            XCTAssertFalse(screen.staysAwake)
+            XCTAssertEqual(screen.handle(.status(status), at: 21), .wake)
+            XCTAssertTrue(screen.staysAwake)
+            // The picture starts again.
+            XCTAssertNil(screen.handle(.display(isOn: true), at: 22))
+            XCTAssertTrue(screen.staysAwake)
+        }
+    }
+
+    func testSleepsOnlyOnce() {
+        var screen = shown()
+        XCTAssertEqual(screen.handle(.status(.asleep), at: 20), .sleep)
+        // The iMac's user may have woken it.
+        XCTAssertNil(screen.handle(.status(.asleep), at: 40))
+        XCTAssertNil(screen.handle(.tick, at: 60))
+    }
+
+    /// A sleeping Mac can wake for a moment without its display and connect again, while somebody uses the iMac.
+    func testAConnectionThatStartsAsleepLeavesTheScreenAlone() {
+        var screen = IMacScreen()
+        XCTAssertNil(screen.handle(.display(isOn: true), at: 0))
+        XCTAssertNil(screen.handle(.status(.asleep), at: 0))
+        XCTAssertFalse(screen.staysAwake)
+        XCTAssertEqual(screen.handle(.status(.locked), at: 5), .wake)
+    }
+
+    func testWithoutAPictureTheScreenBelongsToTheIMacsUser() {
+        var screen = shown()
+        XCTAssertNil(screen.handle(.display(isOn: false), at: 20))
+        XCTAssertFalse(screen.staysAwake)
+        for status in [ScreenStatus.asleep, .active, .locked, .asleep, .noPicture] {
+            XCTAssertNil(screen.handle(.status(status), at: 40))
+            XCTAssertFalse(screen.staysAwake)
+        }
+    }
+
+    func testNoPictureLetsTheScreenGo() {
+        var screen = shown()
+        XCTAssertNil(screen.handle(.status(.noPicture), at: 20))
+        XCTAssertFalse(screen.staysAwake)
+        XCTAssertNil(screen.handle(.status(.asleep), at: 30))
+        XCTAssertEqual(screen.handle(.status(.active), at: 40), .wake)
+    }
+
+    /// The Mac doesn't repeat its status then.
+    func testShowingTheDisplayAgainWakes() {
+        var screen = shown()
+        _ = screen.handle(.display(isOn: false), at: 20)
+        XCTAssertEqual(screen.handle(.display(isOn: true), at: 40), .wake)
+        XCTAssertTrue(screen.staysAwake)
+    }
+
+    func testTheEndOfTheConnectionLetsTheScreenGo() {
+        var screen = shown()
+        XCTAssertNil(screen.handle(.ended, at: 20))
+        XCTAssertFalse(screen.staysAwake)
+        // The next one starts with nothing known.
+        XCTAssertNil(screen.handle(.display(isOn: true), at: 40))
+        XCTAssertFalse(screen.staysAwake)
+        XCTAssertEqual(screen.handle(.status(.active), at: 40), .wake)
+    }
+
+    // MARK: No rapid loop
+
+    func testSleepsAtMostOnceInTenSeconds() {
+        var screen = shown()
+        XCTAssertEqual(screen.handle(.status(.asleep), at: 20), .sleep)
+        XCTAssertEqual(screen.handle(.status(.active), at: 21), .wake)
+        XCTAssertNil(screen.handle(.status(.asleep), at: 22))
+        XCTAssertFalse(screen.staysAwake)
+        XCTAssertNil(screen.handle(.tick, at: 29))
+        XCTAssertEqual(screen.handle(.tick, at: 30), .sleep, "a late one still happens")
+        XCTAssertNil(screen.handle(.tick, at: 50))
+    }
+
+    func testALateSleepIsCalledOff() {
+        for event in [Event.status(.active), .display(isOn: false), .ended] {
+            var screen = shown()
+            _ = screen.handle(.status(.asleep), at: 20)
+            _ = screen.handle(.status(.active), at: 21)
+            XCTAssertNil(screen.handle(.status(.asleep), at: 22))
+            XCTAssertNotEqual(screen.handle(event, at: 23), .sleep)
+            XCTAssertNotEqual(screen.handle(.tick, at: 40), .sleep, "\(event)")
+        }
+    }
+
+    /// Also with a new connection each time.
+    func testARapidLoopDoesLittle() {
+        var screen = IMacScreen(), actions: [IMacScreen.Action] = []
+        for step in 0 ..< 1000 {   // 100 seconds
+            let time = Double(step) / 10
+            for event in [Event.display(isOn: true), .status(.active), .status(.asleep), .ended] {
+                if let action = screen.handle(event, at: time) { actions.append(action) }
+            }
+        }
+        XCTAssertLessThanOrEqual(actions.filter { $0 == .sleep }.count, 10)
+        XCTAssertLessThanOrEqual(actions.filter { $0 == .wake }.count, 20)
+    }
+
+    func testAWakeAfterASleepNeverWaits() {
+        var screen = shown()
+        XCTAssertEqual(screen.handle(.status(.asleep), at: 5), .sleep)
+        XCTAssertEqual(screen.handle(.ended, at: 6), nil)
+        _ = screen.handle(.display(isOn: true), at: 7)
+        XCTAssertEqual(screen.handle(.status(.locked), at: 7), .wake)
+    }
+}

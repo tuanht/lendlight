@@ -17,6 +17,7 @@ public struct ConnectionPolicy: Sendable {
         case userDisconnect
         /// The user removed the iMac from the approved ones. It connects again only after a click.
         case userForget(id: String)
+        /// The Mac or its displays.
         case woke
         /// Whether this Mac has a screen besides the virtual display.
         case otherScreens(present: Bool)
@@ -113,6 +114,10 @@ public struct ConnectionPolicy: Sendable {
             return refused(reason)
         case .woke:
             failures = 0
+            if link == .connected {
+                // The display may just have gone to sleep when the capture failed.
+                return displayLeaves != nil && !isPaused && isCaptureAllowed ? [useWantedMode()] : []
+            }
             return link == .none && mayConnectToTarget ? [.retry(after: 0)] : []
         case .userConnect(let id):
             return userConnect(to: id)

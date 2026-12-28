@@ -12,11 +12,14 @@ public struct ConnectedMac: Equatable, Sendable {
     /// As the Mac sent it.
     public let name: String
     public let display: Display
+    /// The display is off because the Mac has no picture, and not because the user wanted that.
+    public let cannotShow: Bool
 
-    public init(id: String, name: String, display: Display) {
+    public init(id: String, name: String, display: Display, cannotShow: Bool = false) {
         self.id = id
         self.name = name
         self.display = display
+        self.cannotShow = cannotShow
     }
 }
 
@@ -68,12 +71,13 @@ public struct IMacOverview: Equatable, Sendable {
     public var notes: [IMacNote] {
         var notes: [IMacNote] = []
         if isLocalNetworkRefused { notes.append(.localNetwork) }
+        if let connected, connected.cannotShow { notes.append(.noPicture(name: connected.name)) }
         if let screenSize, screenSize != DisplaySizes.standard { notes.append(.displaySize) }
         return notes
     }
 
     /// Something is in the way of the picture.
-    public var isPictureStopped: Bool { isLocalNetworkRefused && connected == nil }
+    public var isPictureStopped: Bool { connected?.cannotShow ?? isLocalNetworkRefused }
 
     /// Read by VoiceOver.
     public var iconDescription: String {

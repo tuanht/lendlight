@@ -94,6 +94,20 @@ final class IMacOverviewTests: XCTestCase {
         XCTAssertEqual(overview.notes, [.localNetwork, .displaySize])
     }
 
+    func testNoteWhenTheMacCannotShowItsScreen() {
+        var overview = overview(approved: [book, mini], connected: (book, .off))
+        XCTAssertEqual(overview.notes, [])
+        XCTAssertFalse(overview.isPictureStopped)
+        overview.connected = ConnectedMac(id: id(book), name: "Book\n2", display: .off, cannotShow: true)
+        XCTAssertEqual(overview.notes, [.noPicture(name: "Book\n2")])
+        XCTAssertEqual(overview.notes.first?.text, "Book 2 can't show its screen. Allow Screen Recording there. "
+            + "If it has no other screen, plug one in or use Screen Sharing.")
+        XCTAssertTrue(overview.isPictureStopped)
+        overview.isLocalNetworkRefused = true
+        overview.screenSize = DisplaySize(width: 2880, height: 1620)
+        XCTAssertEqual(overview.notes, [.localNetwork, .noPicture(name: "Book\n2"), .displaySize])
+    }
+
     // MARK: The icon
 
     func testIconWarnsOnlyWhenNoMacCanConnect() {

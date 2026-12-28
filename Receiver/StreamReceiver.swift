@@ -28,6 +28,8 @@ final class StreamReceiver {
     private var status = Status()
     private var published: Status?
     private var declined = DeclinedKeys()
+    private var screen = IMacScreen()
+    private let power = ScreenPower()
     fileprivate private(set) var credentials: Credentials
 
     init(credentials: Credentials, loopback: Bool, smallWindow: Bool) {
@@ -46,6 +48,8 @@ final class StreamReceiver {
             }
             listener.onLook = { [weak self] in
                 self?.status.hasCable = $0
+                self?.power.keepSystemAwake($0)
+                self?.follow(.tick)
                 self?.update()
             }
             listener.start()
@@ -80,6 +84,7 @@ final class StreamReceiver {
         queue.sync {
             sessions.forEach { $0.quit() }
             listener.stop()
+            power.release()
         }
     }
 
@@ -111,6 +116,13 @@ final class StreamReceiver {
         onChange?(status)
     }
 
+    /// Only for the Mac that is approved and connected.
+    fileprivate func follow(_ event: IMacScreen.Event) {
+        let action = screen.handle(event, at: ReceiverSession.seconds)
+        power.keepScreenAwake(screen.staysAwake)
+        if let action { power.perform(action) }
+    }
+
     fileprivate func allowed(_ peer: Peer) {
         do { try credentials.trust(peer) } catch { log("cannot save the approved Macs: \(error)") }
     }
@@ -125,6 +137,7 @@ final class StreamReceiver {
 
     fileprivate func ended(_ session: ReceiverSession) {
         sessions.removeAll { $0 === session }
+        if !sessions.contains(where: { $0.mac != nil }) { follow(.ended) }
         update()
     }
 }
@@ -150,6 +163,7 @@ private final class ReceiverSession {
     /// The Mac, once it is allowed.
     private var peer: Peer?
     private var display = ConnectedMac.Display.unknown
+    private var screen: ScreenStatus?
     private var waiting = 0
     private var isReading = false
     private var hasEnded = false
@@ -162,6 +176,7 @@ private final class ReceiverSession {
     private let work = DispatchQueue(label: "dev.lendlight.receiver.work", qos: .userInteractive)
     private let picture: ReceivedPicture
     private var isOver = false
+    private var macSleeps = false
 
     init(_ connection: NWConnection, cable: Cable, queue: DispatchQueue, smallWindow: Bool, receiver: StreamReceiver) {
         self.connection = connection
@@ -176,7 +191,8 @@ private final class ReceiverSession {
 
     var mac: ConnectedMac? {
         guard !hasEnded, let peer else { return nil }
-        return .init(id: Identity.id(of: peer.publicKey), name: peer.name, display: display)
+        return .init(id: Identity.id(of: peer.publicKey), name: peer.name, display: display,
+                     cannotShow: display == .off && screen == .noPicture)
     }
 
     /// The clock for everything here that takes a time.
@@ -234,7 +250,10 @@ private final class ReceiverSession {
         guard !hasEnded, leaving == nil, peer != nil else { return }
         log("the user asks: \(mode)")
         // Doesn't wait for the Mac, so nobody gets stuck behind the picture.
-        if mode == .hideDisplay { work.async { self.picture.hide() } }
+        if mode == .hideDisplay {
+            work.async { self.picture.hide() }
+            receiver?.follow(.display(isOn: false))
+        }
         send(Message(type: .mode, payload: mode.encoded()))
     }
 
@@ -335,14 +354,17 @@ private final class ReceiverSession {
             try picture.show(try FramePacket(decoding: message.payload))
         case .status:
             guard picture.hasMode else { throw WireError.malformed }
+            if let screen = try ScreenStatus(decoding: message.payload) { return show(screen) }
             guard let expected = try PictureChecksum(decoding: message.payload) else { return }
             try picture.compare(with: expected)
         case .mode:
             let mode = try ModeMessage(decoding: message.payload)
             try picture.change(to: mode)
             queue.async { [self] in
+                guard !hasEnded, leaving == nil else { return }
                 log("the Mac's display is \(mode == .display ? "on" : "off")")
                 display = mode == .display ? .on : .off
+                receiver?.follow(.display(isOn: mode == .display))
                 receiver?.update()
             }
         case .heartbeat:
@@ -351,6 +373,26 @@ private final class ReceiverSession {
             queue.async { self.end("the sender said goodbye") }
         default:
             throw WireError.malformed
+        }
+    }
+
+    /// On `work`.
+    private func show(_ screen: ScreenStatus) {
+        macSleeps = screen == .asleep
+        // Whoever wakes the iMac meanwhile should find its own desktop, not an old picture. This screen goes dark first.
+        if macSleeps {
+            work.asyncAfter(deadline: .now() + 1) { [weak self] in
+                guard let self, !self.isOver, self.macSleeps else { return }
+                self.picture.drop()
+            }
+        }
+        queue.async { [self] in
+            // After the end, nobody would let the screen go again.
+            guard !hasEnded, leaving == nil else { return }
+            log("the Mac's screen: \(screen)")
+            self.screen = screen
+            receiver?.follow(.status(screen))
+            receiver?.update()
         }
     }
 
