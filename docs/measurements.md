@@ -60,3 +60,23 @@ Measured on December 28, 2026 on the MacBook with macOS 27.0.1, with a signed Re
 - **The built-in screen** kept its size, its place and its role as main screen.
 - **Mirroring (`--mirror-test`):** PASS. Mirrored onto the main screen on purpose, the virtual screen detached itself within 0.36 seconds.
 - **Main thread:** an app learns of a new screen's sizes only while its main run loop is free. When the waiting code ran on the main thread, one of two starts found no sizes at all, even with a nested run loop. `VirtualDisplay` is therefore created and changed on another thread.
+
+### Capture test
+
+`Lendlight.app --capture-test [size]` on the MacBook, December 28, 2026, started with `open`, Screen Recording allowed. A red square of 100 x 100 points moves 10 times.
+
+| Size | Drawn | `contentScale` | Changed per move, wallpaper still | Result |
+|---|---|---|---|---|
+| 1600 x 900 | 3200 x 1800 | 1.6 | 1.4 to 1.6% | PASS |
+| 2048 x 1152 | 4096 x 2304 | 1.25 | 0.8 to 1.2% | PASS |
+| 2560 x 1440 | 5120 x 2880 | 1 | 0.5 to 0.6% | PASS |
+| 2880 x 1620 | 5760 x 3240 | 0.889 | 0.4 to 0.5% | PASS |
+| 3200 x 1800 | 6400 x 3600 | 0.8 | 0.3 to 0.4% | PASS |
+
+- **Unit:** the change list is in pixels of the captured 5120 x 2880 picture, also when macOS scales. At scaled sizes it can have fractions, which are rounded outward.
+- **Tight changes:** the list covers the square's old and new place and little else. This answers open question 1 for a simple case.
+- **Scaling:** macOS fills the whole 5120 x 2880 picture at every size.
+- **3200 x 1800 works on the M1 Pro,** so the 3008 x 1692 fallback isn't used here.
+- **First frame:** its change list can hold only an empty rectangle. The first frame has to count as changed everywhere.
+- **Moving wallpaper:** in two of the five runs, the whole screen changed 60 times a second for the first few seconds, everywhere except under the square. This Mac uses an aerial video wallpaper, which is the likely cause. For Gate 2, use a still wallpaper for both apps.
+- **Not done yet:** picking the sizes by hand in System Settings while the picture is captured (Task 5 step 6). It is done together with Task 6, once the picture shows on the iMac.
