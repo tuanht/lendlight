@@ -1,0 +1,67 @@
+name: Lendlight
+
+packages:
+  CableCore:
+    path: CableCore
+
+settings:
+  base:
+    CODE_SIGN_STYLE: Automatic
+    DEVELOPMENT_TEAM: ${DEVELOPMENT_TEAM}
+    # Otherwise a Debug build holds only one architecture.
+    ONLY_ACTIVE_ARCH: NO
+
+targets:
+  Sender:
+    type: application
+    platform: macOS
+    deploymentTarget: "14.0"
+    sources:
+      - path: Sender
+    dependencies:
+      - package: CableCore
+    settings:
+      base:
+        ARCHS: arm64
+        PRODUCT_BUNDLE_IDENTIFIER: dev.lendlight.sender
+    info:
+      path: Sender/Info.plist
+      properties:
+        CFBundleDisplayName: Lendlight
+        CFBundleName: Lendlight
+        LSUIElement: true
+        NSLocalNetworkUsageDescription: Lendlight finds your iMac over the cable and sends it the picture.
+        NSBonjourServices: ["_lendlight._tcp"]
+
+  Receiver:
+    type: application
+    platform: macOS
+    deploymentTarget: "13.0"
+    sources:
+      - path: Receiver
+    dependencies:
+      - package: CableCore
+    settings:
+      base:
+        ARCHS: "arm64 x86_64"
+        PRODUCT_BUNDLE_IDENTIFIER: dev.lendlight.receiver
+    info:
+      path: Receiver/Info.plist
+      properties:
+        CFBundleDisplayName: Lendlight Display
+        CFBundleName: Lendlight Display
+        LSUIElement: true
+        NSLocalNetworkUsageDescription: Lendlight Display waits for your Mac on the cable and shows its picture.
+        NSBonjourServices: ["_lendlight._tcp"]
+
+  linktest:
+    type: tool
+    platform: macOS
+    deploymentTarget: "13.0"
+    sources:
+      - path: linktest
+    dependencies:
+      - package: CableCore
+    settings:
+      base:
+        ARCHS: "arm64 x86_64"

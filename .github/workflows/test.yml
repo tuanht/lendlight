@@ -1,0 +1,21 @@
+name: test
+
+on: push
+
+jobs:
+  test:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test CableCore
+        run: swift test --package-path CableCore
+      - name: Generate the Xcode project
+        run: |
+          brew install xcodegen
+          scripts/generate.sh
+      - name: Build both apps, unsigned
+        run: |
+          for scheme in Sender Receiver; do
+            xcodebuild -scheme "$scheme" -destination 'generic/platform=macOS' \
+              -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
+          done
