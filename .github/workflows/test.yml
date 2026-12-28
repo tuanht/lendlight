@@ -19,3 +19,7 @@ jobs:
             xcodebuild -scheme "$scheme" -destination 'generic/platform=macOS' \
               -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
           done
+      - name: Check where brightness and input are touched
+        run: |
+          scripts/check-brightness.sh
+          scripts/check-input.sh
