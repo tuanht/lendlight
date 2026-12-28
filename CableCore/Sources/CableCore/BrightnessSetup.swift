@@ -50,6 +50,7 @@ public struct BrightnessSetup: Sendable {
     public private(set) var knownUnreadable = false
     /// From the last `state` of the iMac. Nil without one.
     public private(set) var automatic: BrightnessMessage.Automatic?
+    /// `paused` stays until the user wants to follow again. The iMac forgets it when it has no level to follow for a while.
     public private(set) var following = BrightnessMessage.Following.none
 
     private var rule = SetupSheetRule(knownUnreadable: false)
@@ -58,9 +59,13 @@ public struct BrightnessSetup: Sendable {
 
     public init() {}
 
-    public mutating func connected(knownUnreadable: Bool) {
+    /// Save it for each iMac.
+    public var isPaused: Bool { following == .paused }
+
+    public mutating func connected(knownUnreadable: Bool, isPaused: Bool) {
         disconnected()
         isConnected = true
+        following = isPaused ? .paused : .none
         self.knownUnreadable = knownUnreadable
         rule = SetupSheetRule(knownUnreadable: knownUnreadable)
     }
@@ -83,15 +88,17 @@ public struct BrightnessSetup: Sendable {
     public mutating func received(automatic: BrightnessMessage.Automatic,
                                   following: BrightnessMessage.Following) -> [BrightnessMessage] {
         // Only the user's own switch gets it going again.
-        if self.following == .failed || self.following == .paused, automatic == .off, following == .following {
-            wasTurnedOffByHand = true
-        }
+        if automatic == .off, isPaused || self.following == .failed && following == .following { wasTurnedOffByHand = true }
         if automatic == .on {
             wasTurnedOffByHand = false
             mayTurnOnAgain = false
         }
         self.automatic = automatic
-        self.following = following
+        if automatic == .off {
+            self.following = following == .paused ? .none : following
+        } else if !isPaused {
+            self.following = following
+        }
         switch rule.received(automatic: automatic, following: following) {
         case .open: showHow()
         // The iMac shows the picture again by itself, unless `showSettings` was still on its way to it.
@@ -105,6 +112,7 @@ public struct BrightnessSetup: Sendable {
 
     public mutating func switched(isOn: Bool) -> [BrightnessMessage] {
         mayTurnOnAgain = !isOn && wasTurnedOffByHand
+        followAgain()
         guard !isOn else {
             if isConnected { rule.switchedOn() }
             return []
@@ -112,6 +120,10 @@ public struct BrightnessSetup: Sendable {
         wasTurnedOffByHand = false
         rule = SetupSheetRule(knownUnreadable: knownUnreadable)
         return close()
+    }
+
+    public mutating func followAgain() {
+        if isPaused { following = .none }
     }
 
     public mutating func showHow() {

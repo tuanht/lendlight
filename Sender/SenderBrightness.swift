@@ -9,7 +9,7 @@ final class SenderBrightness {
     /// key through this app, so it stays off as long as no keyboard needs it.
     private static let watchesOrdinaryKeys = false
 
-    private static let followKey = "followMacBook", unreadableKey = "unreadableBrightness"
+    private static let followKey = "followMacBook", unreadableKey = "unreadableBrightness", pausedKey = "pausedFollowing"
 
     /// Something that the window shows has changed.
     var onChange: (() -> Void)?
@@ -59,7 +59,8 @@ final class SenderBrightness {
         case .ready(let iMac, let isDisplayOn):
             if iMac != self.iMac {
                 self.iMac = iMac
-                setup.connected(knownUnreadable: unreadable.contains(Identity.id(of: iMac)))
+                let id = Identity.id(of: iMac)
+                setup.connected(knownUnreadable: ids(Self.unreadableKey).contains(id), isPaused: ids(Self.pausedKey).contains(id))
                 if asksForPermission, !Permission.accessibility.isAllowed { Permission.accessibility.askOnce() }
             }
             self.isDisplayOn = isDisplayOn
@@ -102,6 +103,8 @@ final class SenderBrightness {
         guard isOn != isFollowing else { return }
         isFollowing = isOn
         settings.set(isOn, forKey: Self.followKey)
+        // Also for the iMacs that aren't connected now.
+        settings.removeObject(forKey: Self.pausedKey)
         news.follow(isOn)
         setup.switched(isOn: isOn).forEach(send)
         update()
@@ -109,7 +112,7 @@ final class SenderBrightness {
 
     /// The button under the switch.
     func resolve() {
-        if situation == .paused { news.followAgain() } else { setup.showHow() }
+        if situation == .paused { setup.followAgain() } else { setup.showHow() }
         update()
     }
 
@@ -120,9 +123,7 @@ final class SenderBrightness {
 
     func dismissSheet() {
         setup.dismiss().forEach(send)
-        if setup.knownUnreadable, let iMac {
-            settings.set(Array(unreadable.union([Identity.id(of: iMac)])).sorted(), forKey: Self.unreadableKey)
-        }
+        if setup.knownUnreadable, let iMac { note(Identity.id(of: iMac), true, in: Self.unreadableKey) }
         update()
     }
 
@@ -132,11 +133,18 @@ final class SenderBrightness {
     }
 
     func forget(_ id: String) {
-        guard unreadable.contains(id) else { return }
-        settings.set(unreadable.subtracting([id]).sorted(), forKey: Self.unreadableKey)
+        // Its connection may still end, and nothing should be noted for it again until then.
+        if let iMac, Identity.id(of: iMac) == id { setup.followAgain() }
+        note(id, false, in: Self.unreadableKey)
+        note(id, false, in: Self.pausedKey)
     }
 
-    private var unreadable: Set<String> { Set(settings.stringArray(forKey: Self.unreadableKey) ?? []) }
+    private func ids(_ key: String) -> Set<String> { Set(settings.stringArray(forKey: key) ?? []) }
+
+    private func note(_ id: String, _ isIn: Bool, in key: String) {
+        let old = ids(key), new = isIn ? old.union([id]) : old.subtracting([id])
+        if new != old { settings.set(new.sorted(), forKey: key) }
+    }
 
     // MARK: Levels and keys
 
@@ -149,6 +157,8 @@ final class SenderBrightness {
         } else {
             keys.stop()
         }
+        if let iMac { note(Identity.id(of: iMac), setup.isPaused, in: Self.pausedKey) }
+        news.pause(setup.isPaused)
         news.isWatching ? source.start() : source.stop()
         sendNews()
         onChange?()

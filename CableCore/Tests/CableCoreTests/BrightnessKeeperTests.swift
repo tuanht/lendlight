@@ -1198,4 +1198,133 @@ final class BrightnessKeeperTests: XCTestCase {
         XCTAssertEqual(panel.level!, 0.0625, accuracy: 0.0001)
         XCTAssertLessThanOrEqual(shown.count, 64)
     }
+
+    // MARK: A pause, with both sides
+
+    /// Follows a MacBook with the level 0.5 until the user turns the iMac's automatic brightness on.
+    private func pausedByTheUser() -> (BrightnessKeeper, FollowingMac) {
+        let keeper = keeper(isAutomatic: true), mac = FollowingMac()
+        connect(mac, to: keeper)
+        XCTAssertEqual(panel.isAutomatic, false)
+        XCTAssertEqual(mac.setup.following, .following)
+        panel.isAutomatic = true
+        run(keeper, with: mac, for: 3)
+        XCTAssertTrue(mac.setup.isPaused)
+        panel.calls = []
+        return (keeper, mac)
+    }
+
+    private func connect(_ mac: FollowingMac, to keeper: BrightnessKeeper) {
+        keeper.begin(offset: 0, at: now)
+        mac.connected()
+        run(keeper, with: mac, for: 3)
+    }
+
+    /// Messages cross once in each tenth of a second, and the Mac looks at its screen as often.
+    private func run(_ keeper: BrightnessKeeper, with mac: FollowingMac, for seconds: Double) {
+        for _ in 0 ..< Int(seconds * 10) {
+            mac.messages(at: now).forEach { keeper.receive($0, at: now) }
+            run(keeper, for: 0.1)
+            states.forEach(mac.received)
+            states = []
+        }
+    }
+
+    private func assertPaused(_ keeper: BrightnessKeeper, _ mac: FollowingMac, _ what: String) {
+        run(keeper, with: mac, for: 5)
+        XCTAssertEqual(panel.switches, [], what)
+        XCTAssertFalse(panel.setsLevel, what)
+        XCTAssertTrue(mac.setup.isPaused, what)
+    }
+
+    func testAPauseOutlivesTheLid() {
+        let (keeper, mac) = pausedByTheUser()
+        mac.isLidClosed = true
+        run(keeper, with: mac, for: 3)
+        mac.isLidClosed = false
+        assertPaused(keeper, mac, "after the lid")
+        mac.setup.followAgain()
+        run(keeper, with: mac, for: 3)
+        XCTAssertEqual(panel.switches, [false])
+        XCTAssertEqual(mac.setup.following, .following)
+    }
+
+    func testAPauseOutlivesTheConnection() {
+        let (keeper, mac) = pausedByTheUser()
+        mac.disconnected()
+        keeper.end(at: now)
+        run(keeper, for: 20)
+        connect(mac, to: keeper)
+        assertPaused(keeper, mac, "after 20 seconds without a connection")
+        // Another start of the Mac's app, which has only what it saved.
+        let restarted = FollowingMac()
+        restarted.savedPause = mac.savedPause
+        keeper.end(at: now)
+        connect(restarted, to: keeper)
+        assertPaused(keeper, restarted, "after a restart")
+    }
+
+    func testAPauseOutlivesTheDisplay() {
+        let (keeper, mac) = pausedByTheUser()
+        mac.setup.pictureEnded()
+        mac.news.disconnected()
+        keeper.end(at: now)
+        run(keeper, for: 5)
+        keeper.begin(offset: 0, at: now)
+        mac.news.connected()
+        assertPaused(keeper, mac, "after the display was off")
+    }
+
+    /// Following goes on by itself then, also when the iMac has forgotten the pause.
+    func testTurningItOffByHandEndsAPause() {
+        let (keeper, mac) = pausedByTheUser()
+        mac.isLidClosed = true
+        run(keeper, with: mac, for: 3)
+        mac.isLidClosed = false
+        run(keeper, with: mac, for: 3)
+        panel.isAutomatic = false
+        run(keeper, with: mac, for: 3)
+        XCTAssertEqual(mac.setup.following, .following)
+        XCTAssertFalse(mac.savedPause)
+        XCTAssertEqual(panel.switches, [])
+        // The user turned it off, so it stays off.
+        _ = mac.setup.switched(isOn: false)
+        mac.news.follow(false)
+        run(keeper, with: mac, for: 5)
+        XCTAssertEqual(panel.isAutomatic, false)
+        XCTAssertTrue(mac.setup.mayTurnOnAgain)
+    }
+}
+
+/// The Mac's side of following, put together as in its app.
+private final class FollowingMac {
+    var setup = BrightnessSetup()
+    var news = SourceNews()
+    var isLidClosed = false
+    /// On its disk.
+    var savedPause = false
+
+    init() { news.follow(true) }
+
+    func connected() {
+        setup.connected(knownUnreadable: false, isPaused: savedPause)
+        news.connected()
+    }
+
+    func disconnected() {
+        setup.disconnected()
+        news.disconnected()
+    }
+
+    func received(_ state: BrightnessMessage) {
+        guard case .state(let automatic, let following) = state else { return }
+        _ = setup.received(automatic: automatic, following: following)
+        savedPause = setup.isPaused
+    }
+
+    func messages(at time: TimeInterval) -> [BrightnessMessage] {
+        news.pause(setup.isPaused)
+        news.read(level: isLidClosed ? nil : 0.5, isLidClosed: isLidClosed, at: time)
+        return news.messages(at: time)
+    }
 }

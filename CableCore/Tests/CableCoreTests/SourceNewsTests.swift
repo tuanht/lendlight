@@ -210,11 +210,41 @@ final class SourceNewsTests: XCTestCase {
 
     // MARK: Follow Again
 
+    // MARK: The pause
+
+    /// The iMac leaves its own pause only for a `noSource` and a new `source`.
     func testFollowAgain() {
         follow()
-        news.followAgain()
-        XCTAssertEqual(read(0.5), [.noSource, source(0.5)])
+        news.pause(true)
+        XCTAssertFalse(news.isWatching)
+        XCTAssertEqual(read(0.5), [.noSource])
+        XCTAssertEqual(read(0.6), [])
+        news.pause(false)
+        XCTAssertEqual(news.messages(at: now), [], "the level may be another one by now")
+        XCTAssertEqual(read(0.5), [source(0.5)])
         XCTAssertEqual(read(0.5), [])
+    }
+
+    func testNoSourceDuringAPause() {
+        follow()
+        news.pause(true)
+        XCTAssertEqual(read(0.5), [.noSource])
+        // The lid.
+        XCTAssertEqual(read(nil, isLidClosed: true), [])
+        XCTAssertEqual(read(0.5), [])
+        news.slept()
+        news.woke()
+        now += 5
+        XCTAssertEqual(read(0.6), [.noSource])
+        // The display off and on, or another connection.
+        news.disconnected()
+        news.connected()
+        now += 5
+        XCTAssertEqual(read(0.7), [.noSource])
+        XCTAssertEqual(read(0.8), [])
+        XCTAssertNil(news.nextTime(after: now))
+        news.pause(false)
+        XCTAssertEqual(read(0.8), [source(0.8)])
     }
 
     func testEveryLevelIsValid() {

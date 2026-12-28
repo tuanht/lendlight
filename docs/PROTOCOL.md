@@ -444,7 +444,8 @@ the position of the system's own brightness slider, from 0 to 1.
   sends another whenever one of the two values changes.
 - After each `display`, the sender sends its present `source` or a `noSource`. While following, it sends each new level, at most 20
   a second and always the newest, but none while its screen sleeps. After waking it sends the present one again.
-- `paused` ends with a `noSource` and a new `source`. `failed` ends when the user turns automatic brightness off.
+- `paused` ends with a `noSource` and a new `source`. The sender answers `paused` with a `noSource`, and sends no `source`, also not
+  in later connections, until its user wants to follow again or the receiver's `automatic` is `off`. `failed` ends when the user turns automatic brightness off.
 - The receiver turns its automatic brightness off only for a `source`, and gives everything back after `idle`, after `hideDisplay`,
   after `goodbye`, and 10 seconds after a lost connection unless the same sender is back by then. Without a `source` or a
   `step`, it changes nothing.

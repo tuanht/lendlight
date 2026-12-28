@@ -35,7 +35,7 @@ final class BrightnessSetupTests: XCTestCase {
 
     private func failed() -> BrightnessSetup {
         var setup = BrightnessSetup()
-        setup.connected(knownUnreadable: false)
+        setup.connected(knownUnreadable: false, isPaused: false)
         _ = setup.received(automatic: .on, following: .none)
         XCTAssertEqual(setup.switched(isOn: true), [])
         XCTAssertNil(setup.sheet)
@@ -85,7 +85,7 @@ final class BrightnessSetupTests: XCTestCase {
         var setup = BrightnessSetup()
         setup.showHow()
         XCTAssertNil(setup.sheet, "nothing to show without an iMac")
-        setup.connected(knownUnreadable: true)
+        setup.connected(knownUnreadable: true, isPaused: false)
         _ = setup.received(automatic: .unknown, following: .following)
         XCTAssertNil(setup.sheet)
         setup.showHow()
@@ -94,7 +94,7 @@ final class BrightnessSetupTests: XCTestCase {
 
     func testDoneIsRemembered() {
         var setup = BrightnessSetup()
-        setup.connected(knownUnreadable: false)
+        setup.connected(knownUnreadable: false, isPaused: false)
         _ = setup.received(automatic: .unknown, following: .none)
         _ = setup.switched(isOn: true)
         _ = setup.received(automatic: .unknown, following: .following)
@@ -117,12 +117,12 @@ final class BrightnessSetupTests: XCTestCase {
     func testNothingOpensLater() {
         var setup = BrightnessSetup()
         _ = setup.switched(isOn: true)
-        setup.connected(knownUnreadable: false)
+        setup.connected(knownUnreadable: false, isPaused: false)
         _ = setup.received(automatic: .on, following: .failed)
         XCTAssertNil(setup.sheet)
 
         setup = BrightnessSetup()
-        setup.connected(knownUnreadable: false)
+        setup.connected(knownUnreadable: false, isPaused: false)
         _ = setup.switched(isOn: true)
         _ = setup.windowClosed()
         _ = setup.received(automatic: .on, following: .failed)
@@ -159,7 +159,7 @@ final class BrightnessSetupTests: XCTestCase {
 
         // Switched off by the app, which also turns it on again.
         setup = BrightnessSetup()
-        setup.connected(knownUnreadable: false)
+        setup.connected(knownUnreadable: false, isPaused: false)
         _ = setup.received(automatic: .on, following: .none)
         _ = setup.switched(isOn: true)
         _ = setup.received(automatic: .off, following: .following)
@@ -174,6 +174,84 @@ final class BrightnessSetupTests: XCTestCase {
         _ = setup.received(automatic: .off, following: .none)
         XCTAssertTrue(setup.mayTurnOnAgain)
         _ = setup.received(automatic: .on, following: .none)
+        XCTAssertFalse(setup.mayTurnOnAgain)
+    }
+
+    // MARK: The pause
+
+    private func paused() -> BrightnessSetup {
+        var setup = BrightnessSetup()
+        setup.connected(knownUnreadable: false, isPaused: false)
+        _ = setup.received(automatic: .off, following: .following)
+        XCTAssertFalse(setup.isPaused)
+        _ = setup.received(automatic: .on, following: .paused)
+        XCTAssertTrue(setup.isPaused)
+        return setup
+    }
+
+    /// The iMac forgets it as soon as there is no level to follow, with a closed lid for example.
+    func testOnlyTheUserEndsAPause() {
+        var setup = paused()
+        for automatic in [BrightnessMessage.Automatic.on, .unknown] {
+            _ = setup.received(automatic: automatic, following: .none)
+            XCTAssertTrue(setup.isPaused)
+        }
+        setup.pictureEnded()
+        XCTAssertTrue(setup.isPaused, "the display is off")
+        setup.followAgain()
+        XCTAssertFalse(setup.isPaused)
+
+        setup = paused()
+        _ = setup.received(automatic: .off, following: .none)
+        XCTAssertFalse(setup.isPaused)
+
+        setup = paused()
+        _ = setup.switched(isOn: false)
+        _ = setup.switched(isOn: true)
+        XCTAssertFalse(setup.isPaused)
+    }
+
+    /// The iMac says so while it can't set a level yet, and follows by itself after that.
+    func testAPauseIsOverOnceTheSettingIsOff() {
+        var setup = paused()
+        _ = setup.received(automatic: .off, following: .paused)
+        XCTAssertFalse(setup.isPaused)
+        XCTAssertEqual(setup.following, .none)
+    }
+
+    func testAPauseComesBackWithItsIMac() {
+        var setup = paused()
+        setup.disconnected()
+        XCTAssertFalse(setup.isPaused, "it belongs to that iMac")
+        setup.connected(knownUnreadable: false, isPaused: true)
+        XCTAssertTrue(setup.isPaused)
+        _ = setup.received(automatic: .on, following: .none)
+        XCTAssertTrue(setup.isPaused)
+    }
+
+    /// The last news of the pause was still on its way.
+    func testSwitchingOnEndsAPauseThatCameLate() {
+        var setup = paused()
+        _ = setup.switched(isOn: false)
+        _ = setup.received(automatic: .on, following: .paused)
+        _ = setup.switched(isOn: true)
+        XCTAssertFalse(setup.isPaused)
+    }
+
+    func testMayTurnOnAgainAfterAPauseThatEndedByHand() {
+        var setup = paused()
+        _ = setup.received(automatic: .on, following: .none)
+        _ = setup.received(automatic: .off, following: .none)
+        _ = setup.received(automatic: .off, following: .following)
+        _ = setup.switched(isOn: false)
+        XCTAssertTrue(setup.mayTurnOnAgain)
+
+        // The app turned it off, after "Follow Again".
+        setup = paused()
+        setup.followAgain()
+        _ = setup.received(automatic: .on, following: .none)
+        _ = setup.received(automatic: .off, following: .following)
+        _ = setup.switched(isOn: false)
         XCTAssertFalse(setup.mayTurnOnAgain)
     }
 }

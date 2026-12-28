@@ -16,7 +16,7 @@ public struct SourceNews: Sendable {
         case source(Double, byKey: Bool)
     }
 
-    private var isConnected = false, isOn = false, isAsleep = false
+    private var isConnected = false, isOn = false, isPaused = false, isAsleep = false
     /// What the screen shows now. Nil until the first reading.
     private var state: State?
     private var changes = LevelChanges(level: nil)
@@ -27,12 +27,11 @@ public struct SourceNews: Sendable {
     private var lastKey = -TimeInterval.infinity, lastSource = -TimeInterval.infinity
     /// What the iMac was told last.
     private var told: State?
-    private var startsAgain = false
 
     public init() {}
 
     /// Whether `read` is needed. While it is false, nobody has to look at the screen.
-    public var isWatching: Bool { isConnected && isOn && !isAsleep }
+    public var isWatching: Bool { isConnected && isOn && !isPaused && !isAsleep }
 
     // MARK: What happens
 
@@ -56,9 +55,12 @@ public struct SourceNews: Sendable {
         forget()
     }
 
-    /// The user clicked "Follow Again". Only a `noSource` in between ends a pause on the iMac.
-    public mutating func followAgain() {
-        startsAgain = true
+    /// The user turned the iMac's automatic brightness on, and hasn't clicked "Follow Again" yet. The iMac gets no level
+    /// meanwhile, because it would turn it off for the first one after a `noSource`.
+    public mutating func pause(_ isPaused: Bool) {
+        guard isPaused != self.isPaused else { return }
+        self.isPaused = isPaused
+        forget()
     }
 
     public mutating func slept() {
@@ -102,15 +104,13 @@ public struct SourceNews: Sendable {
     /// Send these now, in this order.
     public mutating func messages(at time: TimeInterval) -> [BrightnessMessage] {
         guard isConnected, !isAsleep else { return [] }
-        guard isOn else { return tellNoSource() }
+        guard isOn, !isPaused else { return tellNoSource() }
         guard !isHeld, let state else { return [] }
-        let first = startsAgain ? tellNoSource() : []
-        startsAgain = false
-        guard case .source(let level, let isByKey) = state else { return first + tellNoSource() }
-        guard state != told, time >= lastSource + Self.pause else { return first }
+        guard case .source(let level, let isByKey) = state else { return tellNoSource() }
+        guard state != told, time >= lastSource + Self.pause else { return [] }
         told = state
         lastSource = time
-        return first + [.source(level: level, byKey: isByKey)]
+        return [.source(level: level, byKey: isByKey)]
     }
 
     /// When to read the screen and ask for `messages` again, besides the regular look. Nil when there is no hurry.
@@ -130,7 +130,6 @@ public struct SourceNews: Sendable {
         lowSince = nil
         missingSince = nil
         isHeld = false
-        startsAgain = false
     }
 
     private mutating func missing() {
