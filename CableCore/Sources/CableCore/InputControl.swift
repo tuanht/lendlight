@@ -14,7 +14,7 @@ public struct InputControl: Sendable {
         case silence
         /// The connection ended, or carries the picture now.
         case connection
-        /// This Mac is locked, or its screens sleep.
+        /// This Mac is locked, its screens sleep, or another user has it.
         case screenOff
         /// macOS turned the tap off, because this app was too slow.
         case tapStopped
@@ -39,6 +39,8 @@ public struct InputControl: Sendable {
 
     /// How long the tap waits after the end for the release of a held key, which can be missed.
     public static let keyPatience: TimeInterval = 3
+    /// How long it waits at most, while the repeats of that key show that it is still down.
+    public static let longestKeyPatience: TimeInterval = 30
     /// How long it waits for the rest of a scroll. Nothing tells when one without momentum is over.
     public static let scrollPatience: TimeInterval = 5
 
@@ -51,6 +53,8 @@ public struct InputControl: Sendable {
     private var router = InputRouter()
     private var scroll = RunningScroll()
     private var heardTime: TimeInterval = 0, aliveTime: TimeInterval = 0, endTime: TimeInterval = 0
+    /// After the end, the last sign that a held key is still down.
+    private var keyTime: TimeInterval = 0
     private var limitTime: TimeInterval?
 
     public init() {}
@@ -80,7 +84,10 @@ public struct InputControl: Sendable {
             if let event { commands.append(.send(event)) }
         case .end:
             commands += finish(.shortcut, at: time)
-        case .toMac, .swallow:
+        case .swallow:
+            // Without the tap, this Mac would get the next repeat.
+            if !isControlling, case .key(_, true, true) = captured { keyTime = time }
+        case .toMac:
             break
         }
         return (decision == .toMac, commands + removeTapIfDone(at: time))
@@ -142,12 +149,15 @@ public struct InputControl: Sendable {
     /// The router has ended control already.
     private mutating func finish(_ reason: End, at time: TimeInterval) -> [Command] {
         endTime = time
+        keyTime = time
         let last = scroll.cancel()
         return [.ended(reason)] + (last.map { [.send(.scroll($0))] } ?? []) + [.send(.releaseAll)]
     }
 
     private mutating func removeTapIfDone(at time: TimeInterval) -> [Command] {
-        guard needsTap, !isControlling, !router.hasLeftOverPresses || time - endTime >= Self.keyPatience,
+        let isKeyOver = !router.hasLeftOverPresses || time - keyTime >= Self.keyPatience
+            || time - endTime >= Self.longestKeyPatience
+        guard needsTap, !isControlling, isKeyOver,
               !router.hasLeftOverScroll || time - endTime >= Self.scrollPatience else { return [] }
         needsTap = false
         router.eventsMissed()

@@ -201,6 +201,48 @@ final class InputControlTests: XCTestCase {
         XCTAssertEqual(c.begin(edge: .right, position: 0, held: [], buttons: [], isCapsLockOn: true, limit: nil, at: 0),
                        [.send(.enter(edge: .right, position: 0)), .send(.key(usage: Self.capsLock, isDown: true, isRepeat: false))])
     }
+
+    // MARK: A key that is held on after the end
+
+    private func endedWithAHeldKey() -> InputControl {
+        var c = controlling()
+        _ = c.captured(key(true).0, key(true).1, at: 0.1)
+        _ = c.end(.connection, at: 0.2)
+        return c
+    }
+
+    /// Otherwise a held Delete would begin to delete text on this Mac.
+    func testRepeatsOfAHeldKeyKeepItFromThisMac() {
+        var c = endedWithAHeldKey()
+        for step in 1 ... 40 {
+            let time = 0.2 + Double(step) * 0.5
+            XCTAssertFalse(c.captured(key(true, isRepeat: true).0, key(true, isRepeat: true).1, at: time).passes, "\(time)")
+            XCTAssertEqual(c.tick(at: time), [])
+        }
+        let release = c.captured(key(false).0, key(false).1, at: 20.5)
+        XCTAssertFalse(release.passes)
+        XCTAssertEqual(release.commands, [.removeTap])
+    }
+
+    func testTheWaitGoesOnOnlyFromTheLastRepeat() {
+        var c = endedWithAHeldKey()
+        _ = c.captured(key(true, isRepeat: true).0, key(true, isRepeat: true).1, at: 2)
+        // Another key proves nothing about this one.
+        XCTAssertTrue(c.captured(.key(0x070005, isDown: true), nil, at: 4).passes)
+        XCTAssertEqual(c.tick(at: 4.9), [])
+        XCTAssertEqual(c.tick(at: 5), [.removeTap])
+    }
+
+    func testNoHeldKeyKeepsTheTapForever() {
+        var c = endedWithAHeldKey()
+        var time = 0.2, commands: [InputControl.Command] = []
+        while commands.isEmpty, time < 60 {
+            time += 0.1
+            commands = c.captured(key(true, isRepeat: true).0, key(true, isRepeat: true).1, at: time).commands
+        }
+        XCTAssertEqual(commands, [.removeTap])
+        XCTAssertEqual(time, 30.2, accuracy: 0.11)
+    }
 }
 
 private func XCTAssertEqual(_ a: Int, _ b: Int, accuracy: Int, file: StaticString = #filePath, line: UInt = #line) {
