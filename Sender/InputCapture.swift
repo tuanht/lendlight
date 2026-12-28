@@ -39,6 +39,8 @@ final class InputCapture: @unchecked Sendable {
 
     /// Called on the thread of the tap, so it must not wait.
     var onEvent: ((Event) -> Void)?
+    /// For the log, which this file doesn't write itself because it sees the keys. Called on any thread, so it must not wait.
+    private let report: (CaptureReport) -> Void
     // For the test. Set before the first call. The first is called on the queue of the network, the others on the thread of the tap.
     var onSent: ((InputPacket, UInt64) -> Void)?
     var onPlayed: ((UInt32, UInt64) -> Void)?
@@ -93,8 +95,9 @@ final class InputCapture: @unchecked Sendable {
     private var wasUsed = false
     private var watchers: [DispatchSourceTimer] = []
 
-    init(system: CaptureSystem = .real) {
+    init(system: CaptureSystem = .real, report: @escaping (CaptureReport) -> Void = CaptureReport.write) {
         self.system = system
+        self.report = report
     }
 
     deinit {
@@ -222,13 +225,13 @@ final class InputCapture: @unchecked Sendable {
         doLater()
         guard !control.isControlling else { return }
         guard let channel, canBegin, !isScreenOff, shared.withLockUnchecked({ $0.hangGuard != nil }), system.isAllowed() else {
-            return log("control of the iMac can't begin now")
+            return report(.cannotBegin)
         }
         // The one from last time can still wait for a key to be let go.
         if shared.withLockUnchecked({ $0.tap == nil }) {
             let types = CapturedEvent.types + (gestures.isEmpty ? [] : CapturedEvent.gestureTypes)
             guard let tap = system.makeTap(types, false, { [weak self] in self?.caught($0, $1) ?? true }) else {
-                log("macOS refused to let Lendlight catch the keyboard and trackpad")
+                report(.noTap)
                 guard tries > 1 else { return fail() }
                 let request = request
                 return watchQueue.asyncAfter(deadline: .now() + Self.nextTry) { [weak self] in
@@ -270,7 +273,7 @@ final class InputCapture: @unchecked Sendable {
         if timer == nil { timer = thread.every(InputDefaults.aliveEvery / 2) { [weak self] in self?.tick() } }
         updateEdgeTap()
         declareUse(at: now)
-        log("controlling the iMac")
+        report(.began)
         onEvent?(.began)
     }
 
@@ -355,7 +358,7 @@ final class InputCapture: @unchecked Sendable {
         givePointerBack(at: place)
         activity.map(ProcessInfo.processInfo.endActivity)
         activity = nil
-        log("control of the iMac ended: \(reason)")
+        report(.ended(.init(reason)))
         updateEdgeTap()
         onEvent?(.ended(reason))
     }
@@ -464,7 +467,7 @@ final class InputCapture: @unchecked Sendable {
         }
         let isHolding = shared.withLockUnchecked { $0.hasPointer || $0.tap != nil }
         if let hangGuard = state.hangGuard, !hangGuard.tell(isHolding: isHolding) {
-            log("the guard for the pointer is gone")
+            report(.guardGone)
             shared.withLockUnchecked { if $0.hangGuard === hangGuard { $0.hangGuard = nil } }
             thread.perform { [weak self] in self?.end(.noGuard) }
             guardQueue.async { [weak self] in self?.replaceGuard(for: state.answer) }
