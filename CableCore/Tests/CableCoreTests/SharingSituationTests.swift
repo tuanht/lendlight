@@ -3,9 +3,10 @@ import XCTest
 
 final class SharingSituationTests: XCTestCase {
     private func situation(isOn: Bool = true, isAllowed: Bool = true, isOutdated: Bool = false, answer: InputReadiness? = nil,
-                           start: SharingSituation.Start = .possible, hasShortcut: Bool = true) -> SharingSituation {
+                           start: SharingSituation.Start = .possible, hasEdge: Bool = true,
+                           hasShortcut: Bool = true) -> SharingSituation {
         SharingSituation(isOn: isOn, isAllowed: isAllowed, isOutdated: isOutdated, answer: answer, start: start, edge: .right,
-                         hasShortcut: hasShortcut)
+                         hasEdge: hasEdge, hasShortcut: hasShortcut)
     }
 
     func testSharingLines() {
@@ -51,6 +52,17 @@ final class SharingSituationTests: XCTestCase {
         let edgeOnly = situation(answer: .ready, hasShortcut: false)
         XCTAssertEqual(edgeOnly, .readyByEdge(.right))
         XCTAssertTrue(edgeOnly.isReady)
+    }
+
+    func testNoLineNamesAnEdgeThatNobodyWatches() {
+        let shortcutOnly = situation(answer: .ready, hasEdge: false), menuOnly = situation(answer: .ready, hasEdge: false, hasShortcut: false)
+        XCTAssertEqual(shortcutOnly.line, "Press Control-Option-Command-K, or choose Control iMac in the menu.")
+        XCTAssertEqual(menuOnly.line, "Choose Control iMac in the menu.")
+        for situation in [shortcutOnly, menuOnly] {
+            XCTAssertTrue(situation.isReady, "the menu offers it")
+            XCTAssertFalse(situation.isProblem)
+        }
+        XCTAssertEqual(situation(answer: .asking, hasEdge: false), .asking)
     }
 
     func testThisMacComesFirst() {

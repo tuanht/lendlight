@@ -54,6 +54,7 @@ final class SenderSharing {
     private var answer: InputReadiness?
     private var isOutdated = false
     private var ability = SharingSituation.Start.unknown
+    private var isEdgeRefused = false
     /// As the iMac sent it.
     private var name = ""
     private var edge: InputCapture.Edge?
@@ -149,6 +150,8 @@ final class SenderSharing {
             ability = isReady ? .possible : .unknown
         case .failed:
             ability = .failed
+        case .edge(let isWatched):
+            isEdgeRefused = !isWatched
         case .began:
             control.began(at: Self.now)
             // It was on its way when the user switched sharing off.
@@ -215,7 +218,7 @@ final class SenderSharing {
         updateShortcut()
         perform(command)
         situation = SharingSituation(isOn: isOn, isAllowed: isAllowed, isOutdated: isOutdated, answer: answer, start: ability,
-                                     edge: edge?.edge ?? .right, hasShortcut: !isShortcutRefused)
+                                     edge: edge?.edge ?? .right, hasEdge: !isEdgeRefused, hasShortcut: !isShortcutRefused)
         let now = (isOn, situation, isControlling)
         guard now != told else { return }
         told = now

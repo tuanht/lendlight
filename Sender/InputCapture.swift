@@ -15,6 +15,8 @@ final class InputCapture: @unchecked Sendable {
         case ready(Bool)
         /// The iMac is ready, but this Mac couldn't start its guard or catch its input. Until the next answer of the iMac.
         case failed
+        /// Whether macOS lets this Mac watch the pointer for the edge. Without a word, it does. The rest works either way.
+        case edge(Bool)
         case began
         case ended(InputControl.End)
     }
@@ -89,6 +91,7 @@ final class InputCapture: @unchecked Sendable {
     private var later: [InputControl.Command] = []
     private var edge: Edge?
     private var crossing: EdgeCrossing?
+    private var isEdgeRefused = false
     private var timer: Timer?
     private var activity: NSObjectProtocol?
     private var useTime: TimeInterval = 0
@@ -411,6 +414,11 @@ final class InputCapture: @unchecked Sendable {
                 return true
             }
             shared.withLockUnchecked { $0.edgeTap = tap }
+            if isEdgeRefused != (tap == nil) {
+                isEdgeRefused.toggle()
+                if isEdgeRefused { report(.noEdgeTap) }
+                onEvent?(.edge(!isEdgeRefused))
+            }
         } else if !isWanted {
             removeEdgeTap()
         }

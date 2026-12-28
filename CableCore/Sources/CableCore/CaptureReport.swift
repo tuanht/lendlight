@@ -23,7 +23,7 @@ public enum CaptureReport: Equatable, Sendable {
     }
 
     case cannotBegin
-    case noTap
+    case noTap, noEdgeTap
     case began
     case ended(Cause)
     case guardGone
@@ -32,6 +32,7 @@ public enum CaptureReport: Equatable, Sendable {
         switch self {
         case .cannotBegin: "control of the iMac can't begin now"
         case .noTap: "macOS refused to let Lendlight catch the keyboard and trackpad"
+        case .noEdgeTap: "macOS refused to let Lendlight watch the pointer at the edge of the screen"
         case .began: "controlling the iMac"
         case .ended(let cause): "control of the iMac ended: \(cause.rawValue)"
         case .guardGone: "the guard for the pointer is gone"

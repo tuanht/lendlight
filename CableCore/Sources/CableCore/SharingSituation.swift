@@ -7,6 +7,8 @@ public enum SharingSituation: Equatable, Sendable {
     case ready(ScreenEdge)
     /// The same, but macOS refused the shortcut, because another app has it, for example.
     case readyByEdge(ScreenEdge)
+    /// macOS refused to let this app watch the pointer. The menu always works.
+    case readyByShortcut, readyByMenu
     /// The iMac is ready, but this Mac isn't.
     case failed
     /// The iMac asks its user.
@@ -24,9 +26,10 @@ public enum SharingSituation: Equatable, Sendable {
         case possible, failed
     }
 
-    /// `answer` is the iMac's last one, while the connection is for input.
+    /// `answer` is the iMac's last one, while the connection is for input. `hasEdge` and `hasShortcut` are false when macOS
+    /// refused to watch the pointer or the keys.
     public init(isOn: Bool, isAllowed: Bool, isOutdated: Bool, answer: InputReadiness?, start: Start, edge: ScreenEdge,
-                hasShortcut: Bool) {
+                hasEdge: Bool, hasShortcut: Bool) {
         if !isOn {
             self = .off
         } else if !isAllowed {
@@ -38,7 +41,12 @@ public enum SharingSituation: Equatable, Sendable {
             case .ready:
                 switch start {
                 case .unknown: self = .displayOn
-                case .possible: self = hasShortcut ? .ready(edge) : .readyByEdge(edge)
+                case .possible:
+                    if hasEdge {
+                        self = hasShortcut ? .ready(edge) : .readyByEdge(edge)
+                    } else {
+                        self = hasShortcut ? .readyByShortcut : .readyByMenu
+                    }
                 case .failed: self = .failed
                 }
             case .asking: self = .asking
@@ -56,6 +64,8 @@ public enum SharingSituation: Equatable, Sendable {
         case .displayOn: "Works while the display is disconnected."
         case .ready(let edge): "Push the pointer through the \(Self.name(edge)) edge, or press Control-Option-Command-K."
         case .readyByEdge(let edge): "Push the pointer through the \(Self.name(edge)) edge."
+        case .readyByShortcut: "Press Control-Option-Command-K, or choose Control iMac in the menu."
+        case .readyByMenu: "Choose Control iMac in the menu."
         case .failed: "Sharing couldn't start. Turn it off and on again."
         case .asking: "Click Allow on the iMac."
         case .refused: "Turned off on the iMac. Turn it on there in Lendlight Display."
@@ -69,7 +79,7 @@ public enum SharingSituation: Equatable, Sendable {
 
     public var isReady: Bool {
         switch self {
-        case .ready, .readyByEdge: true
+        case .ready, .readyByEdge, .readyByShortcut, .readyByMenu: true
         default: false
         }
     }

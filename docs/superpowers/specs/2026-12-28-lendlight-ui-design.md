@@ -153,6 +153,8 @@ An approved iMac that isn't found keeps its name in the window, with the "No dir
 | Refused, or stopped on the iMac | "Turned off on the iMac. Turn it on there in Lendlight Display." | |
 | Accessibility missing on the iMac | "On the iMac, allow Lendlight Display under Accessibility." | |
 | Ready, but another app has the shortcut | "Push the pointer through the {side} edge." | |
+| Ready, but macOS doesn't let Lendlight watch the pointer | "Press Control-Option-Command-K, or choose Control iMac in the menu." | |
+| Ready, but neither works | "Choose Control iMac in the menu." | |
 | The iMac is ready, but this Mac couldn't start its part | "Sharing couldn't start. Turn it off and on again." | |
 | The iMac's app is too old for it | "Update Lendlight Display on the iMac to use this." | |
 
