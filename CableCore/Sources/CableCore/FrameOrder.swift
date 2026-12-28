@@ -1,5 +1,6 @@
 /// Checks that the packets of one connection fit together. A frame is one packet, or several parts
-/// with the same number, of which all but the last say that it continues.
+/// with the same number, of which all but the last say that it continues. Only a keyframe may have another size than the
+/// frame before.
 public struct FrameOrder: Sendable {
     private struct Unfinished {
         let first: FramePacket
@@ -7,10 +8,15 @@ public struct FrameOrder: Sendable {
         var lowestNext: UInt32 = 0
     }
 
+    private let panel: PixelSize
     private var lastNumber: UInt32 = 0
+    private var size: PixelSize?
     private var unfinished: Unfinished?
 
-    public init() {}
+    /// Nothing larger than `panel` is accepted.
+    public init(panel: PixelSize) {
+        self.panel = panel
+    }
 
     /// Whether the last packet was the end of its frame. Only then may the picture change.
     public var isComplete: Bool { unfinished == nil }
@@ -19,8 +25,9 @@ public struct FrameOrder: Sendable {
         var frame = unfinished ?? Unfinished(first: FramePacket(
             number: packet.number, captureNanos: packet.captureNanos, width: packet.width, height: packet.height,
             format: packet.format, isKeyframe: packet.isKeyframe, tiles: []))
-        let first = frame.first
-        guard packet.number > lastNumber, lastNumber > 0 || packet.isKeyframe,
+        let first = frame.first, packetSize = PixelSize(width: packet.width, height: packet.height)
+        guard packet.number > lastNumber, packet.isKeyframe || packetSize == size,
+              packet.width <= panel.width, packet.height <= panel.height,
               packet.number == first.number, packet.captureNanos == first.captureNanos,
               packet.width == first.width, packet.height == first.height,
               packet.format == first.format, packet.isKeyframe == first.isKeyframe,
@@ -40,5 +47,6 @@ public struct FrameOrder: Sendable {
         }
         unfinished = nil
         lastNumber = packet.number
+        size = packetSize
     }
 }

@@ -17,8 +17,10 @@ final class ReceivedPicture: @unchecked Sendable {
     private var visibility = PictureVisibility()
     var hasMode: Bool { visibility.isOn != nil }
     private var picture: PictureView?
-    private var order = FrameOrder()
+    private var order = FrameOrder(panel: PictureView.panel)
     private var lastNumber: UInt32 = 0
+    /// Of the picture on the screen.
+    private var size: PixelSize?
 
     private struct Statistics {
         var frames = 0, tiles = 0
@@ -60,8 +62,9 @@ final class ReceivedPicture: @unchecked Sendable {
             DispatchQueue.main.async { PictureStage.shared.remove(picture) }
         }
         picture = nil
-        order = FrameOrder()
+        order = FrameOrder(panel: PictureView.panel)
         lastNumber = 0
+        size = nil
     }
 
     func show(_ packet: FramePacket) throws {
@@ -74,9 +77,12 @@ final class ReceivedPicture: @unchecked Sendable {
         statistics.withLock { $0.tiles += packet.tiles.count }
         guard order.isComplete else { return }
         // Only now, so that bad data never covers the screen.
-        if lastNumber == 0 {
+        let packetSize = PixelSize(width: packet.width, height: packet.height), isFirst = size == nil
+        if packetSize != size {
+            size = packetSize
             DispatchQueue.main.async { [weak self, macName, smallWindow] in
-                PictureStage.shared.show(picture, of: macName, isSmall: smallWindow) { self?.onLeave?() }
+                guard isFirst else { return PictureStage.shared.resize(picture, to: packetSize) }
+                PictureStage.shared.show(picture, packetSize, of: macName, isSmall: smallWindow) { self?.onLeave?() }
             }
         }
         lastNumber = packet.number
@@ -125,5 +131,3 @@ final class ReceivedPicture: @unchecked Sendable {
         return picture
     }
 }
-
-private struct NoGraphics: Error {}

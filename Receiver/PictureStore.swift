@@ -20,6 +20,8 @@ final class PictureStore {
     /// One frame decodes while the GPU still copies the one before.
     private static let stagingCount = 2
 
+    /// How large the picture is.
+    var size: PixelSize { PixelSize(width: grid.width, height: grid.height) }
     /// How long the GPU copied, called on any thread.
     var onCopied: ((UInt64, UInt64) -> Void)?
 

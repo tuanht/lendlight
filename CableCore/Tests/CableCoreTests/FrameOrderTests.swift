@@ -2,17 +2,19 @@ import XCTest
 import CableCore
 
 final class FrameOrderTests: XCTestCase {
+    private let panel = PixelSize(width: 256, height: 128)
+
     /// Tiles of a picture with 4 x 1 tiles, unless another height is given.
     private func packet(_ number: UInt32, _ tiles: [UInt32], keyframe: Bool = false, continues: Bool = false,
-                        format: PixelFormat = .nv12, captureNanos: UInt64 = 5, height: Int = 64) -> FramePacket {
-        FramePacket(number: number, captureNanos: captureNanos, width: 256, height: height, format: format,
+                        format: PixelFormat = .nv12, captureNanos: UInt64 = 5, width: Int = 256, height: Int = 64) -> FramePacket {
+        FramePacket(number: number, captureNanos: captureNanos, width: width, height: height, format: format,
                     isKeyframe: keyframe, continues: continues,
                     tiles: tiles.map { EncodedTile(index: $0, bytes: Data([1]), isCompressed: true) })
     }
 
     /// After a whole first frame with number 1.
     private func started() throws -> FrameOrder {
-        var order = FrameOrder()
+        var order = FrameOrder(panel: panel)
         try order.accept(packet(1, [0, 1, 2, 3], keyframe: true))
         return order
     }
@@ -34,7 +36,7 @@ final class FrameOrderTests: XCTestCase {
     }
 
     func testFrameInParts() throws {
-        var order = FrameOrder()
+        var order = FrameOrder(panel: panel)
         try order.accept(packet(1, [0, 1], keyframe: true, continues: true))
         XCTAssertFalse(order.isComplete)
         try order.accept(packet(1, [2, 3], keyframe: true, continues: true))
@@ -47,9 +49,9 @@ final class FrameOrderTests: XCTestCase {
     }
 
     func testFirstFrameHasToBeAKeyframe() {
-        var order = FrameOrder()
+        var order = FrameOrder(panel: panel)
         XCTAssertThrowsError(try order.accept(packet(1, [0, 1, 2, 3])))
-        var zero = FrameOrder()
+        var zero = FrameOrder(panel: panel)
         XCTAssertThrowsError(try zero.accept(packet(0, [0, 1, 2, 3], keyframe: true)), "numbers start at 1")
     }
 
@@ -76,5 +78,28 @@ final class FrameOrderTests: XCTestCase {
     /// Without tiles, a frame in parts would never have to end.
     func testOnlyTheLastPartMayBeEmpty() throws {
         try assertRefused([packet(2, [], continues: true)], "an empty part")
+    }
+
+    // MARK: Another size
+
+    func testAKeyframeMayChangeTheSize() throws {
+        var order = try started()
+        try order.accept(packet(2, [0], keyframe: true, continues: true, width: 64, height: 128))
+        try order.accept(packet(2, [1], keyframe: true, width: 64, height: 128))
+        XCTAssertTrue(order.isComplete)
+        try order.accept(packet(3, [1], width: 64, height: 128))
+        XCTAssertThrowsError(try order.accept(packet(4, [1])), "the old size again")
+    }
+
+    func testOnlyAKeyframeMayChangeTheSize() throws {
+        try assertRefused([packet(2, [0], height: 128)], "a larger one")
+        try assertRefused([packet(2, [0], width: 128)], "a smaller one")
+    }
+
+    func testNothingLargerThanThePanel() throws {
+        try assertRefused([packet(2, [0, 1, 2, 3, 4], keyframe: true, width: 257)], "too wide")
+        try assertRefused([packet(2, Array(0 ..< 12), keyframe: true, height: 129)], "too high")
+        var order = FrameOrder(panel: panel)
+        XCTAssertThrowsError(try order.accept(packet(1, [0, 1, 2, 3, 4], keyframe: true, width: 257)), "the first frame too")
     }
 }

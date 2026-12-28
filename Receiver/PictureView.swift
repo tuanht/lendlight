@@ -4,7 +4,7 @@ import Metal
 import os
 import QuartzCore
 
-/// Draws the picture in a `PictureStore` pixel for pixel.
+/// Draws the picture in a `PictureStore`, pixel for pixel when it has as many as the panel.
 ///
 /// `apply` decodes on the caller's thread and leaves the rest to `render`, so the next frame decodes meanwhile.
 ///
@@ -18,7 +18,8 @@ final class PictureView: NSView {
         case decoding, copying, presenting, unreported, repeating
     }
 
-    static let pixelWidth = DisplaySizes.standard.pixelWidth, pixelHeight = DisplaySizes.standard.pixelHeight
+    /// The pixels of the iMac's screen, and the most that a picture may have.
+    static let panel = PixelSize(width: DisplaySizes.standard.pixelWidth, height: DisplaySizes.standard.pixelHeight)
     /// How long a frame may wait for the screen before it is confirmed without having been shown.
     private static let patience = DispatchTimeInterval.milliseconds(500)
     /// How long after a draw it is repeated when macOS has not reported it as shown. After a pause,
@@ -31,17 +32,18 @@ final class PictureView: NSView {
     /// Called on any thread with start and end, on the clock of `DispatchTime.uptimeNanoseconds`.
     var onStep: ((Step, UInt64, UInt64) -> Void)?
 
-    private let grid = TileGrid(width: pixelWidth, height: pixelHeight)
     private let commands: MTLCommandQueue
-    private let pipeline: MTLRenderPipelineState
-    private let store: PictureStore
+    private let painter: PicturePainter
     private let metalLayer = CAMetalLayer()
     private let render = DispatchQueue(label: "dev.lendlight.receiver.render", qos: .userInteractive)
 
     /// The time spent on the parts of the present frame. Only used by `apply`, whose calls never overlap.
     private var decoding: UInt64 = 0
+    /// Where the present frame goes. In a new size, that is a new one, and `store` stays on the screen until the frame is complete.
+    private var filling: PictureStore?
 
     // Only used on `render`.
+    private var store: PictureStore?
     /// The number of the frame that `store` holds.
     private var stored: UInt32 = 0
     private var isFinished = false
@@ -60,25 +62,18 @@ final class PictureView: NSView {
     /// Fails when this Mac has no usable GPU.
     init?(frame: NSRect, device: MTLDevice) {
         guard let commands = device.makeCommandQueue(),
-              let store = PictureStore(grid: grid, device: device, commands: commands),
-              let library = device.makeDefaultLibrary() else { return nil }
-        let pipeline = MTLRenderPipelineDescriptor()
-        pipeline.vertexFunction = library.makeFunction(name: "cover")
-        pipeline.fragmentFunction = library.makeFunction(name: "pixel")
-        pipeline.colorAttachments[0].pixelFormat = .bgra8Unorm
-        guard let state = try? device.makeRenderPipelineState(descriptor: pipeline) else { return nil }
+              let library = device.makeDefaultLibrary(),
+              let painter = PicturePainter(device: device, library: library) else { return nil }
         self.commands = commands
-        self.store = store
-        self.pipeline = state
+        self.painter = painter
 
         super.init(frame: frame)
         metalLayer.device = device
         metalLayer.pixelFormat = .bgra8Unorm
         metalLayer.colorspace = CGColorSpace(name: CGColorSpace.displayP3)
-        metalLayer.drawableSize = CGSize(width: Self.pixelWidth, height: Self.pixelHeight)
+        metalLayer.drawableSize = CGSize(width: Self.panel.width, height: Self.panel.height)
         metalLayer.isOpaque = true
         wantsLayer = true
-        store.onCopied = { [weak self] in self?.onStep?(.copying, $0, $1) }
     }
 
     @available(*, unavailable)
@@ -87,6 +82,15 @@ final class PictureView: NSView {
     override func makeBackingLayer() -> CALayer { metalLayer }
 
     var drawableSize: CGSize { metalLayer.drawableSize }
+
+    /// Usually the panel's pixels. Another size makes sense only while macOS draws the whole screen in it. Call it on the main thread.
+    func draw(in size: PixelSize) {
+        let size = CGSize(width: size.width, height: size.height)
+        guard size != metalLayer.drawableSize else { return }
+        // Not while a frame takes its drawable.
+        render.sync { metalLayer.drawableSize = size }
+        redraw()
+    }
 
     /// Off, so that the pointer doesn't cover the picture. Set it again when macOS may have changed the pointer meanwhile.
     var showsPointer = false {
@@ -105,10 +109,11 @@ final class PictureView: NSView {
     }
 
     /// The picture changes when the last part of a frame is applied. Throws before that when any part is bad.
+    /// `FrameOrder` has to accept the packet first, because a picture in a new size has nothing to keep.
     /// Waits while the GPU still copies the frames before this one.
     /// Never call it on the main thread.
     func apply(_ packet: FramePacket) throws {
-        guard packet.width == grid.width, packet.height == grid.height else { throw WireError.malformed }
+        let store = try store(for: PixelSize(width: packet.width, height: packet.height))
         let start = DispatchTime.now().uptimeNanoseconds
         let decoded = try store.decode(packet)
         decoding += DispatchTime.now().uptimeNanoseconds - start
@@ -116,11 +121,21 @@ final class PictureView: NSView {
         onStep?(.decoding, 0, decoding)
         decoding = 0
         render.async { [self] in
+            self.store = store
             store.copy(frame)
             stored = frame.number
             planDraw()
             check(frame.number)
         }
+    }
+
+    private func store(for size: PixelSize) throws -> PictureStore {
+        if let filling, filling.size == size { return filling }
+        guard let store = PictureStore(grid: TileGrid(width: size.width, height: size.height), device: commands.device,
+                                       commands: commands) else { throw NoGraphics() }
+        store.onCopied = { [weak self] in self?.onStep?(.copying, $0, $1) }
+        filling = store
+        return store
     }
 
     /// Stops drawing. AppKit wants a view released on the main thread, so this keeps the view until
@@ -142,23 +157,15 @@ final class PictureView: NSView {
 
     /// The hash of the picture after the last applied frame.
     func checksum() -> Data? {
-        render.sync { store.checksum() }
+        render.sync { store?.checksum() }
     }
 
     private func draw(_ number: UInt32) {
         let start = DispatchTime.now().uptimeNanoseconds
         autoreleasepool {
             // Nil after a second without a free drawable. `check` then tries again.
-            guard let drawable = metalLayer.nextDrawable(), let command = commands.makeCommandBuffer() else { return }
-            let pass = MTLRenderPassDescriptor()
-            pass.colorAttachments[0].texture = drawable.texture
-            pass.colorAttachments[0].loadAction = .dontCare
-            pass.colorAttachments[0].storeAction = .store
-            guard let encoder = command.makeRenderCommandEncoder(descriptor: pass) else { return }
-            encoder.setRenderPipelineState(pipeline)
-            store.bind(to: encoder)
-            encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
-            encoder.endEncoding()
+            guard let store, let drawable = metalLayer.nextDrawable(), let command = commands.makeCommandBuffer(),
+                  painter.draw(store, on: drawable.texture, with: command) else { return }
             drawable.addPresentedHandler { [weak self] drawable in
                 guard let self else { return }
                 // 0 means not presented or skipped, says Apple. But the first frame after about a
@@ -242,3 +249,6 @@ final class PictureView: NSView {
         if isNew { onPresented?(number) }
     }
 }
+
+/// This Mac has no usable GPU, or too little memory on it.
+struct NoGraphics: Error {}

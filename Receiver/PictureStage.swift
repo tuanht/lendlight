@@ -16,7 +16,11 @@ final class PictureStage {
     /// The app has to be a regular one, with its Dock icon, until this is false again.
     var isInUse: Bool { order.isInUse }
 
+    /// Lets macOS scale the picture instead of `PicturePainter`, to compare the two.
+    var scaling: ScreenScaling?
+
     private var picture: PictureView?
+    private var size = PictureView.panel
     private var macName = ""
     private var onLeave: () -> Void = {}
     private var order = FullScreenOrder()
@@ -28,14 +32,23 @@ final class PictureStage {
     private init() {}
 
     /// `onLeave` is called when the user wants the iMac's own desktop back.
-    func show(_ picture: PictureView, of macName: String, isSmall: Bool, onLeave: @escaping () -> Void) {
+    func show(_ picture: PictureView, _ size: PixelSize, of macName: String, isSmall: Bool, onLeave: @escaping () -> Void) {
         self.picture = picture
+        self.size = size
         self.macName = macName
         self.onLeave = onLeave
         if isSmall { return makeWindow().showSmall() }
         // It may still be entering full screen for the picture before this one.
-        window?.show(picture, of: macName)
+        window?.show(picture, size, of: macName)
         handle(.show)
+    }
+
+    /// The picture has another size from now on.
+    func resize(_ picture: PictureView, to size: PixelSize) {
+        guard picture === self.picture else { return }
+        self.size = size
+        fitScreen()
+        window?.show(picture, size, of: macName)
     }
 
     /// Ends it, unless another picture took its place.
@@ -67,8 +80,16 @@ final class PictureStage {
         case .tellMac: onLeave()
         case nil: break
         }
+        fitScreen()
         if !isInUse { onEnd() }
         watch()
+    }
+
+    /// Never during a transition, because macOS would have to do both at once. It is called again after that.
+    private func fitScreen() {
+        guard let scaling, !order.isWaiting else { return }
+        let isFitting = scaling.fit(isInUse && picture != nil ? size : nil)
+        picture?.draw(in: isFitting ? size : PictureView.panel)
     }
 
     private func makeWindow() -> PictureWindow {
@@ -83,7 +104,7 @@ final class PictureStage {
             self.handle(event)
         }
         window.isAsking = isAsking
-        if let picture { window.show(picture, of: macName) }
+        if let picture { window.show(picture, size, of: macName) }
         self.window = window
         return window
     }

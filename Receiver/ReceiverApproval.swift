@@ -28,7 +28,7 @@ final class ReceiverApproval: @unchecked Sendable {
     /// The message for a refusal was sent then.
     init(identity: Identity, queue: DispatchQueue, wasJustDeclined: @escaping (Data) -> Bool,
          send: @escaping (Message) -> Void, finished: @escaping (Outcome) -> Void) {
-        handshake = ReceiverHandshake(identity: identity, width: PictureView.pixelWidth, height: PictureView.pixelHeight)
+        handshake = ReceiverHandshake(identity: identity, width: PictureView.panel.width, height: PictureView.panel.height)
         self.queue = queue
         self.wasJustDeclined = wasJustDeclined
         self.send = send

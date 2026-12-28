@@ -294,7 +294,7 @@ private final class ReceiverSession {
             log("allowed")
             self.peer = peer
             decoder.limit = FramePacket.maxEncodedSize(
-                width: PictureView.pixelWidth, height: PictureView.pixelHeight, format: .bgr24)
+                width: PictureView.panel.width, height: PictureView.panel.height, format: .bgr24)
             startHeartbeat()
             work.async { self.picture.macName = peer.name }
             receiver?.allowed(peer)

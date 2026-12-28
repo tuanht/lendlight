@@ -17,6 +17,7 @@ final class PictureWindow: NSWindow, NSWindowDelegate {
     private enum Place { case small, fullScreen, overDesktop }
 
     private var picture: PictureView?
+    private var size = PictureView.panel
     private var macName = ""
     private var place = Place.small
     private var isOpen = false
@@ -62,9 +63,13 @@ final class PictureWindow: NSWindow, NSWindowDelegate {
 
     // MARK: Picture
 
-    func show(_ picture: PictureView, of macName: String) {
+    /// Again also when only the size changed.
+    func show(_ picture: PictureView, _ size: PixelSize, of macName: String) {
+        let isSame = picture === self.picture
         self.picture = picture
+        self.size = size
         self.macName = macName
+        if isSame { return logScale() }
         contentView = picture
         if bar != nil { startBar() }
         updatePointer()
@@ -247,7 +252,7 @@ final class PictureWindow: NSWindow, NSWindowDelegate {
     /// `1:1` only when no step scales: the packet, the drawable, the window, and the screen itself.
     private func logScale() {
         guard let picture else { return }
-        let packet = CGSize(width: PictureView.pixelWidth, height: PictureView.pixelHeight)
+        let packet = CGSize(width: size.width, height: size.height)
         let window = picture.convertToBacking(picture.bounds).size
         // In a scaled setting, macOS draws in other pixels than the panel has.
         let drawn = screen.flatMap { CGDisplayCopyDisplayMode($0.displayID) }
