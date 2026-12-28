@@ -13,6 +13,8 @@ if arguments.contains("--display-test") {
     runTest(within: 120) { await captureTest(size: size) }
 } else if arguments.contains("--brightness-test") {
     runTest(within: 75) { await brightnessTest() }
+} else if arguments.contains("--input-test") {
+    runTest(within: InputTest.longest) { await InputTest().run() }
 }
 
 setvbuf(stdout, nil, _IOLBF, 0)
