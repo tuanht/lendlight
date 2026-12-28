@@ -51,9 +51,17 @@ final class InputRouterTests: XCTestCase {
     /// The MacBook gets no key, and the iMac would never see the release.
     func testRepeatsOfAKeyHeldWhileSwitchingOverGoNowhere() {
         var r = controlling(held: [Self.a])
-        XCTAssertEqual(r.handle(.key(Self.a, isDown: true)), .swallow)
+        XCTAssertEqual(r.handle(.key(Self.a, isDown: true, isRepeat: true)), .swallow)
         XCTAssertEqual(r.handle(.key(Self.a, isDown: false)), .toMac)
         XCTAssertEqual(r.handle(.key(Self.a, isDown: true)), .toIMac)
+        XCTAssertEqual(r.handle(.key(Self.a, isDown: true, isRepeat: true)), .toIMac)
+    }
+
+    /// `begin` may just have missed the press.
+    func testARepeatWithoutAPressGoesNowhere() {
+        var r = controlling()
+        XCTAssertEqual(r.handle(.key(Self.a, isDown: true, isRepeat: true)), .swallow)
+        XCTAssertEqual(r.handle(.key(Self.a, isDown: false)), .toMac)
     }
 
     /// `begin` may just have missed it.
@@ -76,7 +84,7 @@ final class InputRouterTests: XCTestCase {
     func testRepeatsAfterSwitchingBackAreSwallowed() {
         var r = controlling()
         _ = r.handle(.key(Self.a, isDown: true)); _ = r.handle(.switchShortcut)
-        XCTAssertEqual(r.handle(.key(Self.a, isDown: true)), .swallow)
+        XCTAssertEqual(r.handle(.key(Self.a, isDown: true, isRepeat: true)), .swallow)
         XCTAssertEqual(r.handle(.key(Self.a, isDown: false)), .swallow)
         XCTAssertEqual(r.handle(.key(Self.a, isDown: false)), .toMac)
     }
@@ -105,7 +113,7 @@ final class InputRouterTests: XCTestCase {
         var r = controlling()
         _ = r.handle(.key(Self.a, isDown: true)); _ = r.handle(.button(0, isDown: true)); _ = r.handle(.switchShortcut)
         r.begin(held: [Self.a, Self.command], buttons: [0])
-        XCTAssertEqual(r.handle(.key(Self.a, isDown: true)), .swallow)
+        XCTAssertEqual(r.handle(.key(Self.a, isDown: true, isRepeat: true)), .swallow)
         XCTAssertEqual(r.handle(.key(Self.a, isDown: false)), .swallow)
         XCTAssertEqual(r.handle(.button(0, isDown: false)), .swallow)
         XCTAssertEqual(r.handle(.key(Self.command, isDown: false)), .toMac)
@@ -120,22 +128,142 @@ final class InputRouterTests: XCTestCase {
         XCTAssertEqual(r.handle(.key(Self.a, isDown: true)), .toIMac)
     }
 
+    /// Only a repeat belongs to the press before it, on either Mac.
+    func testANewPressForgetsAStaleOne() {
+        var r = controlling()
+        _ = r.handle(.key(Self.a, isDown: true)); _ = r.handle(.switchShortcut)
+        XCTAssertEqual(r.handle(.key(Self.a, isDown: true)), .toMac)
+        XCTAssertEqual(r.handle(.key(Self.a, isDown: false)), .toMac)
+
+        r = controlling(held: [Self.a])
+        XCTAssertEqual(r.handle(.key(Self.a, isDown: true)), .toIMac)
+        XCTAssertEqual(r.handle(.key(Self.a, isDown: false)), .toIMac)
+    }
+
+    // MARK: Left over
+
+    func testLeftOverUntilTheLastRelease() {
+        var r = controlling(held: [Self.command])
+        _ = r.handle(.key(Self.a, isDown: true)); _ = r.handle(.button(0, isDown: true))
+        XCTAssertFalse(r.hasLeftOverPresses, "nothing is left over while controlling")
+        r.lost()
+        XCTAssertTrue(r.hasLeftOverPresses)
+        _ = r.handle(.key(Self.a, isDown: false))
+        XCTAssertTrue(r.hasLeftOverPresses)
+        _ = r.handle(.button(0, isDown: false))
+        XCTAssertFalse(r.hasLeftOverPresses, "Command is the MacBook's own")
+
+        r = controlling()
+        _ = r.handle(.switchShortcut)
+        XCTAssertTrue(r.hasLeftOverPresses, "K")
+        _ = r.handle(.key(Self.k, isDown: false))
+        XCTAssertFalse(r.hasLeftOverPresses)
+    }
+
+    /// The tap stopped before the releases, and the user pressed the same keys again on the MacBook.
+    func testKeysPressedAgainAfterMissedEventsAreReleasedOnTheMacBook() {
+        let shortcut: [UInt32] = [0x0700E0, 0x0700E2, Self.command, Self.k]
+        for endsByShortcut in [true, false] {
+            var r = controlling()
+            for key in shortcut.dropLast() { XCTAssertEqual(r.handle(.key(key, isDown: true)), .toIMac) }
+            if endsByShortcut { XCTAssertEqual(r.handle(.switchShortcut), .end) } else { r.lost() }
+            r.eventsMissed()
+            XCTAssertFalse(r.hasLeftOverPresses)
+            r.begin(held: Set(shortcut), buttons: [])
+            for key in shortcut { XCTAssertEqual(r.handle(.key(key, isDown: false)), .toMac, "\(key)") }
+        }
+    }
+
+    func testMissedEventsEndControl() {
+        var r = controlling(held: [Self.command], buttons: [1])
+        _ = r.handle(.key(Self.a, isDown: true)); _ = r.handle(.button(0, isDown: true))
+        _ = r.handle(.scroll(phase: .began, momentum: .none))
+        r.eventsMissed()
+        XCTAssertFalse(r.isControlling)
+        XCTAssertFalse(r.hasLeftOverPresses)
+        XCTAssertFalse(r.hasLeftOverScroll)
+        XCTAssertTrue(r.endedDuringScroll, "the iMac still needs to hear of it")
+        for event in [.key(Self.a, isDown: true, isRepeat: true), .key(Self.a, isDown: false), .button(0, isDown: false),
+                      .scroll(phase: .none, momentum: .changed)] as [InputRouter.Captured] {
+            XCTAssertEqual(r.handle(event), .toMac, "\(event)")
+        }
+    }
+
+    func testMissedEventsForgetALeftOverScroll() {
+        var r = controlling()
+        _ = r.handle(.scroll(phase: .began, momentum: .none)); _ = r.handle(.switchShortcut)
+        XCTAssertTrue(r.hasLeftOverScroll)
+        r.eventsMissed()
+        XCTAssertFalse(r.hasLeftOverScroll)
+        XCTAssertTrue(r.endedDuringScroll)
+        r.begin(held: [], buttons: [])
+        XCTAssertEqual(r.handle(.scroll(phase: .none, momentum: .changed)), .toMac)
+    }
+
+    /// Fingers that are lifted can still give momentum, or nothing more. So only the scroll stays open.
+    func testALiftedScrollStaysLeftOverApartFromTheKeys() {
+        var r = controlling()
+        _ = r.handle(.scroll(phase: .began, momentum: .none)); _ = r.handle(.scroll(phase: .ended, momentum: .none))
+        r.lost()
+        XCTAssertTrue(r.hasLeftOverScroll)
+        XCTAssertFalse(r.hasLeftOverPresses)
+        XCTAssertEqual(r.handle(.scroll(phase: .none, momentum: .began)), .swallow)
+        XCTAssertTrue(r.hasLeftOverScroll)
+        XCTAssertEqual(r.handle(.scroll(phase: .none, momentum: .ended)), .swallow)
+        XCTAssertFalse(r.hasLeftOverScroll)
+    }
+
+    func testWhetherAScrollWasUnfinished() {
+        typealias Step = (GesturePhase, GesturePhase)
+        let cases: [([Step], Bool)] = [
+            ([], false), ([(.none, .none)], false), ([(.none, .changed)], false),
+            ([(.mayBegin, .none)], true), ([(.began, .none), (.changed, .none)], true),
+            ([(.began, .none), (.ended, .none)], false), ([(.began, .none), (.cancelled, .none)], false),
+            ([(.began, .none), (.ended, .none), (.none, .began)], true),
+            ([(.began, .none), (.ended, .none), (.none, .changed), (.none, .ended)], false),
+        ]
+        for (steps, isUnfinished) in cases {
+            for endsByShortcut in [true, false] {
+                var r = controlling()
+                for (phase, momentum) in steps { _ = r.handle(.scroll(phase: phase, momentum: momentum)) }
+                XCTAssertFalse(r.endedDuringScroll)
+                if endsByShortcut { _ = r.handle(.switchShortcut) } else { r.lost() }
+                XCTAssertEqual(r.endedDuringScroll, isUnfinished, "\(steps)")
+                r.lost()
+                XCTAssertEqual(r.endedDuringScroll, isUnfinished, "\(steps), lost again")
+                // The iMac got `cancelled`, so the same scroll doesn't count again.
+                r.begin(held: [], buttons: [])
+                r.lost()
+                XCTAssertFalse(r.endedDuringScroll, "\(steps)")
+            }
+        }
+    }
+
     // MARK: Switching
 
     /// Its press ended control, so neither Mac saw it.
     func testTheShortcutsOwnKeyIsSwallowed() {
         var r = controlling()
         XCTAssertEqual(r.handle(.switchShortcut), .end)
-        XCTAssertEqual(r.handle(.switchShortcut), .swallow, "still held")
-        XCTAssertEqual(r.handle(.key(Self.k, isDown: true)), .swallow)
+        XCTAssertEqual(r.handle(.key(Self.k, isDown: true, isRepeat: true)), .swallow)
         XCTAssertEqual(r.handle(.key(Self.k, isDown: false)), .swallow)
         XCTAssertEqual(r.handle(.key(Self.k, isDown: true)), .toMac)
         XCTAssertEqual(r.handle(.switchShortcut), .toMac)
     }
 
+    /// Its release was missed, and the shortcut must still work.
+    func testTheShortcutPressedAgainForgetsAStaleKey() {
+        var r = controlling()
+        _ = r.handle(.switchShortcut)
+        XCTAssertEqual(r.handle(.switchShortcut), .toMac)
+        XCTAssertEqual(r.handle(.key(Self.k, isDown: false)), .toMac)
+    }
+
     /// The MacBook saw K go down when it switched over.
     func testTheShortcutHeldSinceSwitchingOver() {
         var r = controlling(held: [Self.k, Self.command])
+        XCTAssertEqual(r.handle(.key(Self.k, isDown: true, isRepeat: true)), .swallow)
+        XCTAssertTrue(r.isControlling)
         XCTAssertEqual(r.handle(.switchShortcut), .end)
         XCTAssertEqual(r.handle(.key(Self.k, isDown: false)), .toMac)
     }

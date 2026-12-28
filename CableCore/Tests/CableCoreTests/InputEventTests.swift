@@ -128,7 +128,50 @@ final class InputEventTests: XCTestCase {
         XCTAssertEqual(ScreenEdge.bottom.opposite, .top)
     }
 
+    /// A key is what the user types, so it must not get into a log by accident.
+    func testNoTextShowsWhatWasTyped() {
+        struct Outer { let name = "outer", event: InputEvent, packet: InputPacket, both: [String: InputEvent?] }
+        let events: [(InputEvent, String)] = [
+            (.enter(edge: .top, position: 0.734), "enter"), (.move(dx: 734, dy: 734), "move"),
+            (.button(number: 73, isDown: true, clickCount: 73), "button"), (.scroll(Self.step), "scroll"),
+            (.key(usage: 734, isDown: true, isRepeat: true), "key"), (.releaseAll, "releaseAll"), (.alive, "alive"),
+            (.played(sequence: 734), "played"), (.pushedBack(position: 0.734), "pushedBack"), (.stopped, "stopped"),
+        ]
+        for (event, kind) in events {
+            let packet = InputPacket(sequence: 734, nanos: 734, event: event)
+            var held = HeldInput()
+            held.note(event)
+            XCTAssertEqual("\(event)", kind)
+            XCTAssertEqual("\(packet)", "InputPacket(\(kind))")
+            for text in texts(of: event) + texts(of: packet) + texts(of: Outer(event: event, packet: packet, both: ["a": event]))
+                + texts(of: [event]) + texts(of: held) + texts(of: Optional(packet) as Any) {
+                XCTAssertFalse(showsContent(text), text)
+            }
+        }
+        XCTAssertTrue(showsContent("\((734, 0.5))"))
+        var router = InputRouter()
+        router.begin(held: [734], buttons: [73])
+        for captured in [.key(735, isDown: true), .button(74, isDown: true)] as [InputRouter.Captured] {
+            _ = router.handle(captured)
+            for text in texts(of: captured) + texts(of: [captured]) { XCTAssertFalse(showsContent(text), text) }
+        }
+        for text in texts(of: router) { XCTAssertFalse(showsContent(text), text) }
+    }
+
     // MARK: Helpers
+
+    /// Whether one of the numbers in `testNoTextShowsWhatWasTyped` is there. As whole numbers, because Swift also prints
+    /// addresses.
+    private func showsContent(_ text: String) -> Bool {
+        text.contains(#/\b(73|74|734|735|12)\b/#)
+    }
+
+    /// Everything that Swift can make of a value for a log.
+    private func texts(of value: Any) -> [String] {
+        var dumped = ""
+        dump(value, to: &dumped)
+        return ["\(value)", String(describing: value), String(reflecting: value), dumped]
+    }
 
     private func decoded(_ event: InputEvent) throws -> InputEvent {
         try InputPacket(decoding: InputPacket(sequence: 1, nanos: 2, event: event).encoded()).event

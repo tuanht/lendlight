@@ -42,7 +42,8 @@ public enum ScreenEdge: UInt8, Sendable {
     }
 }
 
-/// What the two Macs tell each other while one controls the other. Never log a `key`: it is what the user types.
+/// What the two Macs tell each other while one controls the other. A text made from one names only its kind, because
+/// the keys are what the user types.
 public enum InputEvent: Equatable, Sendable {
     /// From the Mac: control begins. `edge` is the Mac's edge that the pointer went through, and `position` the place
     /// that `EdgeCrossing` gave.
@@ -62,6 +63,23 @@ public enum InputEvent: Equatable, Sendable {
     case pushedBack(position: Double)
     /// From the iMac: its user ended control.
     case stopped
+}
+
+extension InputEvent: WithoutContent {
+    var kind: String {
+        switch self {
+        case .enter: "enter"
+        case .move: "move"
+        case .button: "button"
+        case .scroll: "scroll"
+        case .key: "key"
+        case .releaseAll: "releaseAll"
+        case .alive: "alive"
+        case .played: "played"
+        case .pushedBack: "pushedBack"
+        case .stopped: "stopped"
+        }
+    }
 }
 
 /// What `SealedInput` seals: one event, with its number and the sender's time.
@@ -189,4 +207,8 @@ public struct InputPacket: Equatable, Sendable {
         }
         guard rest.isEmpty else { throw WireError.malformed }
     }
+}
+
+extension InputPacket: WithoutContent {
+    var kind: String { "InputPacket(\(event.kind))" }
 }

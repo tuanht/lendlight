@@ -3,9 +3,9 @@ import CryptoKit
 import XCTest
 
 final class SealedInputTests: XCTestCase {
-    private let toIMac = SymmetricKey(size: .bits256), toMac = SymmetricKey(size: .bits256)
-    private lazy var mac = SealedInput(sendKey: toIMac, receiveKey: toMac)
-    private lazy var iMac = SealedInput(sendKey: toMac, receiveKey: toIMac)
+    private static let toIMac = SymmetricKey(size: .bits256), toMac = SymmetricKey(size: .bits256)
+    private var mac = SealedInput(sendKey: SealedInputTests.toIMac, receiveKey: SealedInputTests.toMac)
+    private var iMac = SealedInput(sendKey: SealedInputTests.toMac, receiveKey: SealedInputTests.toIMac)
 
     private func packet(_ sequence: UInt32) -> InputPacket {
         InputPacket(sequence: sequence, nanos: 7, event: .key(usage: 0x070004, isDown: true, isRepeat: false))
@@ -57,7 +57,7 @@ final class SealedInputTests: XCTestCase {
     func testASealedPacketThatIsMalformedIsRefused() throws {
         assertRefused(try mac.seal(InputPacket(sequence: 1, nanos: 7, event: .move(dx: .nan, dy: 0))))
         // Still waiting for the first one.
-        var again = SealedInput(sendKey: toIMac, receiveKey: toMac)
+        var again = SealedInput(sendKey: Self.toIMac, receiveKey: Self.toMac)
         XCTAssertEqual(try iMac.open(again.seal(packet(1))), packet(1))
     }
 
@@ -73,19 +73,19 @@ final class SealedInputTests: XCTestCase {
         let sealed = try mac.seal(packet(2)), plain = packet(2).encoded()
         XCTAssertEqual(sealed.count, 12 + plain.count + 16)
         XCTAssertEqual([UInt8](sealed.prefix(12)), [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0])
-        XCTAssertEqual(try ChaChaPoly.open(ChaChaPoly.SealedBox(combined: sealed), using: toIMac), plain)
+        XCTAssertEqual(try ChaChaPoly.open(ChaChaPoly.SealedBox(combined: sealed), using: Self.toIMac), plain)
     }
 
     /// Starting again at 0 would use a nonce twice.
     func testTheCounterEndsAtItsLimit() throws {
-        mac = SealedInput(sendKey: toIMac, receiveKey: toMac, sendCounter: .max - 1, receiveCounter: 0)
-        iMac = SealedInput(sendKey: toMac, receiveKey: toIMac, sendCounter: 0, receiveCounter: .max - 1)
+        mac = SealedInput(sendKey: Self.toIMac, receiveKey: Self.toMac, sendCounter: .max - 1, receiveCounter: 0)
+        iMac = SealedInput(sendKey: Self.toMac, receiveKey: Self.toIMac, sendCounter: 0, receiveCounter: .max - 1)
         XCTAssertEqual(try iMac.open(mac.seal(packet(1))), packet(1))
         let last = try mac.seal(packet(2))
         XCTAssertEqual(try iMac.open(last), packet(2))
         for _ in 0 ..< 2 { XCTAssertThrowsError(try mac.seal(packet(3))) }
         assertRefused(last)
-        var fresh = SealedInput(sendKey: toIMac, receiveKey: toMac)
+        var fresh = SealedInput(sendKey: Self.toIMac, receiveKey: Self.toMac)
         assertRefused(try fresh.seal(packet(3)))
     }
 

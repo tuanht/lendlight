@@ -3,9 +3,9 @@ import Foundation
 
 /// Encrypts the packets of one connection in both directions, with a counter as nonce.
 ///
-/// Make exactly one for the `SessionKeys` of a connection, keep it until the connection ends, and never copy it. A second
-/// one would start again at 0 and use a nonce twice with the same key, which gives away what was typed.
-public struct SealedInput: Sendable {
+/// Make exactly one for the `SessionKeys` of a connection, and keep it until the connection ends. A second one would start
+/// again at 0 and use a nonce twice with the same key, which gives away what was typed. That is why it can't be copied.
+public struct SealedInput: ~Copyable, Sendable {
     private static let nonceSize = 12, tagSize = 16
 
     private let sendKey, receiveKey: SymmetricKey
