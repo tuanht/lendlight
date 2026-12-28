@@ -83,10 +83,7 @@ final class StreamReceiver {
                 self?.follow(.tick)
                 self?.update()
             }
-            // A crash can have left keys pressed. Without a Mac that may control this iMac, there can be none.
-            if credentials.trusted.all.contains(where: { credentials.trusted.mayControl($0.publicKey) == true }) {
-                usePlayer()?.releaseLeftovers()
-            }
+            if InputPlayer.wasCutOff { usePlayer()?.releaseLeftovers() }
             startBrightness()
         }
     }
@@ -546,7 +543,10 @@ private final class ReceiverSession {
         guard packet.event.isFrom(.sender) else { throw WireError.malformed }
         // What the Mac sent before it heard of another answer is for nobody.
         guard readiness == .ready else { return }
-        receiver?.usePlayer()?.play(packet, at: time)
+        guard receiver?.usePlayer()?.play(packet, at: time) != false else {
+            log("the Mac sends input faster than it can be played")
+            throw WireError.malformed
+        }
     }
 
     private func send(_ event: InputEvent, _ nanos: UInt64) {

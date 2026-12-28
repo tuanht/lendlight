@@ -495,7 +495,7 @@ The packet has at most 256 bytes:
 - **Gesture:** 0 magnify, 1 rotate, 2 smart magnify, 3 swipe sideways, 4 swipe up or down, 5 spread. No sender uses it yet.
 
 A packet that breaks a rule, or comes from the wrong side, closes the connection. So does an `input` message before the first `ready`
-of the connection.
+of the connection. A receiver may also close it when thousands of packets wait to be played. This one does at 2000.
 
 ### Control
 

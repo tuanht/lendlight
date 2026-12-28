@@ -1,6 +1,7 @@
 import AppKit
 import CableCore
 import IOKit.pwr_mgt
+import os
 
 /// The calls to macOS that `InputPlayer` needs, so that a test can stand in for them.
 struct PlayerSystem {
@@ -14,6 +15,8 @@ struct PlayerSystem {
     var post: (CGEvent) -> Void
     /// Somebody uses this iMac. Also wakes its screen.
     var declareUse: () -> Void
+    /// Saves whether a Mac is in control, for the next start of the app. See `InputPlayer.wasCutOff`.
+    var saveControl: (Bool) -> Void
 }
 
 extension PlayerSystem {
@@ -33,7 +36,8 @@ extension PlayerSystem {
             post: { $0.post(tap: .cghidEventTap) },
             declareUse: {
                 IOPMAssertionDeclareUserActivity("A Mac controls this iMac" as CFString, kIOPMUserActiveLocal, &use)
-            })
+            },
+            saveControl: { InputPlayer.wasCutOff = $0 })
     }
 }
 
@@ -42,6 +46,20 @@ extension PlayerSystem {
 final class InputPlayer: @unchecked Sendable {
     /// It is a state of the iMac's own keyboard and no key that could be stuck.
     private static let capsLock: UInt16 = 57
+    /// The Mac waits for no answer that long, so this many packets come only from something that isn't Lendlight.
+    private static let mostWaiting = 2000
+
+    /// The app ended while a Mac was in control, so keys and buttons can still be down for macOS.
+    static var wasCutOff: Bool {
+        get { UserDefaults.standard.bool(forKey: "isControlled") }
+        set {
+            if newValue {
+                UserDefaults.standard.set(true, forKey: "isControlled")
+            } else {
+                UserDefaults.standard.removeObject(forKey: "isControlled")
+            }
+        }
+    }
 
     private let system: PlayerSystem
     private let recorder: InputRecorder?
@@ -49,6 +67,8 @@ final class InputPlayer: @unchecked Sendable {
 
     /// macOS may take a while for some calls, and the next event must not wait for them.
     private let queue = DispatchQueue(label: "dev.lendlight.receiver.input.use")
+    /// How many packets `thread` still has to play.
+    private let waiting = OSAllocatedUnfairLock(initialState: 0)
 
     // Only used on `thread`.
     private var playback = InputPlayback()
@@ -90,9 +110,16 @@ final class InputPlayer: @unchecked Sendable {
         }
     }
 
-    /// `time` is when the packet arrived.
-    func play(_ packet: InputPacket, at time: UInt64) {
+    /// `time` is when the packet arrived. Returns false when too many wait already. Then close the connection.
+    func play(_ packet: InputPacket, at time: UInt64) -> Bool {
+        let hasRoom = waiting.withLock { count in
+            guard count < Self.mostWaiting else { return false }
+            count += 1
+            return true
+        }
+        guard hasRoom else { return false }
         thread.perform { [self] in
+            waiting.withLock { $0 -= 1 }
             // It was on its way when control ended.
             guard answer != nil else { return }
             if case .enter = packet.event { useScreens() }
@@ -105,9 +132,10 @@ final class InputPlayer: @unchecked Sendable {
                              arrived: time, posted: posted)
             update()
         }
+        return true
     }
 
-    /// Lets go of every key and button that macOS reports as down, because a crash of this app can have left them pressed.
+    /// Lets go of every key and button that macOS reports as down. Call it after a start with `wasCutOff`.
     func releaseLeftovers() {
         thread.perform { [self] in
             guard system.isAllowed() else { return }
@@ -118,6 +146,7 @@ final class InputPlayer: @unchecked Sendable {
                 guard let button = CGMouseButton(rawValue: UInt32(number)), system.isButtonDown(button) else { continue }
                 post(Played(.button(number, isDown: false, clickCount: 1, at: pointer), flags: 0))
             }
+            queue.async { self.system.saveControl(false) }
         }
     }
 
@@ -148,7 +177,9 @@ final class InputPlayer: @unchecked Sendable {
 
     /// Keeps the timer and macOS's full speed only while a Mac is in control.
     private func update() {
-        guard playback.isControlled != (timer != nil) else { return }
+        let isControlled = playback.isControlled
+        guard isControlled != (timer != nil) else { return }
+        queue.async { self.system.saveControl(isControlled) }
         if playback.isControlled {
             activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .latencyCritical],
                                                              reason: "A Mac controls this iMac")
