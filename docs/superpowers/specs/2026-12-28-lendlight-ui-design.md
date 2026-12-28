@@ -281,7 +281,7 @@ The picture's space has no menu bar, so the iMac's own mouse and keyboard need a
 - Moving the iMac's own mouse by more than 20 points within half a second, or pressing Escape on its own keyboard, shows this bar at the top center, and the iMac's pointer. Both hide 3 seconds after the last movement.
 - The bar belongs to the picture's space. Moving the mouse in another space doesn't show it, and it hides when you leave.
 - The button does the same as **Disconnect display** on the Mac, so the Mac doesn't reconnect by itself.
-- Control-Option-Command-D, from Task 6, does the same at any time. So does leaving full screen by hand, with Control-Command-F for example. Escape only shows the bar.
+- Control-Option-Command-D, from Task 6, does the same while the picture is in front. So does leaving full screen by hand, with Control-Command-F for example. Escape only shows the bar.
 - The bar is a window above the picture, so it never changes the picture itself, and `--verify` isn't affected.
 
 ## Approval windows (on the iMac)

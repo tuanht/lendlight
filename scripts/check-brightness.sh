@@ -1,6 +1,7 @@
 #!/bin/sh
 # Fails if the code reaches the screen's brightness anywhere but in the two places meant for it.
-# It reads text only, so it also counts comments, and a renamed or indirect call can get past it.
+# It reads text only, so it also counts comments. It can't follow the code: a wrapper around a setter in
+# BrightnessControl.swift, a type alias, another name for a function, or a name built from parts gets past it.
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -26,6 +27,23 @@ only "DisplayServices outside Shared/PanelBrightness.swift" \
 # The one file that may change the iMac's level or its automatic brightness.
 only "A brightness setter outside Receiver/BrightnessControl.swift" \
     'PanelBrightness[[:space:]]*\.[[:space:]]*(setLevel|setAutomatic)' Receiver/BrightnessControl.swift
+# Ways to reach a setter that the rule above would not see.
+only "PanelBrightness.self" \
+    'PanelBrightness[[:space:]]*\.[[:space:]]*self([^[:alnum:]_]|$)'
+only "An extension of PanelBrightness outside its file" \
+    'extension[[:space:]]+PanelBrightness' Shared/PanelBrightness.swift
+# A setter call split over two lines.
+split=$(find $folders -type f -name '*.swift' -exec awk '
+    FNR == 1 { named = 0 }
+    named && /^[[:space:]]*[.]?[[:space:]]*(setLevel|setAutomatic)/ && FILENAME != "Receiver/BrightnessControl.swift" {
+        print FILENAME ":" FNR ":" $0
+    }
+    { named = /PanelBrightness[[:space:]]*[.]?[[:space:]]*$/ }
+' {} +)
+if [ -n "$split" ]; then
+    printf 'A brightness setter outside Receiver/BrightnessControl.swift:\n%s\n' "$split" >&2
+    failed=1
+fi
 # Other ways to set a level. Lendlight never uses them.
 only "A forbidden brightness function" \
     'IODisplaySetFloatParameter|CoreDisplay_Display_SetUserBrightness'

@@ -2,7 +2,7 @@
 
 Use an iMac 5K as a sharp display for another Mac, over one Thunderbolt cable.
 
-Lendlight is two small apps. **Lendlight** runs on the Mac that sends the picture. **Lendlight Display** runs on the iMac. The picture is sent without video encoding.
+Lendlight is two small apps. **Lendlight** runs on the Mac that sends the picture. **Lendlight Display** runs on the iMac. Both live in the menu bar. The picture is sent without video encoding.
 
 ## Status
 
@@ -66,6 +66,8 @@ To update, quit both apps and run the same steps. Update the iMac first.
 
 After that, the two connect by themselves over the cable. They never use Wi-Fi. **Open at login** is turned on in both apps with the first approval.
 
+After **Disconnect display**, the picture stays off. Plugging in the cable or restarting doesn't bring it back. Click **Connect display** on the Mac. Or, on the iMac, choose **Show** (your Mac's name)**'s screen** in the menu, or click **Show its screen** in Lendlight Display's window.
+
 If the Mac says there is no cable connection, check **Thunderbolt Bridge** in **System Settings > Network**.
 
 ## Permissions
@@ -78,7 +80,7 @@ If the Mac says there is no cable connection, check **Thunderbolt Bridge** in **
 | iMac | **Accessibility** | Sharing the keyboard and trackpad only |
 
 - macOS may ask about Screen Recording again about once a month.
-- From macOS 27.3, Apple lists Accessibility under **System & App Protection Override** and warns much more strongly. Choose Lendlight there, then **Bypass System Protections**. This has not been tried, because the author's MacBook is on an earlier version.
+- From macOS 27.3, Apple lists Accessibility under **System & App Protection Override** and warns much more strongly. Choose Lendlight there, then **Bypass System Protections**. That lets an app see and change what you type and click. Lendlight uses it only for the brightness keys and for controlling the iMac. This has not been tried, because the author's MacBook is on an earlier version.
 
 ## Display sizes
 
@@ -101,7 +103,7 @@ Speed and GPU use at the other four sizes are not measured. Extra battery use is
 
 ## Leaving the picture on the iMac
 
-Move the iMac's own mouse quickly, or press Escape on its keyboard. A bar appears with **Disconnect display**. Control-Option-Command-D does the same at any time.
+Move the iMac's own mouse quickly, or press Escape on its keyboard. A bar appears with **Disconnect display**. Control-Option-Command-D does the same while the picture is in front.
 
 ## Brightness
 
@@ -121,12 +123,14 @@ Not yet tried on real Macs. This is how it is meant to work. It is off by defaul
 First, turn off Universal Control, because both watch the screen edge. On each Mac, open **System Settings > Displays > Advanced** and turn off "Allow your pointer and keyboard to move between any nearby Mac or iPad".
 
 1. On the Mac, turn on **Share keyboard and trackpad** in Lendlight's window.
-2. Click **Disconnect display**.
-3. On the iMac, click **Allow**, and allow Lendlight Display under **Accessibility**. This is a second question, separate from the display one.
+2. On the Mac, allow Lendlight under **Accessibility**.
+3. Click **Disconnect display**.
+4. On the iMac, click **Allow**, and allow Lendlight Display under **Accessibility**. This is a second question, separate from the display one.
 
 - **To the iMac:** push the pointer through the edge where the iMac's picture was, choose **Control iMac** in the menu, or press Control-Option-Command-K.
 - **Back:** push through the opposite edge, or press Control-Option-Command-K. You can also pull the cable.
-- **Stop it from the iMac:** choose **Stop {name} controlling this iMac** in its menu.
+- **Mac mini with no other screen:** there is no edge to push through. Control-Option-Command-K connects the display again.
+- **Stop it from the iMac:** while the Mac controls it, the iMac's menu has **Stop** (your Mac's name) **controlling this iMac**. At any time, you can turn off **Allow it to control this iMac** in Lendlight Display's window.
 
 An allowed Mac can type and click in every app on the iMac. Keys and movements are encrypted on the cable. The picture is not.
 
