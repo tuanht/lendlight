@@ -49,14 +49,30 @@ final class DiscoveryTests: XCTestCase {
         let old = Entry(name: "old", id: "a", isReady: false), live = Entry(name: "live", id: "a", isReady: true)
         let second = Entry(name: "second", id: "a", isReady: true), other = Entry(name: "other", id: "b", isReady: false)
         var order = EntryOrder<Entry>()
-        func names(_ entries: [Entry]) -> [String] { order.chosen(entries, id: \.id, isReady: \.isReady).map(\.name) }
+        func names(_ entries: [Entry]) -> [String] { order.chosen([entries], name: \.name, id: \.id, isReady: \.isReady).map(\.name) }
         // Bonjour gives them in any order.
         XCTAssertEqual(names([old, live, other]), ["live", "other"])
-        XCTAssertEqual(names([other, live, old]), ["other", "live"])
+        XCTAssertEqual(names([other, live, old]), ["live", "other"])
         XCTAssertEqual(names([old]), ["old"])
         order.failed(live)
         XCTAssertEqual(names([old, live]), ["live"], "a busy one is never tried, so it must not hide this one")
         XCTAssertEqual(names([live, second]), ["second"])
+    }
+
+    func testTheFirstCableWinsInAnyOrderOfItsEntries() {
+        struct Entry: Hashable { let cable, name, id: String }
+        let bridge = ["b", "c", "a"].map { Entry(cable: "bridge0", name: $0, id: $0) }
+        let ethernet = ["c", "a", "b"].map { Entry(cable: "en5", name: $0, id: $0) }
+        var order = EntryOrder<Entry>()
+        func chosen(_ cables: [[Entry]]) -> [String] {
+            order.chosen(cables, name: \.name, id: \.id) { _ in true }.map { "\($0.cable) \($0.name)" }
+        }
+        for _ in 0 ..< 50 {
+            XCTAssertEqual(chosen([bridge.shuffled(), ethernet.shuffled()]), ["bridge0 a", "bridge0 b", "bridge0 c"])
+        }
+        XCTAssertEqual(chosen([ethernet, bridge]), ["en5 a", "en5 b", "en5 c"])
+        order.failed(bridge[2])
+        XCTAssertEqual(chosen([bridge, ethernet]), ["bridge0 b", "bridge0 c", "en5 a"], "only what failed uses the other cable")
     }
 
     func testAProblemStaysUntilReady() {

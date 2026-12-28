@@ -96,9 +96,12 @@ public struct EntryOrder<Entry: Hashable> {
     }
 
     /// At most one entry for each `id`. A ready one goes before a busy one, because only ready ones are tried,
-    /// and so an outdated busy one would never fail. Then the one counts that failed longest ago.
-    public func chosen<ID: Hashable>(_ entries: [Entry], id: (Entry) -> ID, isReady: (Entry) -> Bool) -> [Entry] {
-        let sorted = sorted(entries)
+    /// and so an outdated busy one would never fail. Then the one counts that failed longest ago,
+    /// and then the first cable. `cables` has the entries of each cable, the fastest one first.
+    public func chosen<ID: Hashable>(_ cables: [[Entry]], name: (Entry) -> String, id: (Entry) -> ID,
+                                     isReady: (Entry) -> Bool) -> [Entry] {
+        // Bonjour gives the entries of a cable in any order, which must not change the choice.
+        let sorted = sorted(cables.flatMap { $0.sorted { name($0) < name($1) } })
         let ready = Set(sorted.filter(isReady).map(id))
         var taken: Set<ID> = []
         return sorted.filter { (isReady($0) || !ready.contains(id($0))) && taken.insert(id($0)).inserted }

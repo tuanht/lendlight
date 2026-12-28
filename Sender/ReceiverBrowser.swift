@@ -153,7 +153,11 @@ final class ReceiverBrowser: @unchecked Sendable {
             var found: [Entry: FoundReceiver] = [:]
             for search in searches.values { found.merge(search.results) { first, _ in first } }
             order.keep(Set(found.keys))
-            receivers = order.chosen(Array(found.keys)) { found[$0]!.id } isReady: {
+            receivers = order.chosen(cables.map { cable in searches[cable.name].map { Array($0.results.keys) } ?? [] }) {
+                "\($0.endpoint)"
+            } id: {
+                found[$0]!.id
+            } isReady: {
                 found[$0]!.state == Announcement.State.ready.rawValue
             }.map { found[$0]! }
             if let connectionProblem, found[connectionProblem.entry] == nil { self.connectionProblem = nil }
