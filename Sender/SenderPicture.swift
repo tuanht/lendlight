@@ -17,6 +17,8 @@ final class SenderPicture: @unchecked Sendable {
     private static let sizesKey = "displaySizes"
     /// By then, `watcher` has long given in to whatever size macOS shows.
     private static let sizePatience: TimeInterval = 8
+    /// How long macOS may say nothing at all after the start of a capture.
+    private static let capturePatience: TimeInterval = 8
 
     /// The picture ended by itself, and the iMac shows its own desktop. Set it before the first call.
     var onProblem: ((Problem) -> Void)?
@@ -44,7 +46,7 @@ final class SenderPicture: @unchecked Sendable {
     /// What `channel` was told. There is no `stream` while the display sleeps, although the picture is on.
     private var news = PictureNews()
     private var patience = PicturePatience()
-    /// Another try, or another look at a failure.
+    /// Another try, another look at a failure, or the look whether the capture of `stream` has begun.
     private var retry: DispatchWorkItem?
     /// Logged since the last start, sleep or wake. A try can fail many times.
     private var reported: Set<String> = []
@@ -211,16 +213,34 @@ final class SenderPicture: @unchecked Sendable {
         }
         stream.onFirstFrame = { [weak self, weak stream] in
             let time = Self.seconds
-            self?.queue.async { if let self, let stream, stream === self.stream { self.patience.showed(at: time) } }
+            self?.queue.async {
+                guard let self, let stream, stream === self.stream else { return }
+                self.cancelRetry()
+                self.patience.showed(at: time)
+            }
         }
         self.stream = stream
         stream.start()
+        checkLater(stream, on: channel)
     }
+
+    /// macOS can hang without an error, and the iMac would wait for its picture for ever.
+    private func checkLater(_ stream: StreamSender, on channel: SenderChannel) {
+        later(Self.capturePatience) {
+            // A still display may bring no frame for as long as it likes.
+            guard stream === $0.stream, !stream.isCaptureAlive else { return }
+            // Neither does one that sleeps, perhaps without a report yet.
+            if $0.displaySleeps { return $0.checkLater(stream, on: channel) }
+            $0.report("macOS says nothing about the display since the start of the capture")
+            $0.failed(on: channel)
+        }
+    }
+
+    private var displaySleeps: Bool { CGDisplayIsAsleep(display?.displayID ?? CGMainDisplayID()) != 0 }
 
     private func failed(on channel: SenderChannel, hasWaited: Bool = false) {
         guard !channel.hasEnded else { return }
-        let sleeps = CGDisplayIsAsleep(display?.displayID ?? CGMainDisplayID()) != 0
-        let answer = patience.failed(at: Self.seconds, displaySleeps: sleeps, hasWaited: hasWaited)
+        let answer = patience.failed(at: Self.seconds, displaySleeps: displaySleeps, hasWaited: hasWaited)
         if answer == .giveUp {
             hide(on: channel)
             onProblem?(.failed)
@@ -281,6 +301,8 @@ final class SenderPicture: @unchecked Sendable {
             hide(on: channel)
             onProblem?(.stoppedByUser)
         } else {
+            // As after a change of the size, which can fail once as well. The next capture starts in full color.
+            if case ScreenCapture.Failure.formatRefused = error { patience.displayChanged(at: Self.seconds) }
             failed(on: channel)
         }
     }

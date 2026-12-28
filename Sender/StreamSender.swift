@@ -28,6 +28,8 @@ final class StreamSender: @unchecked Sendable {
     private static let patience: UInt64 = 5_000_000_000
     /// How often to ask for tiles to repair, because a still screen brings no frame that would do it.
     private static let repairInterval = DispatchTimeInterval.milliseconds(50)
+    /// macOS needs much less to end a capture. Whoever calls `stop` can do nothing else meanwhile.
+    private static let stopPatience: TimeInterval = 3
     /// A frame goes out in parts of so many tiles, so that the cable and the receiver work on the first
     /// ones while the next ones are still compared and encoded.
     private static let partTiles = 240
@@ -43,6 +45,7 @@ final class StreamSender: @unchecked Sendable {
     private let firstSize: ShownSize
     private let options: Options
     private let isStopped = OSAllocatedUnfairLock(initialState: false)
+    private let hasSample = OSAllocatedUnfairLock(initialState: false)
 
     private struct Inbox {
         var newest: CapturedFrame?
@@ -110,6 +113,7 @@ final class StreamSender: @unchecked Sendable {
             guard let self else { return }
             self.queue.async { self.confirmed(number, at: time) }
         }
+        capture.onSample = { [hasSample] _, _ in hasSample.withLock { $0 = true } }
         capture.onFrame = { [weak self] in self?.take($0) }
         capture.onStop = { [weak self] in self?.captureEnded($0) }
         Task {
@@ -138,17 +142,26 @@ final class StreamSender: @unchecked Sendable {
         }
     }
 
-    /// Returns when the capture has stopped. No frame goes out after that. Call it once, and not on the main thread.
+    /// Whether macOS has said anything about the display since `start`. It does so all the time, also when there is no frame,
+    /// because the display is still for example.
+    var isCaptureAlive: Bool { hasSample.withLock { $0 } }
+
+    /// Returns when the capture has stopped, or after 3 seconds if macOS hangs. No frame goes out after that in either case.
+    /// Call it once, and not on the main thread.
     func stop() {
         isStopped.withLock { $0 = true }
         channel.setOnAck(nil)
         statisticsTimer?.cancel()
-        let stopped = DispatchSemaphore(value: 0)
+        let stopped = DispatchSemaphore(value: 0), start = Self.seconds
         Task {
             await capture.stop()
             stopped.signal()
+            let time = Self.seconds - start
+            if time >= Self.stopPatience { log(String(format: "the capture that hung ended after %.0f seconds", time)) }
         }
-        stopped.wait()
+        if stopped.wait(timeout: .now() + Self.stopPatience) == .timedOut {
+            log("macOS has not ended the capture after 3 seconds, so the next one may run beside it")
+        }
         queue.sync {
             current = nil
             repairTimer?.cancel()
@@ -384,9 +397,7 @@ final class StreamSender: @unchecked Sendable {
             } catch {
                 // The same can be the reason here, and macOS reports it separately, perhaps a little later.
                 try? await Task.sleep(for: .seconds(1))
-                if !hasEnded {
-                    size == nil ? channel.end("macOS did not change the format: \(error)") : captureEnded(error)
-                }
+                if !hasEnded { captureEnded(error) }
             }
             queue.async { [self] in
                 isChangingCapture = false

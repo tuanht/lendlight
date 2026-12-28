@@ -56,6 +56,8 @@ final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate {
         case alreadyStarted
         /// The capture was stopped, or macOS ended it, before `start` was done.
         case stopped
+        /// The capture goes on in the old one.
+        case formatRefused(Error)
     }
 
     // Set these before `start`. All are called on `queue`, one call at a time and in order.
@@ -63,7 +65,7 @@ final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     var onFrame: ((CapturedFrame) -> Void)?
     /// macOS ended the capture.
     var onStop: ((Error) -> Void)?
-    /// Every sample with its status, before `onFrame`. For tests.
+    /// Every sample with its status, before `onFrame`.
     var onSample: ((CMSampleBuffer, SCFrameStatus) -> Void)?
 
     private let displayID: CGDirectDisplayID
@@ -155,7 +157,7 @@ final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     /// Every start begins with `.bgr24`. Wait for one change, also of the size, before asking for the next.
     func setFormat(_ format: PixelFormat) async throws {
         let (_, stream, configuration) = try change { $0.format = format }
-        try await stream.updateConfiguration(configuration)
+        do { try await stream.updateConfiguration(configuration) } catch { throw Failure.formatRefused(error) }
     }
 
     /// Follows the display to another size, as in `start`. Frames of the old size are dropped from now on, and the next one
