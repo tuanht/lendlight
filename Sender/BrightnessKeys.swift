@@ -116,8 +116,9 @@ final class BrightnessKeys {
     /// Whether macOS gets the event.
     private func passes(_ event: CGEvent, _ type: CGEventType) -> Bool {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-            // Turning it on without the permission can stop all input.
-            checkPermission()
+            // Turning it on without the permission can stop all input. Later, because this can also remove the tap that is
+            // still calling.
+            DispatchQueue.main.async { self.checkPermission() }
             return true
         }
         guard let (press, code) = press(event, type) else { return true }
