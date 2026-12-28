@@ -1,4 +1,5 @@
 import AppKit
+import CableCore
 import SwiftUI
 
 /// The one window of the app. The Dock icon and the app's menu bar show only while it is open.
@@ -91,7 +92,7 @@ private struct FittingLayout: Layout {
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let ideal = subviews.first?.sizeThatFits(ProposedViewSize(width: width, height: nil)).height ?? 0
-        return CGSize(width: width, height: min(ideal, maxHeight))
+        return CGSize(width: width, height: WindowHeight.fitting(ideal, atMost: maxHeight))
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
