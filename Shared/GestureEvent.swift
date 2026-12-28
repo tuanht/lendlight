@@ -1,3 +1,5 @@
+// The fields of a pinch, and how private functions are looked up, are as in GlassPad's Sources/TrackpadEngine.swift
+// (commit 49536238a2dcb0334d0dfc8c3a8bbfbad4d5136e, MIT License, Copyright (c) 2026 Tsang (ok123zxx)). Written anew for Lendlight.
 import CableCore
 import CoreGraphics
 import Foundation
