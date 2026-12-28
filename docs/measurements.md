@@ -100,3 +100,12 @@ Full-screen scrolling, every tile changes, by the number of frames under way:
 - **The slow stage is uploading on the iMac,** 14 to 20 ms per whole picture. Decoding takes about 9.5 ms, waiting for the screen about 20 ms, encoding on the MacBook 13 to 14 ms.
 - **Partial scrolling,** 900 x 700 points: 50 to 51 fps, 30 to 39 ms, with `--verify` on.
 - **The targets of 55 fps and 30 ms are not met yet.** Task 7 works on them.
+
+Tuan's test on both Macs, December 28, 2026:
+
+| Check | Result |
+|---|---|
+| 2560 x 1440, sharpness | Good |
+| Sizes picked in System Settings while the picture shows | All good, except that 2048 x 1152 is a bit blurry. The same size as the iMac's own setting is sharp. macOS enlarges the picture on the MacBook for now. Task 14 changes that |
+| Control-Option-Command-D on the iMac's keyboard | The picture closes and stays closed |
+| Cable unplugged and plugged in | The picture comes back by itself |
