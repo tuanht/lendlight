@@ -80,6 +80,51 @@ final class SentPictureTests: XCTestCase {
         XCTAssertEqual(sent.changed(in: picture.full, candidates: all), [])
     }
 
+    /// Tile 1 was copied before it changed. Going back to that old picture must not make it look unchanged.
+    func testSkippedTilesCountAsChangedNextTime() {
+        let old = Picture(seed: 1), new = Picture(seed: 2), sent = SentPicture(grid: grid)
+        _ = sent.changed(in: old.full, candidates: all)
+        XCTAssertEqual(sent.changed(in: new.full, candidates: [0, 1, 2], comparing: [0]), [0, 1, 2])
+        XCTAssertEqual(sent.changed(in: old.full, candidates: all), [0, 1, 2])
+        XCTAssertEqual(sent.changed(in: old.full, candidates: all), [], "compares again")
+    }
+
+    func testComparedTilesAreStillDroppedWhileOthersAreSkipped() {
+        let picture = Picture(), sent = SentPicture(grid: grid)
+        _ = sent.changed(in: picture.reduced, candidates: all)
+        XCTAssertEqual(sent.changed(in: picture.reduced, candidates: all, comparing: [0, 3]), [1, 2, 4, 5])
+        XCTAssertEqual(sent.changed(in: picture.reduced, candidates: all), [1, 2, 4, 5])
+    }
+
+    /// Plays motion, calm and format changes, and keeps what the other side would have. It has to be the
+    /// current picture after each frame, whichever tiles are compared.
+    func testNoChangeIsEverLost() {
+        var random = SeededGenerator(state: 5)
+        let pictures = [Picture(seed: 1), Picture(seed: 2), Picture(seed: 3)], sent = SentPicture(grid: grid)
+        var shown = Array(repeating: 0, count: grid.count), received = shown.map { _ in (picture: -1, isFull: true) }
+        var skipped = 0, dropped = 0
+        for frame in 0 ..< 3000 {
+            let isFull = frame / 50 % 2 == 0, isMoving = frame / 20 % 2 == 0
+            let isNewFormat = frame % 50 == 0
+            for tile in all where isMoving || Int.random(in: 0 ..< 4, using: &random) == 0 {
+                shown[tile] = Int.random(in: 0 ..< 3, using: &random)
+            }
+            // Every tile is a candidate, but each comes from its own picture, so ask for them picture by picture.
+            for (i, picture) in pictures.enumerated() {
+                let tiles = all.filteredIndexSet { shown[$0] == i }
+                let compared = isMoving && !isNewFormat ? tiles.filteredIndexSet { $0 % 3 == 0 } : tiles
+                skipped += tiles.count - compared.count
+                let changed = sent.changed(in: isFull ? picture.full : picture.reduced, candidates: tiles, comparing: compared)
+                dropped += tiles.count - changed.count
+                for tile in changed { received[tile] = (i, isFull) }
+            }
+            XCTAssertEqual(received.map(\.picture), shown, "frame \(frame)")
+            XCTAssert(received.allSatisfy { $0.isFull == isFull })
+        }
+        XCTAssertGreaterThan(skipped, 1000)
+        XCTAssertGreaterThan(dropped, 1000)
+    }
+
     /// The hash covers each tile in the format it was last sent in, from the picture it was sent from.
     func testHashOfMixedFormats() {
         let picture = Picture(), sent = SentPicture(grid: grid)

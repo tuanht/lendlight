@@ -7,6 +7,7 @@ public final class SentPicture {
     private let bgraStride: Int, cbcrStride: Int
     // One place per format, because a tile in the other format can come from an older picture.
     private let bgra, y, cbcr: UnsafeMutableRawPointer
+    /// The format of each tile's copy, or nil when it is not what was last sent.
     private var formats: [PixelFormat?]
 
     public init(grid: TileGrid) {
@@ -26,7 +27,17 @@ public final class SentPicture {
 
     /// Returns those of `candidates` that differ from what was sent, and takes them over as sent.
     /// A tile last sent in the other format always counts as changed.
-    public func changed(in pixels: PicturePixels, candidates: IndexSet) -> IndexSet {
+    ///
+    /// Candidates that are not in `comparing` count as changed too, without a look at them. They are not
+    /// copied, so they also count as changed the next time.
+    public func changed(in pixels: PicturePixels, candidates: IndexSet, comparing: IndexSet? = nil) -> IndexSet {
+        let compared = comparing.map(candidates.intersection) ?? candidates
+        let skipped = candidates.subtracting(compared)
+        for tile in skipped { formats[tile] = nil }
+        return compare(compared, with: pixels).union(skipped)
+    }
+
+    private func compare(_ candidates: IndexSet, with pixels: PicturePixels) -> IndexSet {
         let tiles = Array(candidates)
         let isChanged = [Bool](unsafeUninitializedCapacity: tiles.count) { buffer, count in
             // Each thread writes only its own places.
@@ -45,7 +56,7 @@ public final class SentPicture {
     }
 
     /// What the receiver should have. Tiles come from `current` where it has their format, so that a
-    /// change that was missed shows up, and otherwise from the copy.
+    /// change that was missed shows up, and otherwise from the copy. Only when no tile was ever skipped.
     public func hash(current: PicturePixels) -> Data {
         PictureChecksum.hash(grid: grid) { tile in
             guard let format = formats[tile], format != current.format else { return current }

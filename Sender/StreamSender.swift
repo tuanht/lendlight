@@ -65,7 +65,7 @@ final class StreamSender: @unchecked Sendable {
     private var current: CapturedFrame?
     private var lastNumber: UInt32 = 0, lastConfirmed: UInt32 = 0
     private var underWay: [(number: UInt32, tiles: Int, captured: UInt64, delivered: UInt64, sent: UInt64)] = []
-    private let comparer: TileComparer
+    private var comparer: TileComparer
     private var statistics = Statistics()
 
     private var policy = ColorPolicy()
@@ -107,7 +107,7 @@ final class StreamSender: @unchecked Sendable {
         self.options = options
         pacer = FramePacer(maxInFlight: options.inFlight)
         capture = ScreenCapture(displayID: display)
-        comparer = TileComparer(grid: grid)
+        comparer = TileComparer(grid: grid, keepsCopy: options.verify)
     }
 
     /// Returns when the connection has ended and the capture has stopped. Not for the main thread.
@@ -253,13 +253,19 @@ final class StreamSender: @unchecked Sendable {
     private func send(_ tiles: IndexSet) -> Int {
         guard let frame = current else { return 0 }
         let start = DispatchTime.now().uptimeNanoseconds
-        let candidates = Array(tiles), number = lastNumber + 1
-        var changed = IndexSet(), size = 0, comparing: UInt64 = 0
+        let number = lastNumber + 1, compared = comparer.tilesToCompare(of: tiles)
+        var candidates = Array(tiles), changed = IndexSet(), size = 0, comparing: UInt64 = 0
+        // A sample is compared at once for the whole frame, because it takes less time than going part by part.
+        let isSample = compared.count < tiles.count
+        if isSample {
+            candidates = Array(comparer.changed(in: frame, candidates: tiles, comparing: compared))
+            comparing = DispatchTime.now().uptimeNanoseconds - start
+        }
         for first in Swift.stride(from: 0, to: candidates.count, by: Self.partTiles) {
             let end = min(first + Self.partTiles, candidates.count), isLast = end == candidates.count
             let part = IndexSet(candidates[first ..< end])
             let compareStart = DispatchTime.now().uptimeNanoseconds
-            var changedPart = comparer.changed(in: frame, candidates: part)
+            var changedPart = isSample ? part : comparer.changed(in: frame, candidates: part, comparing: part)
             if options.wholeFrames { changedPart = part }
             comparing += DispatchTime.now().uptimeNanoseconds - compareStart
             changed.formUnion(changedPart)
@@ -268,6 +274,7 @@ final class StreamSender: @unchecked Sendable {
             size += transmit(Message(type: .frame, payload: payload(
                 of: frame, number: number, tiles: changedPart, continues: !isLast)), isLast: isLast)
         }
+        comparer.finished(candidates: tiles, compared: compared, changed: changed)
         let now = DispatchTime.now().uptimeNanoseconds
         statistics.comparing.add(from: 0, to: comparing)
         statistics.encoding.add(from: start + comparing, to: now)
