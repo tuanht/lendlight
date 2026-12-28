@@ -45,7 +45,7 @@ final class BrightnessControl {
         timer.activate()
     }
 
-    /// Gives back what the last run left behind, and calls `isReady` then. Let no Mac in before.
+    /// Gives back what the last run left behind, and calls `isReady` after the first try. Let no Mac in before.
     func start(isReady: @escaping () -> Void) {
         self.isReady = isReady
         keeper.start(at: Self.now)
@@ -55,7 +55,9 @@ final class BrightnessControl {
     /// Automatic brightness should be on again, but macOS didn't do it.
     var needsAutomaticByHand: Bool { keeper.needsAutomaticByHand }
     var wasLevelRefused: Bool { keeper.wasLevelRefused }
-    /// Nothing is being given back.
+    /// What the iMac still has to get back.
+    var note: BrightnessNote { keeper.note }
+    /// The first try to give the level back is over.
     var isIdle: Bool { keeper.isReady }
 
     /// A Mac is connected. Without its key, its offset starts at 0 and isn't saved.
@@ -81,9 +83,9 @@ final class BrightnessControl {
         update()
     }
 
-    /// The app quits, so there is no time for easing.
+    /// The app quits, so there is no time for easing. It takes up to 0.4 seconds if macOS refuses, and usually none.
     func giveBackNow() {
-        keeper.giveBackNow()
+        keeper.giveBackNow { usleep(20_000) }
         timer.cancel()
     }
 

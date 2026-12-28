@@ -6,10 +6,13 @@ public struct BrightnessNote: Codable, Equatable, Sendable {
     public struct Saved: Codable, Equatable, Sendable {
         public var level: Double?
         public var isAutomatic: Bool?
+        /// What the screen read after giving `level` back failed. Another level at the next start was somebody's choice.
+        public var leftAt: Double?
 
-        public init(level: Double?, isAutomatic: Bool?) {
+        public init(level: Double?, isAutomatic: Bool?, leftAt: Double? = nil) {
             self.level = level
             self.isAutomatic = isAutomatic
+            self.leftAt = leftAt
         }
     }
 

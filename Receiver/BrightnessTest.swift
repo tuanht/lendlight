@@ -17,9 +17,12 @@ func runBrightnessTest(watching seconds: Double) -> Never {
                                                          reason: "Brightness test")
     let control = BrightnessControl(queue: .main)
     let stop: (String) -> Void = { reason in
+        let owed = control.note
         control.giveBackNow()
-        log("\(reason), so the level and the automatic setting were given back")
-        if control.needsAutomaticByHand { log("FAIL: automatic brightness is still off. The next start tries again") }
+        guard owed != BrightnessNote() else { return log("\(reason), with nothing to give back") }
+        log("\(reason), so the level and the automatic setting are given back now")
+        _ = (checkLevel(owed), checkAutomatic(owed))
+        if control.note != BrightnessNote() { log("the next --brightness-test tries again") }
     }
     var signals = onStopSignals {
         stop("stopped")
@@ -39,7 +42,10 @@ func runBrightnessTest(watching seconds: Double) -> Never {
     Task { @MainActor in
         let passed = await brightnessTest(control, watching: seconds)
         control.giveBackNow()
-        exit(passed ? 0 : 1)
+        let isDone = control.note == BrightnessNote()
+        if !isDone { log("FAIL: not everything was given back. The next --brightness-test tries again") }
+        log("RESULT: \(passed && isDone ? "PASS" : "not passed, see above")")
+        exit(passed && isDone ? 0 : 1)
     }
     withExtendedLifetime((activity, signals, quitting)) { app.run() }
     exit(1)
@@ -55,23 +61,25 @@ private func isOnlyBrightnessTest() -> Bool {
 
 @MainActor
 private func brightnessTest(_ control: BrightnessControl, watching seconds: Double) async -> Bool {
-    if control.hasLeftovers { log("the last run was cut off, so its level and automatic setting are given back first") }
-    await withCheckedContinuation { done in control.start { done.resume() } }
-    // The automatic setting may read on only a moment later.
-    if control.hasLeftovers { try? await Task.sleep(for: .seconds(2)) }
+    var passed = true
+    if control.hasLeftovers {
+        log("the last run was cut off, so its level and automatic setting are given back first")
+        let owed = control.note
+        await withCheckedContinuation { done in control.start { done.resume() } }
+        // At once, because macOS may adapt it again.
+        passed = checkLevel(owed)
+        // The automatic setting may read on only a moment later.
+        try? await Task.sleep(for: .seconds(2))
+        passed = checkAutomatic(owed) && passed
+    }
 
     guard let display = PanelBrightness.builtInDisplay(), let level = PanelBrightness.level(display) else {
         log("FAIL: the level of the built-in screen can't be read")
         return false
     }
-    let step = 1.0 / 16
-    guard level >= 2 * step, level <= 1 - step else {
-        log("FAIL: the level is \(text(level)), too near the end for a step both ways. Set it to the middle, then run this again.")
-        return false
-    }
-    let wasAutomatic = PanelBrightness.isAutomatic(display)
+    guard isInMiddle(level) else { return false }
     log("before: \(present(display))")
-    if wasAutomatic == nil { log("the automatic setting can't be read, so it won't be touched") }
+    if PanelBrightness.isAutomatic(display) == nil { log("the automatic setting can't be read, so it won't be touched") }
     let printing = Task { @MainActor in
         while !Task.isCancelled {
             log(present(display))
@@ -86,7 +94,6 @@ private func brightnessTest(_ control: BrightnessControl, watching seconds: Doub
         following = new
         log("state: automatic \(automatic.rawValue), following \(new.rawValue)")
     }
-    var passed = true
     func check(_ isRight: Bool, _ what: String) {
         log("\(isRight ? "PASS" : "FAIL"): \(what)")
         passed = passed && isRight
@@ -96,6 +103,9 @@ private func brightnessTest(_ control: BrightnessControl, watching seconds: Doub
     try? await Task.sleep(for: .seconds(3))
     // Automatic brightness may have moved it meanwhile.
     let start = PanelBrightness.level(display) ?? level
+    guard isInMiddle(start) else { return false }
+    let wasAutomatic = PanelBrightness.isAutomatic(display)
+    let step = brightnessStep
     control.begin(sender: nil)
     for (name, target) in [("one step up", start + step), ("one step down", start - step), ("back", start)] {
         log("easing \(name), to \(text(target))")
@@ -115,14 +125,20 @@ private func brightnessTest(_ control: BrightnessControl, watching seconds: Doub
     }
 
     log("giving the level and the automatic setting back")
+    let owed = control.note, wasPaused = following == .paused
     control.end()
     while !control.isIdle { try? await Task.sleep(for: .milliseconds(5)) }
-    // At once, because macOS may adapt it again.
-    let after = PanelBrightness.level(display)
-    if following != .paused { check(isNear(after, start), "the level is back: \(text(start)) before, \(text(after)) after") }
-    try? await Task.sleep(for: .seconds(2))
-    check(PanelBrightness.isAutomatic(display) == wasAutomatic && !control.needsAutomaticByHand,
-          "the automatic setting is back: \(text(wasAutomatic)) before, \(text(PanelBrightness.isAutomatic(display))) after")
+    if wasPaused {
+        // The user took over, so there is nothing to compare.
+        try? await Task.sleep(for: .seconds(2))
+    } else {
+        // After a failed switch, nothing was changed and nothing noted.
+        let before = owed.saved == nil ? BrightnessNote(saved: .init(level: start, isAutomatic: wasAutomatic)) : owed
+        // At once, because macOS may adapt it again.
+        passed = checkLevel(before) && passed
+        try? await Task.sleep(for: .seconds(2))
+        passed = checkAutomatic(before) && passed
+    }
     check(!control.wasLevelRefused, "macOS accepted every level")
 
     log("for \(Int(seconds)) seconds, this only prints. Turn \"Automatically adjust brightness\" off and on in System Settings, "
@@ -130,8 +146,42 @@ private func brightnessTest(_ control: BrightnessControl, watching seconds: Doub
     try? await Task.sleep(for: .seconds(seconds))
     log("only you can tell: whether the iMac moved without visible steps, whether the printed automatic setting followed "
         + "System Settings, and whether macOS still adapts the brightness by itself")
-    log("RESULT: \(passed ? "PASS" : "FAIL")")
     return passed
+}
+
+private let brightnessStep = 1.0 / 16
+
+/// Whether there is room for a step both ways, above the lowest level that Lendlight sets.
+private func isInMiddle(_ level: Double) -> Bool {
+    if level >= 2 * brightnessStep, level <= 1 - brightnessStep { return true }
+    log("NOT TESTED: the level is \(text(level)), too near the end for a step both ways. Set it to the middle, then run this again.")
+    return false
+}
+
+/// Compares the screen with what was noted before anything was changed. Only true if it could be read and is right.
+private func checkLevel(_ owed: BrightnessNote) -> Bool {
+    let present = PanelBrightness.builtInDisplay().flatMap(PanelBrightness.level)
+    guard let saved = owed.saved?.level else {
+        // Only the automatic setting was still missing.
+        if owed.saved == nil, owed.owesAutomatic { return true }
+        log("NOT TESTED: the level before is unknown, now it is \(text(present))")
+        return false
+    }
+    let isBack = isNear(present, saved)
+    log("\(isBack ? "PASS" : "FAIL"): the level is \(isBack ? "" : "not ")back: \(text(saved)) before, \(text(present)) now")
+    return isBack
+}
+
+private func checkAutomatic(_ owed: BrightnessNote) -> Bool {
+    let present = PanelBrightness.builtInDisplay().flatMap(PanelBrightness.isAutomatic)
+    guard let saved = owed.owesAutomatic ? true : owed.saved?.isAutomatic, let present else {
+        log("NOT TESTED: the automatic setting before is \(text(owed.saved?.isAutomatic)), now it is \(text(present)). "
+            + "Look at it in System Settings")
+        return false
+    }
+    let isBack = present == saved
+    log("\(isBack ? "PASS" : "FAIL"): the automatic setting is \(isBack ? "" : "not ")back: \(text(saved)) before, \(text(present)) now")
+    return isBack
 }
 
 private func isNear(_ level: Double?, _ target: Double) -> Bool {
@@ -142,5 +192,5 @@ private func present(_ display: CGDirectDisplayID) -> String {
     "level \(text(PanelBrightness.level(display))), automatic \(text(PanelBrightness.isAutomatic(display)))"
 }
 
-private func text(_ level: Double?) -> String { level.map { String(format: "%.4f", $0) } ?? "unreadable" }
-private func text(_ isOn: Bool?) -> String { isOn.map { $0 ? "on" : "off" } ?? "unreadable" }
+private func text(_ level: Double?) -> String { level.map { String(format: "%.4f", $0) } ?? "unknown" }
+private func text(_ isOn: Bool?) -> String { isOn.map { $0 ? "on" : "off" } ?? "unknown" }

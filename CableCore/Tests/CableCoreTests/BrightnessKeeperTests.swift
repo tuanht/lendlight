@@ -11,20 +11,23 @@ private final class FakePanel: BrightnessPanel {
     /// `setAutomatic` returns false, or returns true and changes nothing.
     var refusesSwitch = false, ignoresSwitch = false
     var refusesLevel = false
+    /// As if macOS had no built-in screen at the moment.
+    var isGone = false { didSet { if isGone { hidden = (level, isAutomatic); level = nil; isAutomatic = nil } else { (level, isAutomatic) = hidden } } }
+    private var hidden: (Double?, Bool?) = (nil, nil)
     var calls: [Call] = []
 
     init(isAutomatic: Bool?) { self.isAutomatic = isAutomatic }
 
     func setLevel(_ level: Double) -> Bool {
         calls.append(.level(level))
-        if !refusesLevel { self.level = level }
-        return !refusesLevel
+        if !refusesLevel, !isGone { self.level = level }
+        return !refusesLevel && !isGone
     }
 
     func setAutomatic(_ on: Bool) -> Bool {
         calls.append(.automatic(on))
-        if !refusesSwitch, !ignoresSwitch { isAutomatic = on }
-        return !refusesSwitch
+        if !refusesSwitch, !ignoresSwitch, !isGone { isAutomatic = on }
+        return !refusesSwitch && !isGone
     }
 
     var switches: [Bool] { calls.compactMap { if case .automatic(let on) = $0 { on } else { nil } } }
@@ -77,7 +80,7 @@ final class BrightnessKeeperTests: XCTestCase {
         keeper.start(at: now)
         XCTAssertNil(keeper.nextTime(after: now))
         keeper.receive(source(0.8), at: now)
-        keeper.giveBackNow()
+        keeper.giveBackNow {}
         XCTAssertEqual(panel.calls, [])
     }
 
@@ -88,7 +91,7 @@ final class BrightnessKeeperTests: XCTestCase {
         run(keeper, for: 5)
         keeper.end(at: now)
         run(keeper, for: 5)
-        keeper.giveBackNow()
+        keeper.giveBackNow {}
         XCTAssertEqual(panel.calls, [])
         XCTAssertEqual(states, [.state(automatic: .on, following: .none)])
     }
@@ -117,8 +120,9 @@ final class BrightnessKeeperTests: XCTestCase {
         run(keeper, for: 0.2)
         XCTAssertTrue(keeper.isReady)
         XCTAssertEqual(panel.level, 0.5)
-        // From here on, only the automatic setting is still owed.
-        XCTAssertEqual(panel.calls.suffix(3), [.level(0.5), .note(.init(owesAutomatic: true)), .automatic(true)])
+        // The level is confirmed first. At no moment is the automatic setting missing on disk.
+        XCTAssertEqual(panel.calls.suffix(4), [.level(0.5), .note(.init(saved: .init(level: nil, isAutomatic: true))),
+                                               .note(.init(owesAutomatic: true)), .automatic(true)])
         run(keeper, for: 2)
         XCTAssertEqual(disk, .init())
         XCTAssertNil(keeper.nextTime(after: now))
@@ -239,7 +243,8 @@ final class BrightnessKeeperTests: XCTestCase {
             panel.isAutomatic = false
             run(keeper, for: 5)
             XCTAssertEqual(panel.level, 0.5)
-            XCTAssertEqual(panel.switches, [false, true])
+            XCTAssertEqual(panel.switches.prefix(2), [false, true])
+            XCTAssertFalse(panel.switches.dropFirst().contains(false))
             XCTAssertTrue(disk.owesAutomatic)
         }
     }
@@ -366,7 +371,7 @@ final class BrightnessKeeperTests: XCTestCase {
             keeper.begin(offset: 0, at: now)
             keeper.receive(source(0.8), at: now)
             run(keeper, for: delay)
-            keeper.giveBackNow()
+            keeper.giveBackNow {}
             XCTAssertEqual(panel.level, 0.5)
             XCTAssertEqual(panel.isAutomatic, true)
             XCTAssertEqual(disk, .init())
@@ -381,7 +386,7 @@ final class BrightnessKeeperTests: XCTestCase {
         run(keeper, for: 2)
         keeper.end(at: now)
         run(keeper, for: 0.2)
-        keeper.giveBackNow()
+        keeper.giveBackNow {}
         XCTAssertEqual(panel.level, 0.5)
         XCTAssertEqual(panel.isAutomatic, true)
         XCTAssertEqual(disk, .init())
@@ -393,7 +398,7 @@ final class BrightnessKeeperTests: XCTestCase {
         keeper.receive(source(0.8), at: now)
         run(keeper, for: 2)
         panel.ignoresSwitch = true
-        keeper.giveBackNow()
+        keeper.giveBackNow {}
         XCTAssertEqual(disk, .init(owesAutomatic: true))
     }
 
@@ -496,19 +501,282 @@ final class BrightnessKeeperTests: XCTestCase {
         run(keeper, for: 2)
         XCTAssertFalse(panel.setsLevel)
         XCTAssertEqual(panel.isAutomatic, true)
+        // No level was known, so none is owed.
         XCTAssertEqual(disk, .init())
     }
 
-    func testARefusedLevelIsNoted() {
-        let keeper = keeper(isAutomatic: true)
+    /// Otherwise the level that never changed would become the user's wish.
+    func testARefusedLevelIsNotTheUsersChange() {
+        let keeper = keeper(isAutomatic: false)
         panel.refusesLevel = true
         keeper.begin(offset: 0, at: now)
         keeper.receive(source(0.8), at: now)
-        run(keeper, for: 2)
+        run(keeper, for: 4)
         XCTAssertTrue(keeper.wasLevelRefused)
+        XCTAssertEqual(keeper.offset, 0)
+    }
+
+    // MARK: A level that could not be given back
+
+    /// Followed to 0.9, with 0.5 and `isAutomatic` saved, and then crashed.
+    private func crashed(isAutomatic: Bool = true) -> BrightnessNote {
+        let keeper = keeper(isAutomatic: isAutomatic)
+        keeper.begin(offset: 0, at: now)
+        keeper.receive(source(0.9), at: now)
+        run(keeper, for: 2)
+        return disk
+    }
+
+    func testStartWithoutTheScreenGivesBothBackLater() {
+        let note = crashed()
+        panel.isGone = true
+        let keeper = restarted(with: note)
+        keeper.start(at: now)
+        XCTAssertTrue(keeper.isReady)
+        run(keeper, for: 100)
+        XCTAssertEqual(disk.saved?.level, 0.5)
+        XCTAssertTrue(disk.owesAutomatic)
+        panel.isGone = false
+        XCTAssertEqual(panel.level, 0.9)
+        run(keeper, for: 3)
+        XCTAssertEqual(panel.level, 0.5)
+        XCTAssertEqual(panel.isAutomatic, true)
+        XCTAssertEqual(disk, .init())
+        XCTAssertNil(keeper.nextTime(after: now))
+    }
+
+    func testStartWithoutTheScreenThenQuitThenStart() {
+        let note = crashed()
+        panel.isGone = true
+        let second = restarted(with: note)
+        second.start(at: now)
+        run(second, for: 3)
+        second.giveBackNow {}
+        XCTAssertEqual(disk.saved?.level, 0.5)
+        XCTAssertTrue(disk.owesAutomatic)
+        panel.isGone = false
+        let third = restarted(with: disk)
+        third.start(at: now)
+        run(third, for: 3)
+        XCTAssertEqual(panel.level, 0.5)
+        XCTAssertEqual(panel.isAutomatic, true)
+        XCTAssertEqual(disk, .init())
+    }
+
+    func testQuittingWithARefusedLevelKeepsItForTheNextStart() {
+        let first = keeper(isAutomatic: true)
+        first.begin(offset: 0, at: now)
+        first.receive(source(0.9), at: now)
+        run(first, for: 2)
+        panel.refusesLevel = true
+        first.giveBackNow {}
+        XCTAssertEqual(panel.level, 0.9)
+        XCTAssertEqual(panel.isAutomatic, true)
+        XCTAssertEqual(disk.saved?.level, 0.5)
+        panel.refusesLevel = false
+        let second = restarted(with: disk)
+        second.start(at: now)
+        run(second, for: 2)
+        XCTAssertEqual(panel.level, 0.5)
+        XCTAssertEqual(disk, .init())
+    }
+
+    func testQuittingWaitsForALevelThatArrivesLate() {
+        let keeper = keeper(isAutomatic: true)
+        keeper.begin(offset: 0, at: now)
+        keeper.receive(source(0.9), at: now)
+        run(keeper, for: 2)
+        panel.refusesLevel = true
+        var pauses = 0
+        keeper.giveBackNow {
+            pauses += 1
+            if pauses == 3 { panel.refusesLevel = false }
+        }
+        XCTAssertEqual(panel.level, 0.5)
+        XCTAssertEqual(disk, .init())
+        XCTAssertLessThan(pauses, 10)
+    }
+
+    func testRefusedLevelIsTriedAgain() {
+        let keeper = keeper(isAutomatic: true)
+        keeper.begin(offset: 0, at: now)
+        keeper.receive(source(0.9), at: now)
+        run(keeper, for: 2)
+        panel.refusesLevel = true
+        keeper.end(at: now)
+        run(keeper, for: 5)
+        XCTAssertTrue(keeper.isReady)
+        XCTAssertEqual(panel.isAutomatic, true)
+        XCTAssertEqual(disk.saved?.level, 0.5)
+        panel.refusesLevel = false
+        run(keeper, for: 3)
+        XCTAssertEqual(panel.level, 0.5)
+        XCTAssertEqual(disk, .init())
+    }
+
+    /// By hand or by macOS's own adapting: somebody else decides about the level now.
+    func testALevelThatMovedIsNotGivenBackAnymore() {
+        for isAutomatic in [true, false] {
+            let keeper = keeper(isAutomatic: isAutomatic)
+            keeper.begin(offset: 0, at: now)
+            keeper.receive(source(0.9), at: now)
+            run(keeper, for: 2)
+            panel.refusesLevel = true
+            keeper.end(at: now)
+            run(keeper, for: 5)
+            panel.refusesLevel = false
+            panel.level = 0.7
+            run(keeper, for: 5)
+            XCTAssertEqual(panel.level, 0.7)
+            XCTAssertEqual(disk, .init())
+        }
+    }
+
+    func testALevelThatMovedWhileTheAppWasClosedStays() {
+        let first = keeper(isAutomatic: true)
+        first.begin(offset: 0, at: now)
+        first.receive(source(0.9), at: now)
+        run(first, for: 2)
+        panel.refusesLevel = true
+        first.giveBackNow {}
+        panel.refusesLevel = false
+        panel.level = 0.3
+        let second = restarted(with: disk)
+        second.start(at: now)
+        run(second, for: 3)
+        XCTAssertEqual(panel.level, 0.3)
+        XCTAssertEqual(panel.isAutomatic, true)
+        XCTAssertEqual(disk, .init())
+    }
+
+    func testAKeyEndsTheTries() {
+        let keeper = keeper(isAutomatic: true)
+        keeper.begin(offset: 0, at: now)
+        keeper.receive(source(0.9), at: now)
+        run(keeper, for: 2)
+        panel.refusesLevel = true
         keeper.end(at: now)
         run(keeper, for: 2)
+        panel.refusesLevel = false
+        keeper.begin(offset: 0, at: now)
+        keeper.receive(.step(count: -1, fine: false), at: now)
+        run(keeper, for: 4)
+        XCTAssertEqual(panel.level!, 0.8375, accuracy: 0.0001)
+        XCTAssertEqual(disk, .init())
+    }
+
+    func testALevelRefusedForGoodIsDropped() {
+        let keeper = keeper(isAutomatic: true)
+        keeper.begin(offset: 0, at: now)
+        keeper.receive(source(0.9), at: now)
+        run(keeper, for: 2)
+        panel.refusesLevel = true
+        keeper.end(at: now)
+        run(keeper, for: 90)
+        XCTAssertEqual(disk, .init())
+        XCTAssertNil(keeper.nextTime(after: now))
+    }
+
+    func testFollowingAgainKeepsALevelThatIsStillOwed() {
+        let keeper = keeper(isAutomatic: true)
+        keeper.begin(offset: 0, at: now)
+        keeper.receive(source(0.9), at: now)
+        run(keeper, for: 2)
+        panel.refusesLevel = true
+        keeper.end(at: now)
+        run(keeper, for: 3)
+        panel.refusesLevel = false
+        keeper.begin(offset: 0, at: now)
+        keeper.receive(source(0.8), at: now)
+        XCTAssertEqual(disk, .init(saved: .init(level: 0.5, isAutomatic: true)))
+        run(keeper, for: 3)
+        XCTAssertEqual(panel.level, 0.8)
+        keeper.end(at: now)
+        run(keeper, for: 3)
+        XCTAssertEqual(panel.level, 0.5)
         XCTAssertEqual(panel.isAutomatic, true)
+    }
+
+    func testSavedOffIsKeptUntilItReadsOff() {
+        let note = crashed(isAutomatic: false)
+        panel.isAutomatic = true
+        panel.refusesSwitch = true
+        let keeper = restarted(with: note)
+        keeper.start(at: now)
+        run(keeper, for: 3)
+        XCTAssertEqual(panel.level, 0.5)
+        XCTAssertEqual(disk.saved, .init(level: nil, isAutomatic: false))
+        panel.refusesSwitch = false
+        run(keeper, for: 2)
+        XCTAssertEqual(panel.isAutomatic, false)
+        XCTAssertEqual(disk, .init())
+        // From here on, it is the user's.
+        panel.isAutomatic = true
+        run(keeper, for: 5)
+        XCTAssertEqual(panel.isAutomatic, true)
+    }
+
+    func testAutomaticIsTriedAgainButNotForever() {
+        let keeper = keeper(isAutomatic: true)
+        keeper.begin(offset: 0, at: now)
+        keeper.receive(source(0.9), at: now)
+        run(keeper, for: 2)
+        panel.ignoresSwitch = true
+        keeper.end(at: now)
+        run(keeper, for: 90)
+        let count = panel.switches.count
+        XCTAssertTrue((20 ... 40).contains(count))
+        run(keeper, for: 10)
+        XCTAssertEqual(panel.switches.count, count)
+        XCTAssertTrue(keeper.needsAutomaticByHand)
+        XCTAssertTrue(disk.owesAutomatic)
+    }
+
+    // MARK: Saving
+
+    func testAutomaticThatCannotBeReadWhileSavingWasOn() {
+        let keeper = keeper(isAutomatic: true)
+        keeper.begin(offset: 0, at: now)
+        panel.isAutomatic = nil
+        keeper.receive(source(0.8), at: now)
+        XCTAssertEqual(disk.saved, .init(level: 0.5, isAutomatic: true))
+        run(keeper, for: 2)
+        keeper.end(at: now)
+        run(keeper, for: 3)
+        XCTAssertEqual(panel.isAutomatic, true)
+    }
+
+    func testASleepingScreensLevelIsNotSaved() {
+        let keeper = keeper(isAutomatic: false)
+        keeper.begin(offset: 0, at: now)
+        run(keeper, for: 2)
+        panel.isAsleep = true
+        panel.level = 0
+        keeper.receive(source(0.8), at: now)
+        XCTAssertEqual(disk.saved, .init(level: 0.5, isAutomatic: false))
+
+        let other = self.keeper(isAutomatic: false)
+        panel.isAsleep = true
+        panel.level = 0
+        other.begin(offset: 0, at: now)
+        other.receive(source(0.8), at: now)
+        XCTAssertEqual(disk.saved, .init(level: nil, isAutomatic: false))
+    }
+
+    /// What it reads while asleep doesn't prove that the level arrived.
+    func testALevelGivenBackDuringSleepIsCheckedAfterwards() {
+        let keeper = keeper(isAutomatic: false)
+        keeper.begin(offset: 0, at: now)
+        keeper.receive(source(0.8), at: now)
+        run(keeper, for: 2)
+        panel.isAsleep = true
+        keeper.end(at: now)
+        run(keeper, for: 5)
+        XCTAssertEqual(disk.saved?.level, 0.5)
+        panel.level = 0.8
+        panel.isAsleep = false
+        run(keeper, for: 3)
+        XCTAssertEqual(panel.level, 0.5)
         XCTAssertEqual(disk, .init())
     }
 
