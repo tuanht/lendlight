@@ -23,8 +23,8 @@ This plan covers version 1 only. The Linux sender (phase 2) gets its own plan af
 - Never send or set a brightness level that is written in the code. Every level comes from the MacBook's own screen, a key press, or the iMac's saved level.
 - Switch the iMac's automatic brightness only to start or end following. Write its earlier state to disk first, and always put it back. While following is off, never touch it.
 - Following the MacBook is off by default. That default stands once, as `BrightnessDefaults.followMacBook = false` in `CableCore`.
-- Write no brightness code before Gate 2 passes, except the pure rules in Task 11 steps 1 and 2.
-- Write no code that catches or plays input before Gate 2 passes, except the pure rules in Task 12 steps 1 and 2 and Task 13 steps 1 and 2.
+- Write no brightness code before Gate 3 passes, except the pure rules in Task 11 steps 1 and 2.
+- Write no code that catches or plays input before Gate 3 passes, except the pure rules in Task 12 steps 1 and 2 and Task 13 steps 1 and 2.
 - Input is shared only while the display is off. The two never run together.
 - Send finished events, never raw touches. Movement carries the sender's own acceleration, and scrolling its own momentum. Never accelerate, smooth, merge or delay them on either Mac.
 - Accept input only from a sender whose key was approved for input, in input mode, and sealed as Task 12 describes. Never log keys, on either Mac.
@@ -89,7 +89,7 @@ Tasks keep their numbers, but Task 14 comes before Task 11: **1 to 10, 14, 11, 1
 | `scripts/display-sizes-test.sh` | The sending Mac only |
 | Checks on two Macs in Tasks 7 to 15 | The same, repeated on the MacBook and the mini in Task 15 |
 
-With no Macs at hand, do only Task 1, Task 2, Task 3 steps 1 to 3, Task 4, and steps 1 and 2 of Tasks 6 to 9 and Tasks 11 to 14. In those tasks, leave the remaining steps unchecked. This is shared logic that stays useful even if a gate fails and the design changes. Do not build screens, menus, sleep handling, brightness control or input sharing before gate 2 passes.
+With no Macs at hand, do only Task 1, Task 2, Task 3 steps 1 to 3, Task 4, and steps 1 and 2 of Tasks 6 to 9 and Tasks 11 to 14. In those tasks, leave the remaining steps unchecked. This is shared logic that stays useful even if a gate fails and the design changes. Do not build screens, menus or sleep handling before gate 2 passes, or brightness control or input sharing before gate 3 passes.
 
 ## Before you start (Tuan)
 
@@ -97,6 +97,9 @@ With no Macs at hand, do only Task 1, Task 2, Task 3 steps 1 to 3, Task 4, and s
 - [x] XcodeGen is installed on the same Mac: `brew install xcodegen`.
 - [x] On the iMac, turn on Remote Login (System Settings > General > Sharing), so builds can be copied over.
 - [x] The Thunderbolt cable connects both Macs, and "Thunderbolt Bridge" shows in Network settings on both.
+- [ ] On both Macs, `ipconfig getifaddr bridge0` prints an address that starts with 169.254. If it doesn't, set Thunderbolt Bridge to "Using DHCP" in Network settings and turn off Internet Sharing for it. Lendlight takes no other address for a direct cable.
+- [ ] The MacBook can log in to the iMac without a password: `ssh -o BatchMode=yes <iMac address> true` prints nothing. If it fails, run `ssh-copy-id <iMac address>` once and type the iMac's password. The address is in `docs/measurements.md`.
+- [ ] Claude Code is started from the Terminal app. macOS lets command-line tools use the local network when they run from Terminal or over SSH. Started from another app, `linktest` can fail with "Network is down" or "No route to host".
 - [ ] The iMac's display is set to its default size (2560 x 1440), with "Automatically adjust brightness" on. Lendlight turns it off by itself while following, and back on afterwards.
 - [x] `scripts/imac-auto-brightness-test.sh` on the iMac: passed on December 28.
 - [x] `scripts/display-sizes-test.sh` on the MacBook: passed on December 28. Run it on the mini too before Task 15.
@@ -162,9 +165,9 @@ Receiver/                           listener, Metal view, approval windows, brig
 - Test: `CableCore/Tests/CableCoreTests/DirectCableTests.swift`
 
 **Interfaces:**
-- Produces: `struct InterfaceInfo { let name: String; let isUp: Bool; let addresses: [String] }`, `enum DirectCable { static func isDirect(_ i: InterfaceInfo) -> Bool; static func direct(in all: [InterfaceInfo], wiFi: Set<String>) -> [InterfaceInfo]; static func current() -> [InterfaceInfo] }`
+- Produces: `struct InterfaceInfo { let name: String; let isUp: Bool; let addresses: [String] }`, `enum DirectCable { static func isDirect(_ i: InterfaceInfo) -> Bool; static func direct(in all: [InterfaceInfo], wiFi: Set<String>) -> [InterfaceInfo]; static func current() -> [InterfaceInfo]; static func networkInterface(for i: InterfaceInfo) -> NWInterface? }`
 
-A direct cable is an interface that is up and has only link-local addresses (`169.254.0.0/16` or `fe80::/10`). A router or DHCP server gives an interface other addresses, so this rule also excludes office and home networks. Wi-Fi without a router address would still pass it, so `direct(in:wiFi:)` drops interfaces named in `wiFi` as well.
+A direct cable is an interface that is up and has only link-local addresses (`169.254.0.0/16` or `fe80::/10`). A router or DHCP server gives an interface other addresses, so this rule also excludes office and home networks. Wi-Fi without a router address would still pass it, so `direct(in:wiFi:)` drops interfaces named in `wiFi` as well. It lists `bridge` interfaces first, because the Thunderbolt cable is one.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -189,12 +192,20 @@ func testWiFiWithoutARouterIsNotDirect() {
     let cable = InterfaceInfo(name: "bridge0", isUp: true, addresses: ["169.254.10.2"])
     XCTAssertEqual(DirectCable.direct(in: [wifi, cable], wiFi: ["en0"]).map(\.name), ["bridge0"])
 }
+func testBridgeComesFirst() {
+    let other = InterfaceInfo(name: "en7", isUp: true, addresses: ["fe80::2"])
+    let cable = InterfaceInfo(name: "bridge0", isUp: true, addresses: ["fe80::1"])
+    XCTAssertEqual(DirectCable.direct(in: [other, cable], wiFi: []).map(\.name), ["bridge0", "en7"])
+}
+func testInterfaceIsFoundByName() {       // every Mac has fe80::1 on lo0
+    XCTAssertEqual(DirectCable.networkInterface(for: .init(name: "lo0", isUp: true, addresses: ["127.0.0.1", "fe80::1"]))?.name, "lo0")
+}
 ```
 
 - [ ] **Step 2:** Run `swift test --package-path CableCore`. Expected: fails to compile, `DirectCable` not found.
-- [ ] **Step 3:** Implement `DirectCable`. `current()` reads `getifaddrs`, merges addresses by name and strips `%scope` suffixes. It takes the Wi-Fi names from SystemConfiguration (`SCNetworkInterfaceCopyAll`, type `kSCNetworkInterfaceTypeIEEE80211`) and returns `direct(in:wiFi:)`.
+- [ ] **Step 3:** Implement `DirectCable`. `current()` reads `getifaddrs`, merges addresses by name and strips `%scope` suffixes. It takes the Wi-Fi names from SystemConfiguration (`SCNetworkInterfaceCopyAll`, type `kSCNetworkInterfaceTypeIEEE80211`) and returns `direct(in:wiFi:)`. `networkInterface(for:)` puts the name back on the interface's `fe80` address and returns `IPv6Address("fe80::1%lo0")?.interface`, in this example for `lo0`. Apple has no call that makes an `NWInterface` from a name, and `NWPathMonitor` may leave out an interface without a router. If `testInterfaceIsFoundByName` can't be made to pass, stop and report, because Tasks 3 and 8 depend on it.
 - [ ] **Step 4:** Run `swift test --package-path CableCore`. Expected: all pass.
-- [ ] **Step 5:** Write `project.yml` with targets `Sender` (app, macOS 14.0), `Receiver` (app, macOS 13.0, `ARCHS: "arm64 x86_64"`) and `linktest` (tool, macOS 13.0, universal), all using `CableCore`. `Sender` is `arm64` only. Set `ONLY_ACTIVE_ARCH: NO` for all, or a Debug build holds only one architecture. `CODE_SIGN_STYLE: Automatic`, `DEVELOPMENT_TEAM` from `.env`. Both apps set `LSUIElement: true`, `NSLocalNetworkUsageDescription`, and `NSBonjourServices: ["_lendlight._tcp"]`. Each target gets the smallest entry point that links: `Sender/main.swift`, `Receiver/main.swift` and `linktest/main.swift`, which later tasks replace. `.gitignore` covers `.env`, `build/`, `.build/`, `.superpowers/`, `.DS_Store` and `*.xcodeproj`.
+- [ ] **Step 5:** Create `.env` in the working tree you use, with `DEVELOPMENT_TEAM` and `IMAC_HOST` from `docs/measurements.md`, and `.env.example` with the two names and no values. Git ignores `.env`, so every new clone or worktree needs its own. Never commit it. Then write `project.yml` with targets `Sender` (app, macOS 14.0), `Receiver` (app, macOS 13.0, `ARCHS: "arm64 x86_64"`) and `linktest` (tool, macOS 13.0, universal), all using `CableCore`. `Sender` is `arm64` only. Set `ONLY_ACTIVE_ARCH: NO` for all, or a Debug build holds only one architecture. `CODE_SIGN_STYLE: Automatic`, `DEVELOPMENT_TEAM` from `.env`. Both apps set `LSUIElement: true`, `NSLocalNetworkUsageDescription`, and `NSBonjourServices: ["_lendlight._tcp"]`. Each target gets the smallest entry point that links: `Sender/main.swift`, `Receiver/main.swift` and `linktest/main.swift`, which later tasks replace. `.gitignore` covers `.env`, `build/`, `.build/`, `.superpowers/`, `.DS_Store` and `*.xcodeproj`.
 - [ ] **Step 6:** Run `scripts/generate.sh`, then for each scheme `xcodebuild -scheme <name> -destination 'generic/platform=macOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build`. Expected: `BUILD SUCCEEDED` three times. `lipo -archs` lists `x86_64` and `arm64` for `Receiver` and `linktest`, and only `arm64` for `Sender`. Builds stay unsigned until Tuan allows a signed one; Gate 1 doesn't need it, Task 5 does.
 - [ ] **Step 7:** Check that `LICENSE` holds the full GPL-3.0 text, and add an empty `THIRD_PARTY.md`. Add `.github/workflows/test.yml`, which on each push runs `swift test --package-path CableCore` and an unsigned build of both apps (`CODE_SIGNING_ALLOWED=NO`) on a GitHub-hosted macOS runner. It must work without `.env`. Nothing is pushed yet, so note the workflow as untested. Expected after the first push that Tuan allows: the run is green.
 - [ ] **Step 8:** Commit: `git commit -m "Add project skeleton and direct cable detection"`
@@ -206,7 +217,7 @@ func testWiFiWithoutARouterIsNotDirect() {
 - Test: `CableCore/Tests/CableCoreTests/MessageTests.swift`
 
 **Interfaces:**
-- Produces: `enum MessageType: UInt8 { case hello = 1, welcome, proof, decision, frame, ack, heartbeat, requestKeyframe, status, goodbye, brightness, mode, input }`, `struct Message { let type: MessageType; let payload: Data; func encoded() -> Data }`, `struct MessageDecoder { mutating func append(_ data: Data) throws -> [Message]; mutating func reset() }`, `enum WireError: Error { case tooLarge, unknownType, malformed }`
+- Produces: `enum MessageType: UInt8 { case hello = 1, welcome, proof, decision, frame, ack, heartbeat, requestKeyframe, status, goodbye, brightness, mode, input }`, `struct Message: Equatable { let type: MessageType; let payload: Data; func encoded() -> Data }`, `struct MessageDecoder { mutating func append(_ data: Data) throws -> [Message]; mutating func reset() }`, `enum WireError: Error { case tooLarge, unknownType, malformed }`
 
 Header is 8 bytes: payload length `UInt32`, type `UInt8`, three zero bytes. Largest payload is 64 MiB; before approval it is 4 KiB, set through `MessageDecoder(limit: Int)` and a settable `limit`.
 
@@ -249,16 +260,16 @@ func testResetDropsHalfAMessage() throws {
 - Modify: `linktest/main.swift`, `docs/measurements.md` (already holds the two Macs and the first tests)
 
 **Interfaces:**
-- Consumes: `DirectCable.current()`, `Message`, `MessageDecoder`
-- Produces: `linktest serve` and `linktest run --seconds <n> [--streams <1 or 4>]`, 1 by default
+- Consumes: `DirectCable.current()` and `networkInterface(for:)`, `Message`, `MessageDecoder`
+- Produces: `linktest serve [--sockets]` and `linktest run --seconds <n> [--streams <1 or 4>] [--sockets]`, one stream by default
 
-- [ ] **Step 1:** Implement `serve`: list direct cables, listen with `NWListener` on the first one (`requiredInterface`, `noDelay`), and print the interface name.
-- [ ] **Step 2:** Implement `run`: find the server with Bonjour type `_lendlighttest._tcp`, then connect on that same interface. Pinning the interface matters because macOS can route link-local traffic over Wi-Fi. Send 16 MiB messages for `n` seconds each way, then 1,000 small round trips on an idle link and 1,000 under load. Print Gbit/s each way, plus median and 99th percentile delay in ms. The side that receives measures the speed, by counting payload bytes without putting messages together, so the test measures the cable and not `MessageDecoder`. `--streams 4` splits the same traffic over four connections and prints the total.
-- [ ] **Step 3:** Check on one Mac first, with a hidden `--loopback` flag: `linktest serve --loopback` and `linktest run --loopback --seconds 2`. Expected: two speeds and four delays, none zero. Loopback must be well above 20 Gbit/s in a Release build, or the tool itself is the limit.
-- [ ] **Step 4 (needs both Macs):** build Release, copy `linktest` to `$IMAC_HOST` (from `.env`) with `scp` and run `serve` there over SSH. The iMac's firewall is on: if macOS asks about `linktest`, ask Tuan to click. On the sending Mac, run `linktest run --seconds 30` three times, then once with `--streams 4`. Expected: the interface is a Thunderbolt one, usually `bridge0`, and never the Wi-Fi interface. Then end `serve`.
+- [ ] **Step 1:** Implement `serve`: list direct cables, listen with `NWListener` on the first one (`requiredInterface` from `networkInterface(for:)`, `noDelay`), and print the interface name.
+- [ ] **Step 2:** Implement `run`: find the server with Bonjour type `_lendlighttest._tcp`, then connect on that same interface. Pinning the interface matters because macOS can route link-local traffic over Wi-Fi. Send 16 MiB messages for `n` seconds each way, then 1,000 small round trips on an idle link and 1,000 under load. The ones under load go over a second connection, or they would only measure the queue of the first. Print Gbit/s each way, plus median and 99th percentile delay in ms. The side that receives measures the speed, by counting payload bytes without putting messages together, so the test measures the cable and not `MessageDecoder`. `--streams 4` splits the same traffic over four connections and prints the total.
+- [ ] **Step 3:** Check on one Mac first, with a hidden `--loopback` flag: `linktest serve --loopback` and `linktest run --loopback --seconds 2`. Expected: two speeds and four delays, none zero. Loopback should be above 20 Gbit/s in a Release build. If it isn't, the tool itself may be the limit: add `--sockets`, which moves the same data over plain BSD sockets bound with `IP_BOUND_IF` or `IPV6_BOUND_IF`, and record both results.
+- [ ] **Step 4 (needs both Macs):** the main session does this step and the next one itself, not a subagent, because Tuan may have to click. Build Release, copy `linktest` to `$IMAC_HOST` (from `.env`) with `scp` and run `caffeinate -is ./linktest serve` there over SSH, so the iMac stays awake. The iMac's firewall is on: if macOS asks about `linktest`, ask Tuan to click. On the sending Mac, run `linktest run --seconds 30` three times, then once with `--streams 4`. If one connection stays below 11 Gbit/s, run it again with `--sockets` on both sides, and add that option now if step 3 didn't need it. Expected: the interface is a Thunderbolt one, usually `bridge0`, and never the Wi-Fi interface. Then end `serve`.
 - [ ] **Step 5:** Record all numbers, macOS versions and cable model in `docs/measurements.md`. Commit.
 
-**Gate 1:** sender-to-iMac speed over one connection, median of three runs. The result with four connections is shown beside it but doesn't decide. If one connection falls short and four reach 11, report that as a choice for Tuan. Record the result and the motion target it sets.
+**Gate 1:** sender-to-iMac speed over one connection, median of three runs. The result with four connections is shown beside it but doesn't decide. If one connection falls short and four reach 11, or plain sockets are faster, report that as a choice for Tuan. Don't judge the cable below 11 before that comparison. Record the result and the motion target it sets.
 
 | Speed | Decision | Target for full-screen motion |
 |---|---|---|
@@ -380,7 +391,7 @@ func testResetAsksForEveryTile()          // after reset(all: 0..<9), next offer
 ```
 
 - [ ] **Step 2:** Run `swift test --package-path CableCore --filter FramePacerTests`, expected to fail to compile. Implement, then run again, expected to pass.
-- [ ] **Step 3:** Implement `PictureView`: one `bgra8Unorm` texture of 5120 x 2880, a `CAMetalLayer` with `colorspace = displayP3` and `drawableSize` 5120 x 2880. Decode tiles in parallel, upload each with `replace(region:)`, draw 1:1 with nearest sampling, and call `onPresented` from the drawable's presented handler. Reject a packet as a whole before touching the texture, so no half-frame shows.
+- [ ] **Step 3:** Implement `PictureView`: one `bgra8Unorm` texture of 5120 x 2880, a `CAMetalLayer` with `colorspace = displayP3` and `drawableSize` 5120 x 2880. Decode tiles in parallel, upload each with `replace(region:)`, draw 1:1 with nearest sampling, and call `onPresented` from the drawable's presented handler. Reject a packet as a whole before touching the texture, so no half-frame shows. Never write into a texture that the GPU is still drawing: wait until the last draw has finished, or alternate between textures and bring each one up to date. `--verify` can't see such tearing. Use managed storage on the Intel iMac, whose GPU has its own memory.
 - [ ] **Step 4:** Implement `StreamReceiver`: listen on the direct cable, no approval yet, borderless full-screen window. Send `ack` with the frame number once the frame is presented. Control-Option-Command-D closes the window.
 - [ ] **Step 5:** Implement `StreamSender`: one keyframe, then the dirty tiles only. Encode tiles in parallel with `DispatchQueue.concurrentPerform`. Log once a second: fps, Mbit/s, and capture-to-ack delay.
 - [ ] **Step 6:** Add `--whole-frames` (send every tile each frame) and `--verify` (once a second the sender sends a SHA-256 of the picture as it stands after that frame; the receiver compares its texture and logs `match` or `MISMATCH`).
@@ -388,7 +399,7 @@ func testResetAsksForEveryTile()          // after reset(all: 0..<9), next offer
 - [ ] **Step 8:** Check that 2560 x 1440 is native. The receiver logs `1:1` only when the packet, the drawable and the window's size in the iMac's real pixels are all 5120 x 2880, and `SCALED` with the three sizes otherwise. Then show a pattern of single-pixel black and white lines on the virtual display, with `--pattern` on the sender. Expected: `1:1`, and an even pattern on the iMac without bands or blur, seen by Tuan.
 - [ ] **Step 9 (gate 2, Tuan runs the `sudo` commands):** with the same Mac, power source and screen brightness each time (a MacBook on its charger with the lid open), run the same three-minute script with TargetBridge at 5120 x 2880, then with this app at its default size, with and without `--whole-frames`: one minute idle, one minute scrolling a long web page full screen, one minute of full-screen video. During each: `sudo powermetrics --samplers gpu_power -i 1000 -n 180`. Record GPU active residency, GPU power and Activity Monitor's CPU use in `docs/measurements.md`. Commit.
 
-**Gate 2:** while idle and while scrolling, the sending Mac's average GPU active residency is at least a quarter lower than TargetBridge's. If not, stop and report; the cost is then in drawing the second 5K desktop, and polish won't fix it. The quarter is a proposal for Tuan to adjust.
+**Gate 2:** while idle and while scrolling, the sending Mac's average GPU power and its average GPU active residency are each at least a quarter lower than TargetBridge's. Both count, because the GPU changes its clock speed, so the same residency can mean different work. If only one of them passes, show both and let Tuan decide. If neither does, stop and report; the cost is then in drawing the second 5K desktop, and polish won't fix it. The quarter is a proposal for Tuan to adjust.
 
 ---
 
@@ -407,12 +418,12 @@ func testResetAsksForEveryTile()          // after reset(all: 0..<9), next offer
   - `enum YCbCr { static let toRGB: simd_float3x3; static func rgb(y: UInt8, cb: UInt8, cr: UInt8) -> SIMD3<UInt8> }`, full range, BT.709 matrix. The Metal shader receives `toRGB` as a uniform, so the tested numbers are the ones used.
   - `struct NV12Planes { let y: UnsafeRawPointer; let yStride: Int; let cbcr: UnsafeRawPointer; let cbcrStride: Int }`
   - `enum NV12Tile { static func encode(_ planes: NV12Planes, rect: PixelRect, index: Int) -> EncodedTile; static func decode(_ tile: EncodedTile, rect: PixelRect) throws -> (y: Data, cbcr: Data) }`
-  - `struct ColorPolicy { mutating func frameArrived(linkBusy: Bool, at time: TimeInterval) -> PixelFormat; mutating func sentReduced(_ tiles: IndexSet); mutating func tilesToRepair(at time: TimeInterval) -> IndexSet? }`
+  - `struct ColorPolicy { mutating func frameArrived(linkBusy: Bool, fitsFullColor: Bool, at time: TimeInterval) -> PixelFormat; mutating func sentReduced(_ tiles: IndexSet); mutating func tilesToRepair(at time: TimeInterval) -> IndexSet? }`
   - On `ScreenCapture`: `func setFormat(_ format: PixelFormat) async throws`. On `CapturedFrame`: `let format: PixelFormat`
 
 **No processor converts color.** ScreenCaptureKit delivers NV12 itself during motion, and the iMac's GPU turns it back into RGB. Converting 5K60 tile by tile on the CPU is what this task avoids.
 
-Rules: switch to `.nv12` after 5 busy frames in a row. Return to `.bgr24` after 0.15 seconds without a busy frame. At that point `tilesToRepair` returns every tile last sent in reduced color, once.
+Rules: switch to `.nv12` after 5 busy frames in a row. Return to `.bgr24` after 0.15 seconds without a frame that was busy or wouldn't have fitted in full color. At that point `tilesToRepair` returns every tile last sent in reduced color, once. Waiting only for busy frames to end isn't enough: on a fast cable reduced color fits, so the app would switch back and forth several times a second while a video plays.
 
 An NV12 tile is its Y rows followed by its CbCr rows. Tiles start on multiples of 64, so chroma always lines up.
 
@@ -423,13 +434,23 @@ func testFourBusyFramesStayFullColor()
 func testFifthBusyFrameSwitchesToReduced()
 func testRepairAfterQuietPeriod() {
     var p = ColorPolicy()
-    for i in 0..<5 { _ = p.frameArrived(linkBusy: true, at: Double(i) / 60) }
+    for i in 0..<5 { _ = p.frameArrived(linkBusy: true, fitsFullColor: false, at: Double(i) / 60) }
     p.sentReduced([4, 5])
     XCTAssertNil(p.tilesToRepair(at: 0.10))
     XCTAssertEqual(p.tilesToRepair(at: 0.25), [4, 5])
     XCTAssertNil(p.tilesToRepair(at: 0.30))
-    XCTAssertEqual(p.frameArrived(linkBusy: false, at: 0.31), .bgr24)
+    XCTAssertEqual(p.frameArrived(linkBusy: false, fitsFullColor: true, at: 0.31), .bgr24)
 }
+func testMotionThatOnlyFitsReducedStaysReduced() {
+    var p = ColorPolicy()
+    for i in 0..<5 { _ = p.frameArrived(linkBusy: true, fitsFullColor: false, at: Double(i) / 60) }
+    p.sentReduced([4])
+    for i in 5..<300 {
+        XCTAssertEqual(p.frameArrived(linkBusy: false, fitsFullColor: false, at: Double(i) / 60), .nv12)
+        XCTAssertNil(p.tilesToRepair(at: Double(i) / 60))
+    }
+}
+func testSmallChangesReturnToFullColor()  // after the switch, frames with fitsFullColor true: .bgr24 once 0.15 s have passed
 func testGrayStaysGray()                  // cb = cr = 128, y in 0...255: r, g and b all equal y
 func testPureRed()                        // y 54, cb 99, cr 255: r >= 253, g <= 3, b <= 3
 func testNV12TileSurvivesExactly()        // random planes: decode(encode(x)) == x
@@ -441,8 +462,8 @@ func testOddSizedTileRoundsChromaUp()     // 3x3 gives 9 + 2*2*2 = 17 bytes
 - [ ] **Step 3:** Implement `setFormat` with `SCStream.updateConfiguration`: `kCVPixelFormatType_32BGRA` for `.bgr24`; `kCVPixelFormatType_420YpCbCr8BiPlanarFullRange` with `colorMatrix = CGDisplayStream.yCbCrMatrix_ITU_R_709_2` for `.nv12`. Log how long it takes until the first frame in the new format. If macOS sends no new frame on a still screen, restart the stream instead.
 - [ ] **Step 4:** Implement `TileComparer { init(grid: TileGrid); func changed(in frame: CapturedFrame, candidates: IndexSet) -> IndexSet }`. It keeps a copy of the last sent picture and drops candidate tiles whose bytes are equal. A tile last sent in the other format always counts as changed. This covers change lists that are broader than the real change.
 - [ ] **Step 5:** Receiver: keep the BGRA texture, and add an `r8Unorm` Y texture (5120 x 2880), an `rg8Unorm` CbCr texture (2560 x 1440) and an 80 x 45 `r8Uint` map that says which format each tile was last sent in. The shader reads the map and picks the source, keeps chroma sampling inside its own tile, and converts with `YCbCr.toRGB`. `--verify` compares each tile's stored bytes in the format it was sent.
-- [ ] **Step 6:** Sender: a frame is `linkBusy` when `FramePacer.offer` holds it back. Follow `ColorPolicy` with `setFormat`. Run a timer every 50 ms for `tilesToRepair`, since a still screen delivers no new frames; when it returns tiles, switch to `.bgr24` and send them from the first full-color frame.
-- [ ] **Step 7:** Check full-screen motion with a 5K, 60 fps test clip that changes every pixel, for 60 seconds. Expected: the log shows `nv12`, the frame rate meets the target from Gate 1, and the delay stays under 30 ms without growing. Record the CPU and GPU use of both Macs.
+- [ ] **Step 6:** Sender: a frame is `linkBusy` when `FramePacer.offer` holds it back. It is `fitsFullColor` when its changed tiles, at 12,288 bytes each and 60 frames a second, need at most 80% of the link's speed. That speed is the bytes acknowledged per second during the busy frames before the switch, kept until the next switch. Follow `ColorPolicy` with `setFormat`. Run a timer every 50 ms for `tilesToRepair`, since a still screen delivers no new frames; when it returns tiles, switch to `.bgr24` and send them from the first full-color frame.
+- [ ] **Step 7:** Check full-screen motion with a 5K, 60 fps test clip that changes every pixel, for 60 seconds. Expected: the log shows one switch to `nv12` and none back, the frame rate meets the target from Gate 1, and the delay stays under 30 ms without growing. Record the CPU and GPU use of both Macs.
 - [ ] **Step 8:** Pause the clip. Expected: `bgr24` within half a second, and `--verify` prints `match` on the paused picture.
 - [ ] **Step 9:** Check scrolling a full-screen page. Expected: 55 fps or more and delay under 30 ms. Record both.
 - [ ] **Step 10:** Add the NV12 tile layout to `docs/PROTOCOL.md`. Commit: `git commit -am "Skip unchanged tiles and send reduced color in motion"`
@@ -461,7 +482,7 @@ If Step 7 misses its target, find the slow stage before changing anything: log t
 - Test: `CableCore/Tests/CableCoreTests/HandshakeTests.swift`
 
 **Interfaces:**
-- Produces: `struct Identity { let name: String; let publicKey: Data; func sign(_ data: Data) throws -> Data; static func loadOrCreate(name: String) throws -> Identity }`, `struct TrustedPeers { func contains(_ publicKey: Data) -> Bool; mutating func add(_ publicKey: Data, name: String); mutating func remove(_ publicKey: Data) }`, `struct SessionKeys { let send: SymmetricKey; let receive: SymmetricKey }`, `struct ReceiverHandshake { var sessionKeys: SessionKeys? { get }; mutating func receive(_ m: Message, trusted: TrustedPeers, isBusy: Bool) throws -> [Action] }`, and `SenderHandshake` with the same shape without `isBusy`, where `enum Action: Equatable { case send(Message), askUser(name: String), start, refuse(Reason) }` and `enum Reason: String { case busy, declined, badSignature, version }`
+- Produces: `struct Identity { let name: String; let publicKey: Data; func sign(_ data: Data) throws -> Data; static func loadOrCreate(name: String) throws -> Identity }`, `struct TrustedPeers { func contains(_ publicKey: Data) -> Bool; mutating func add(_ publicKey: Data, name: String); mutating func remove(_ publicKey: Data) }`, `struct SessionKeys { let send: SymmetricKey; let receive: SymmetricKey }`, `struct ReceiverHandshake { var sessionKeys: SessionKeys? { get }; mutating func receive(_ m: Message, trusted: TrustedPeers, isBusy: Bool) throws -> [Action]; mutating func answer(allowed: Bool) -> [Action] }`, and `struct SenderHandshake { var sessionKeys: SessionKeys? { get }; mutating func begin() -> [Action]; mutating func receive(_ m: Message, trusted: TrustedPeers) throws -> [Action] }`, where `enum Action: Equatable { case send(Message), askUser(name: String), start, refuse(Reason) }` and `enum Reason: String { case busy, declined, badSignature, version }`
 
 Keys are Ed25519 (`Curve25519.Signing`), kept in the Keychain. Messages are JSON with sorted keys:
 
@@ -469,6 +490,8 @@ Keys are Ed25519 (`Curve25519.Signing`), kept in the Keychain. Messages are JSON
 2. `welcome` from the receiver: the same fields plus `width` and `height`.
 3. `proof` from each side: a signature over `"lendlight-1" + role + sender nonce + receiver nonce + sender key + receiver key + sender exchange + receiver exchange`.
 4. `decision` from the receiver: `allowed`, `waiting`, or a refusal reason.
+
+`begin` gives the `hello` to send. After `askUser`, the receiver answers `waiting`, and `answer` takes the click in `ApprovalWindow`: **Allow** gives the `allowed` decision and `start`, **Don't Allow** gives `refuse(.declined)`. Without an open question, `answer` gives nothing.
 
 `sessionKeys` is `nil` until `start`. It comes from HKDF-SHA256 over the shared secret, with both nonces as salt, sender's first, and `"lendlight-1 to receiver"` or `"lendlight-1 to sender"` as info. Only Task 12 uses it. It is here so that the handshake doesn't change after Macs have been paired.
 
@@ -487,7 +510,7 @@ func testBothSidesGetMatchingKeys()           // sender.send == receiver.receive
 ```
 
 - [ ] **Step 2:** Run `swift test --package-path CableCore --filter HandshakeTests`, expected to fail to compile. Implement, then run again, expected to pass.
-- [ ] **Step 3:** Receiver: advertise `_lendlight._tcp` with one `NWListener` per direct cable (`requiredInterface`). TXT record: `v=1`, `id` = first 16 hex digits of the SHA-256 of the key, `state` = `ready` or `busy`. Rebuild the listeners when `NWPathMonitor` reports a change. Keep the decoder limit at 4 KiB until `start`.
+- [ ] **Step 3:** Receiver: advertise `_lendlight._tcp` with one `NWListener` per direct cable (`requiredInterface` from `DirectCable.networkInterface(for:)`). TXT record: `v=1`, `id` = first 16 hex digits of the SHA-256 of the key, `state` = `ready` or `busy`. Rebuild the listeners when `NWPathMonitor` reports a change. Keep the decoder limit at 4 KiB until `start`.
 - [ ] **Step 4:** Sender: `ReceiverBrowser` publishes `[FoundReceiver]`, where `struct FoundReceiver: Identifiable { let id: String; let name: String; let state: String; let endpoint: NWEndpoint; let interface: NWInterface }`, keeping only results seen on a direct cable. Connect with `requiredInterface` set to that interface.
 - [ ] **Step 5:** `ApprovalWindow` text: "Let “{name}” use this iMac as its display?" with buttons **Allow** and **Don't Allow**.
 - [ ] **Step 6:** Check on both Macs. Expected: the iMac is found within 2 seconds of plugging in the cable; it asks once and never again; and with the cable out and both on the same Wi-Fi, nothing is found.
@@ -496,14 +519,14 @@ func testBothSidesGetMatchingKeys()           // sender.send == receiver.receive
 ### Task 9: Auto-connect and the menu bar app
 
 **Files:**
-- Create: `CableCore/Sources/CableCore/ConnectionPolicy.swift`, `Sender/SenderApp.swift`, `Receiver/ReceiverApp.swift`
-- Modify: `Sender/StreamSender.swift`, `Receiver/StreamReceiver.swift`, both `main.swift` files
+- Create: `CableCore/Sources/CableCore/ConnectionPolicy.swift`, `Sender/SenderApp.swift`, `Receiver/ReceiverApp.swift`, `Receiver/dev.lendlight.receiver.agent.plist`
+- Modify: `project.yml`, `Sender/StreamSender.swift`, `Receiver/StreamReceiver.swift`, both `main.swift` files
 - Test: `CableCore/Tests/CableCoreTests/ConnectionPolicyTests.swift`
 
 **Interfaces:**
-- Produces: `struct ConnectionPolicy { enum Event { case found(id: String, trusted: Bool), lost, connected, failed, userConnect(id: String), userDisconnect, woke, otherScreens(present: Bool) }; enum Command: Equatable { case connect(id: String), retry(after: TimeInterval), removeDisplay(after: TimeInterval), keepDisplay, none }; var isPaused: Bool; mutating func handle(_ event: Event) -> [Command] }`
+- Produces: `struct ConnectionPolicy { enum Event { case found(id: String, trusted: Bool), lost, connected, failed, userConnect(id: String), userDisconnect, woke, otherScreens(present: Bool) }; enum Command: Equatable { case connect(id: String), disconnect, retry(after: TimeInterval), removeDisplay(after: TimeInterval), keepDisplay, none }; var isPaused: Bool; mutating func handle(_ event: Event) -> [Command] }`
 
-Rules: retry after 0.5, 1, 2, then every 5 seconds. A lost connection removes the virtual display after 10 seconds when another screen is present, and keeps it when none is, because a mini would otherwise be left with no screen at all. `isPaused` means that you disconnected the display. It is saved, so it survives sleep and a restart of the app.
+Rules: retry after 0.5, 1, 2, then every 5 seconds. A lost connection removes the virtual display after 10 seconds when another screen is present, and keeps it when none is, because a mini would otherwise be left with no screen at all. `userDisconnect` while connected gives `disconnect` and removes the virtual display at once, or keeps it when there is no other screen. `isPaused` means that you disconnected the display. It is saved, so it survives sleep and a restart of the app.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -520,6 +543,7 @@ func testDisconnectPausesThroughSleepAndCablePull() {
     XCTAssertTrue(p.handle(.userConnect(id: "a")).contains(.connect(id: "a")))
     XCTAssertFalse(p.isPaused)
 }
+func testDisconnectClosesTheConnection()  // .otherScreens(present: true), connected, .userDisconnect: [.disconnect, .removeDisplay(after: 0)]
 func testRetryDelays()                    // 0.5, 1, 2, 5, 5 and back to 0.5 after .connected
 func testLostConnectionRemovesDisplayAfterTenSeconds()   // .otherScreens(present: true), .lost gives .removeDisplay(after: 10)
 func testLostConnectionKeepsDisplayWhenItIsTheOnlyOne()  // .otherScreens(present: false), .lost gives .keepDisplay
@@ -529,7 +553,7 @@ func testUnpluggingTheOtherScreenCancelsRemoval()        // .lost, then .otherSc
 - [ ] **Step 2:** Run `swift test --package-path CableCore --filter ConnectionPolicyTests`, expected to fail to compile. Implement, then run again, expected to pass.
 - [ ] **Step 3:** Both sides send `heartbeat` every second and drop the connection after 3 seconds of silence. On every new connection, reset the decoder and call `FramePacer.reset(all:)`, so the first frame is a keyframe.
 - [ ] **Step 4:** Sender menu (`MenuBarExtra`): one row per found iMac with its state, **Connect display** or **Disconnect display**, **Forget this iMac**, **Open at login** (`SMAppService.mainApp`), **Quit**. With no direct cable: "No cable connection found. Check Thunderbolt Bridge in Network settings."
-- [ ] **Step 5:** Receiver menu: the connected computer's name, **Disconnect display**, **Forget…**, **Open at login**, **Quit**. Here **Open at login** is a login agent (`SMAppService.agent`) with `KeepAlive` set to `SuccessfulExit: false`, so launchd also opens the app again after a crash. A second copy exits at once with code 0. If the screen is not at 2560 x 1440, add "Set this iMac's display to Default for a sharp picture."
+- [ ] **Step 5:** Receiver menu: the connected computer's name, **Disconnect display**, **Forget…**, **Open at login**, **Quit**. Here **Open at login** is a login agent (`SMAppService.agent`) with `KeepAlive` set to `SuccessfulExit: false`, so launchd also opens the app again after a crash. Its property list is `dev.lendlight.receiver.agent.plist`, with `Label` and `BundleProgram` pointing to the app's own executable, and `project.yml` copies it into the app at `Contents/Library/LaunchAgents`. A second copy exits at once with code 0. If the screen is not at 2560 x 1440, add "Set this iMac's display to Default for a sharp picture."
 - [ ] **Step 6:** Check: pull and replug the cable 20 times. Expected: each reconnect takes under 5 seconds, no crash, windows stay in place when the cable returns within 10 seconds, windows move to another screen when it doesn't and one is present, and the iMac shows its own desktop while unplugged.
 - [ ] **Step 7:** Commit: `git commit -am "Add auto-connect and menu bar apps"`
 
@@ -550,7 +574,7 @@ func testUnpluggingTheOtherScreenCancelsRemoval()        // .lost, then .otherSc
 - [ ] **Step 6:** Check each and record the result in `docs/measurements.md`:
   - Lock with Control-Command-Q: the lock screen shows on the iMac, the password dots appear while typing, and unlocking returns the desktop.
   - Leave it locked with `lockedDisplayMinutes` set to 2: both screens go dark, and a key on the sending Mac brings the lock screen back.
-  - Put the Mac to sleep and wake it: connected again in under 5 seconds.
+  - Put the Mac to sleep and wake it, 20 times: connected again in under 5 seconds each time.
   - MacBook: close the lid for a minute, then open it: connected again in under 5 seconds.
   - MacBook: unplug the charger while locked: the display assertion is gone from `pmset -g assertions`.
   - MacBook: closed lid, on the charger, with an external keyboard and mouse: record whether the iMac picture stays for 10 minutes. This is a finding, not a pass or fail. If the MacBook sleeps, write "lid open only" in the README and add no workaround.
@@ -847,7 +871,7 @@ func testOtherModifiersPass()                     // macOS uses Option or Contro
 - `userDisconnect` while connected gives `use(.input)` and removes the virtual display at once, or `keepDisplay` with no other screen. The connection stays.
 - While `isPaused`, a trusted iMac is still connected to, and `connected` gives `use(.input)`. It never gives `use(.display)`.
 - `userConnect` gives `use(.display)`.
-- `sharing(isOn: false)` while paused closes the connection, as in Task 9.
+- `sharing(isOn: false)` while paused gives `disconnect`, as in Task 9.
 
 Message type `mode` carries JSON with sorted keys, only after `start`:
 
@@ -1024,8 +1048,8 @@ func testGestureRoundTrip()                       // every kind and phase; an am
 ### Task 15: Final checks
 
 **Files:**
-- Create: `scripts/check-brightness.sh`, `scripts/check-input.sh`
-- Modify: `README.md`, `docs/measurements.md`
+- Create: `scripts/check-brightness.sh`, `scripts/check-input.sh`, `Shared/Assets.xcassets`
+- Modify: `project.yml`, `README.md`, `docs/measurements.md`
 
 - [ ] **Step 1:** `check-brightness.sh` fails if, in `Sender`, `Receiver`, `Shared` or `CableCore/Sources`, any of these is found: `DisplayServices` outside `Shared/PanelBrightness.swift`; `PanelBrightness.setLevel` or `PanelBrightness.setAutomatic` outside `Receiver/BrightnessControl.swift`; `IODisplaySetFloatParameter` or `CoreDisplay_Display_SetUserBrightness` anywhere. Run it. Expected: exit code 0.
 - [ ] **Step 2:** `check-input.sh` fails if, in the same folders, any of these is found: `CGEvent.tapCreate` outside `Sender/InputCapture.swift` and `Sender/BrightnessKeys.swift`; `.post(tap:` outside `Receiver/InputPlayer.swift`; a `print`, `NSLog`, `os_log` or `Logger` call in `InputEvent.swift`, `KeyMap.swift`, `InputCapture.swift` or `InputPlayer.swift`, apart from lines marked `// input-test only`. Run it. Expected: exit code 0.
@@ -1034,7 +1058,8 @@ func testGestureRoundTrip()                       // every kind and phase; an am
 - [ ] **Step 5:** Eight-hour run with `--verify` on. Expected: only `match`, no steady growth in memory in either app, and the same delay at the end as at the start. Then one hour of controlling the iMac with the display off, with the same expectations for memory and input delay.
 - [ ] **Step 6:** Repeat the checks of Tasks 6 to 14 on the other Mac, so both the MacBook and the mini are covered. On the mini, also check it with no monitor attached: restart, log in by typing the password unseen, and the desktop appears on the iMac within 15 seconds without a click.
 - [ ] **Step 7:** Fill in every target from the spec's "How we'll know it works" table with the measured value and pass or fail, one column per Mac.
-- [ ] **Step 8:** Complete `README.md`: install, permissions (including Accessibility on the sending Mac for the brightness keys and input sharing, its new name and warnings from macOS 27.3, and Accessibility on the iMac for input sharing only), how brightness behaves on each Mac, how to switch the keyboard and trackpad and get them back, which gestures work, turning off Universal Control, the typing method to set on the iMac, the monthly Screen Recording prompt, where the login screen shows on each Mac, the closed-lid result, the display sizes that stayed with their measured speed and GPU use, extra battery use, and protected video showing black. Remove the Team ID and the iMac's address from `docs/measurements.md` before the repository becomes public; they stay in the git history, so tell Tuan before that happens. Commit.
+- [ ] **Step 8:** Make the app icon for both apps from `design/icon-sketch.svg`, in the sizes macOS needs, and show it to Tuan before committing.
+- [ ] **Step 9:** Complete `README.md`: install, permissions (including Accessibility on the sending Mac for the brightness keys and input sharing, its new name and warnings from macOS 27.3, and Accessibility on the iMac for input sharing only), how brightness behaves on each Mac, how to switch the keyboard and trackpad and get them back, which gestures work, turning off Universal Control, the typing method to set on the iMac, the monthly Screen Recording prompt, where the login screen shows on each Mac, the closed-lid result, the display sizes that stayed with their measured speed and GPU use, extra battery use, and protected video showing black. Remove the Team ID and the iMac's address from `docs/measurements.md` before the repository becomes public; they stay in the git history, so tell Tuan before that happens. Commit.
 
 ---
 
@@ -1042,9 +1067,9 @@ func testGestureRoundTrip()                       // every kind and phase; an am
 
 The design and this plan were reviewed together on December 28, 2026. Work through one milestone at a time, and start a new session for each, so it begins with a clear head. The superpowers plugin must be installed in Claude Code. Say:
 
-> Use superpowers:subagent-driven-development to carry out docs/superpowers/plans/2026-12-27-lendlight-plan.md, Milestone 1 only. Read the design in docs/superpowers/specs first. Stop at Gate 1 and show me the numbers.
+> Use superpowers:subagent-driven-development to carry out docs/superpowers/plans/2026-12-27-lendlight-plan.md, Milestone 1 only. Read the design in docs/superpowers/specs and docs/measurements.md first. Check the open points under "Before you start" that Milestone 1 needs, and tell me if one fails. Work on a branch named milestone-1 and push nothing. Stop at Gate 1 and show me the numbers.
 
-Repeat for each milestone in the order above. Stop at every gate.
+Repeat for each milestone in the order above, each on its own branch. Merge a milestone into `master` when Tuan agrees, so that the next one starts from it. Stop at every gate.
 
 ## Open questions
 

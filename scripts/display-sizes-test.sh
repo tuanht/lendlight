@@ -5,7 +5,7 @@
 #   sh display-sizes-test.sh
 # Needs Apple's command line tools (xcode-select --install). No admin password.
 # It adds a pretend 27-inch screen for up to 5 minutes, then removes it again.
-# It uses private Apple classes and has not been run on a real Mac yet.
+# It uses private Apple classes. Run on an M1 Pro MacBook with macOS 27.0.1 on December 28, 2026.
 set -e
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT

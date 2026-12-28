@@ -66,6 +66,7 @@ Full color at 5K60 does not fit the cable on every frame, which is why only chan
 
 - **Normal work:** typing, windows and scrolling go in full color whenever the changes fit.
 - **Full-screen motion:** when changes don’t fit for several frames in a row, the Mac switches to reduced color. macOS then delivers the frames in reduced color directly, and the iMac’s GPU converts them for display, so neither processor does that work. The goal is 5K at close to 60 fps, which needs about 11 Gbit/s.
+- **While motion goes on:** the picture stays in reduced color until the changes would fit in full color again. A cable that keeps up with reduced color is no reason to switch back.
 - **When motion stops:** the whole picture is sent again in full color within about half a second.
 - **Matching the iMac:** the Mac captures in Display P3 and labels frames that way. The iMac’s own color profile then handles the final step.
 
@@ -281,7 +282,7 @@ These targets are proposals to adjust after step 2. Version 1 is ready only when
 | Normal desktop work | 55 fps or more while scrolling a full-screen page |
 | Full-screen motion | 55 fps or more at 5K in reduced color, if the link reaches 11 Gbit/s |
 | Delay added | Under 30 ms |
-| Mac’s GPU use | Clearly below TargetBridge in the same test, at the default size |
+| Mac’s GPU use | Power and active time both clearly below TargetBridge in the same test, at the default size |
 | Reconnect after cable or wake | Under 5 seconds, 20 times in a row |
 | Long run | 8 hours with no growing memory use or delay |
 | Brightness following, when on | The iMac settles within 2 seconds of a change on the MacBook, with no visible jump or flicker |

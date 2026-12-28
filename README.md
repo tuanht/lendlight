@@ -2,7 +2,7 @@
 
 Use an iMac 5K as a display for another Mac, over one Thunderbolt cable.
 
-**Status:** design stage. There is no code yet, and nothing here has been tested on real Macs.
+**Status:** design stage. There is no app code yet. Two small tests have run on real Macs, and their results are in [measurements](docs/measurements.md).
 
 ## What it aims to do
 
