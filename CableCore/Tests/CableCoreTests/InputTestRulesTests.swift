@@ -6,69 +6,120 @@ import XCTest
 final class InputTestRulesTests: XCTestCase {
     // MARK: Fine movement
 
-    private func movement(deltas: (Int) -> Double, unaccelerated: (Int) -> Double) -> FineMovement {
-        var m = FineMovement()
-        // 0.3 points each, so the pointer travels 59.7 points after the first event.
-        for step in 0 ..< 200 {
-            m.add(deltas: CGVector(dx: deltas(step), dy: 0), unaccelerated: CGVector(dx: unaccelerated(step), dy: 0),
-                  location: CGPoint(x: 500 + Double(step) * 0.3, y: 400))
+    private struct FixedNumbers: RandomNumberGenerator {
+        var state: UInt64
+
+        mutating func next() -> UInt64 {
+            state = state &* 6364136223846793005 &+ 1442695040888963407
+            return state ^ (state >> 29)
         }
-        return m
     }
 
-    func testTheFirstSourceThatIsFineAndAddsUp() {
-        XCTAssertEqual(movement(deltas: { _ in 0.3 }, unaccelerated: { _ in 0.3 }).best, .deltas)
-        // Whole points that catch up: right in total, but too coarse.
-        let whole = { (step: Int) in (Double(step + 1) * 0.3).rounded(.down) - (Double(step) * 0.3).rounded(.down) }
-        XCTAssertEqual(movement(deltas: whole, unaccelerated: { _ in 0.3 }).best, .location)
-        XCTAssertEqual(movement(deltas: { _ in 0.1 }, unaccelerated: { _ in 0.1 }).best, .location, "fine, but not the way of the pointer")
-    }
+    private enum Place: CaseIterable { case exact, halves, rounded, floored }
 
-    func testNoneWhenThePointerMovesInWholePoints() {
-        var m = FineMovement()
-        for step in 0 ..< 120 {
-            m.add(deltas: CGVector(dx: 1, dy: 0), unaccelerated: CGVector(dx: 0.4, dy: 0), location: CGPoint(x: step, y: 0))
-        }
-        XCTAssertNil(m.best)
-        XCTAssertNil(FineMovement().best)
-        XCTAssertEqual(m.findings.map(\.isFine), [false, false, true])
-        XCTAssertEqual(m.findings.map(\.addsUp), [true, true, false])
-    }
-
-    /// A finger that goes to and fro ends where it began, so there every source has the right sum.
-    private func toAndFro(scale: Double, points: Double, turns: Int) -> FineMovement {
-        var m = FineMovement(), x = 0.0
-        m.add(deltas: .zero, unaccelerated: .zero, location: CGPoint(x: 500, y: 400))
-        for turn in 0 ..< turns {
-            for _ in 0 ..< Int((points / 0.3).rounded()) {
-                let way = turn % 2 == 0 ? 0.3 : -0.3
-                x += way
-                m.add(deltas: CGVector(dx: way * scale, dy: 0), unaccelerated: .zero, location: CGPoint(x: 500 + x, y: 400))
+    /// A finger that goes to and fro for `seconds` at 120 events a second, 1.5 seconds each way, and shakes a little. The delta
+    /// fields and the fields 170 and 171 hold its way times these scales. Without the first one, the deltas are whole points
+    /// that catch up.
+    private func finger(_ speed: Double, seconds: Int = 10, diagonal: Bool = false, place: Place = .exact, deltas: Double? = 1,
+                        unaccelerated: Double = 0.6, seed: UInt64 = 1) -> FineMovement {
+        func shown(_ value: Double) -> Double {
+            switch place {
+            case .exact: value
+            case .halves: (value * 2).rounded() / 2
+            case .rounded: value.rounded()
+            case .floored: value.rounded(.down)
             }
         }
-        return m
+        var numbers = FixedNumbers(state: seed), movement = FineMovement()
+        var x = 500.3, y = 400.7, whole = CGPoint(x: 500, y: 401)
+        for event in 0 ..< seconds * 120 {
+            let step = speed / 120, turn = event / 180 % 2 == 0 ? 1.0 : -1
+            let dx = turn * step * Double.random(in: 0.5 ... 1.5, using: &numbers)
+            let dy = (diagonal ? turn * step * 0.6 : 0) + step * Double.random(in: -0.15 ... 0.15, using: &numbers)
+            x += dx
+            y += dy
+            let next = CGPoint(x: x.rounded(), y: y.rounded())
+            defer { whole = next }
+            movement.add(deltas: deltas.map { CGVector(dx: dx * $0, dy: dy * $0) } ?? CGVector(dx: next.x - whole.x, dy: next.y - whole.y),
+                         unaccelerated: CGVector(dx: dx * unaccelerated, dy: dy * unaccelerated),
+                         location: CGPoint(x: shown(x), y: shown(y)))
+        }
+        return movement
     }
 
-    func testTheWrongScaleShowsAlsoToAndFro() {
-        for (points, turns) in [(30.0, 4), (6, 20), (1.5, 80)] {
-            XCTAssertEqual(toAndFro(scale: 1, points: points, turns: turns).best, .deltas)
-            XCTAssertEqual(toAndFro(scale: 0.5, points: points, turns: turns).best, .location, "\(points) points")
-            XCTAssertEqual(toAndFro(scale: 1.2, points: points, turns: turns).best, .location, "\(points) points")
+    /// 4 points a second need more time than the others.
+    private static let speeds = [(4.0, 30), (10, 10), (25, 10), (60, 10)]
+
+    private func forEachFinger(_ check: (_ speed: Double, _ seconds: Int, _ diagonal: Bool, _ place: Place, _ seed: UInt64, _ name: String) -> Void) {
+        for (speed, seconds) in Self.speeds {
+            for diagonal in [false, true] {
+                for place in Place.allCases {
+                    for seed in 1 ... 4 as ClosedRange<UInt64> {
+                        check(speed, seconds, diagonal, place, seed, "\(speed) points/s, diagonal \(diagonal), \(place), seed \(seed)")
+                    }
+                }
+            }
+        }
+    }
+
+    /// macOS may report the pointer's place in whole points although the deltas are right.
+    func testRightDeltasAreTakenHoweverThePlaceIsRounded() {
+        forEachFinger { speed, seconds, diagonal, place, seed, name in
+            let m = finger(speed, seconds: seconds, diagonal: diagonal, place: place, seed: seed)
+            XCTAssertTrue(m.hasEnough, name)
+            XCTAssertEqual(m.best, .deltas, name)
+        }
+    }
+
+    /// The sum alone would be right in the end, because the finger goes to and fro.
+    func testTheWrongScaleIsNeverTaken() {
+        forEachFinger { speed, seconds, diagonal, place, seed, name in
+            for scale in [0.5, 2] {
+                let m = finger(speed, seconds: seconds, diagonal: diagonal, place: place, deltas: scale, unaccelerated: scale, seed: seed)
+                XCTAssertNil(m.best, "scale \(scale), \(name)")
+            }
+        }
+    }
+
+    func testFields170And171WhenTheDeltasAreWhole() {
+        forEachFinger { speed, seconds, diagonal, place, seed, name in
+            let m = finger(speed, seconds: seconds, diagonal: diagonal, place: place, deltas: nil, unaccelerated: 1, seed: seed)
+            XCTAssertEqual(m.best, .unaccelerated, name)
+            XCTAssertFalse(m.isOnlyPlaceFine, name)
+        }
+    }
+
+    /// The place stands still while the pointer is frozen, so it is never an answer, however fine it is.
+    func testThePlaceIsNeverTaken() {
+        let fine = finger(25, deltas: nil), whole = finger(25, place: .rounded, deltas: nil)
+        XCTAssertNil(fine.best)
+        XCTAssertTrue(fine.isOnlyPlaceFine)
+        XCTAssertNil(whole.best)
+        XCTAssertFalse(whole.isOnlyPlaceFine)
+        XCTAssertFalse(finger(25).isOnlyPlaceFine)
+        XCTAssertEqual(fine.findings.map(\.isFine), [false, true, true])
+    }
+
+    func testShortStrokes() {
+        // 1.5 seconds each way, so 6 points.
+        for place in Place.allCases {
+            XCTAssertEqual(finger(4, seconds: 40, place: place).best, .deltas, "\(place)")
+            XCTAssertNil(finger(4, seconds: 40, place: place, deltas: 0.5).best, "\(place)")
         }
     }
 
     func testTooLittleMovementShowsNothing() {
         XCTAssertFalse(FineMovement().hasEnough)
-        let short = toAndFro(scale: 1, points: 30, turns: 1), long = toAndFro(scale: 1, points: 30, turns: 2)
-        XCTAssertFalse(short.hasEnough)
-        XCTAssertNil(short.best)
-        XCTAssertTrue(long.hasEnough)
+        XCTAssertFalse(finger(4).hasEnough, "40 points")
+        XCTAssertNil(finger(4).best)
+        XCTAssertFalse(finger(4).isOnlyPlaceFine)
+        XCTAssertFalse(finger(0.5, seconds: 200).hasEnough, "it only shakes, and no stroke can be told from that")
         // Far, but in too few steps.
         var fast = FineMovement()
         for step in 0 ..< 50 {
             fast.add(deltas: CGVector(dx: 10.5, dy: 0), unaccelerated: .zero, location: CGPoint(x: Double(step) * 10.5, y: 0))
         }
-        XCTAssertNil(fast.best)
+        XCTAssertFalse(fast.hasEnough)
     }
 
     // MARK: Rate

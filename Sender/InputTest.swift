@@ -26,7 +26,9 @@ final class InputTest: @unchecked Sendable {
         /// macOS hides all keys from a tap while a password is typed, and so the shortcut too.
         var isSecureInputOn: () -> Bool = { IsSecureEventInputEnabled() }
         var parts = InputTest.parts
-        var fineSeconds = 10, countdown = 5
+        /// The slow movement goes on until there is enough of it.
+        var fineSeconds = 10 ... 40
+        var countdown = 5
     }
 
     /// In the order of `InputTestPart.all`.
@@ -132,10 +134,10 @@ final class InputTest: @unchecked Sendable {
 
     /// Which source to use for the rest of the test. This part only listens, and the pointer moves as always.
     private func fineMovement() async -> MovementSource {
-        await show("In 3 seconds: on this Mac, move one finger as slowly as you can for \(setup.fineSeconds) seconds. "
+        await show("In 3 seconds: on this Mac, move one finger slowly, to and fro, until this window says something else. "
             + "Stay away from the edges.")
         try? await Task.sleep(for: .seconds(min(3, setup.countdown)))
-        await show("Move one finger as slowly as you can.")
+        await show("Move one finger slowly, to and fro.")
         let thread = LoopThread(name: "dev.lendlight.sender.input-test"), readings = Readings()
         let tap = OSAllocatedUnfairLock<CaptureTap?>(uncheckedState: nil)
         thread.perform { [setup] in
@@ -145,7 +147,13 @@ final class InputTest: @unchecked Sendable {
             }
             tap.withLockUnchecked { $0 = made }
         }
-        try? await Task.sleep(for: .seconds(setup.fineSeconds))
+        try? await Task.sleep(for: .seconds(setup.fineSeconds.lowerBound))
+        for _ in setup.fineSeconds.dropFirst() {
+            let hasEnough = await withCheckedContinuation { answer in thread.perform { answer.resume(returning: readings.fine.hasEnough) } }
+            if hasEnough { break }
+            try? await Task.sleep(for: .seconds(1))
+        }
+        await show("That is enough. The next part comes soon.")
         await withCheckedContinuation { done in
             thread.perform {
                 tap.withLockUnchecked { $0 }?.remove()
@@ -161,14 +169,14 @@ final class InputTest: @unchecked Sendable {
         log("movements a second: \(Self.text(readings.rate.perSecond))")
         let best = fine.best
         if !fine.hasEnough {
-            note(.notTested, "too little movement to tell how fine it is")
-        } else if best == .location {
-            // The place doesn't change while the pointer is frozen.
-            note(.fail, "only the change of place is fine, and it needs a pointer that isn't frozen. That is still to be built")
+            note(.notTested, "too little movement in \(setup.fineSeconds.upperBound) seconds to tell how fine it is")
         } else if let best {
-            note(.pass, "\(Self.name(best)) has fractions of a point and adds up")
+            note(.pass, "the \(Self.name(best)) have fractions of a point and add up")
+        } else if fine.isOnlyPlaceFine {
+            note(.fail, "only the change of place has fractions of a point, and the pointer's place stands still while this Mac controls "
+                + "the iMac. So neither the delta fields nor the fields 170 and 171 can be used as they are")
         } else {
-            note(.fail, "no source has fractions of a point and adds up, so pointing would be coarser than on this Mac")
+            note(.fail, "neither the delta fields nor the fields 170 and 171 have fractions of a point and add up, so pointing would be coarser than on this Mac")
         }
         let source = best == .unaccelerated ? MovementSource.unaccelerated : InputDefaults.movement
         log("the rest of the test uses the \(Self.name(source))")
@@ -207,7 +215,7 @@ final class InputTest: @unchecked Sendable {
         func ways(_ values: [Double]) -> String { values.map { String(format: "%.2f", $0) }.joined(separator: " ") }
         return name(finding.source) + ": \(finding.fractions) of \(finding.readings) readings with fractions, "
             + String(format: "at most %.2f points from the pointer. ", finding.mostApart)
-            + "Right, left, down and up: \(ways(finding.ways)), the pointer \(ways(finding.pointerWays))"
+            + "Strokes to the right, left, down and up: \(ways(finding.ways)), the pointer \(ways(finding.pointerWays))"
     }
 
     private static func text(_ rate: Double?) -> String { rate.map { String(format: "%.0f", $0) } ?? "none" }

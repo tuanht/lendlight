@@ -1,33 +1,28 @@
 import CoreGraphics
 import Foundation
 
-/// Compares three ways to read a slow movement, while the pointer moves freely on the Mac.
+/// Compares the ways to read a slow movement, while the pointer moves freely on the Mac.
 public struct FineMovement: Sendable {
     public struct Finding: Equatable, Sendable {
         public let source: MovementSource
         /// How many of the readings had fractions of a point, and how many weren't zero.
         public let fractions, readings: Int
-        /// The distance they add up to, against the one between the first and the last place of the pointer.
-        public let sum, travelled: CGVector
+        /// The distance they add up to.
+        public let sum: CGVector
         /// How far this way and the pointer's were apart at most.
         public let mostApart: Double
-        /// How far both went to the right, left, down and up, each on its own.
+        /// How far both went in all strokes to the right, left, down and up.
         public let ways, pointerWays: [Double]
-        /// How far the pointer got from its first place at most.
-        let reach: Double
         /// At least one in ten readings has a fraction. Whole points would make pointing coarser than on the Mac.
         public var isFine: Bool { readings > 0 && fractions * 10 >= readings }
-        /// To 1 point, or 2 percent of a long way, at every moment. A finger that goes to and fro ends near its first place, and
-        /// with short turns even a wrong scale stays near, so each direction has to be right to 5 percent too.
-        public var addsUp: Bool {
-            mostApart <= max(1, 0.02 * reach) && zip(ways, pointerWays).allSatisfy { abs($0 - $1) <= max(1, 0.05 * $1) }
-        }
+        /// It stays near the pointer at every moment. A finger that goes to and fro comes back, and with short strokes even a
+        /// wrong scale stays near, so each direction has to be right too.
+        public let addsUp: Bool
     }
 
     private struct Sum {
         var fractions = 0, readings = 0
         var total = CGVector.zero, mostApart = 0.0
-        var ways = [0.0, 0, 0, 0]
 
         /// `pointer` is how far the pointer is from its first place.
         mutating func add(_ movement: CGVector, pointer: CGVector) {
@@ -35,52 +30,116 @@ public struct FineMovement: Sendable {
             guard movement != .zero else { return }
             readings += 1
             // Places have binary fractions of their own, so don't take a rounding error for one.
-            if [movement.dx, movement.dy].contains(where: { abs($0 - $0.rounded()) > 0.001 }) { fractions += 1 }
+            if [movement.dx, movement.dy].contains(where: { !FineMovement.isWhole($0) }) { fractions += 1 }
             total.dx += movement.dx
             total.dy += movement.dy
-            for (index, way) in [movement.dx, -movement.dx, movement.dy, -movement.dy].enumerated() where way > 0 { ways[index] += way }
         }
     }
 
-    /// Less says nothing: a wrong scale would hide behind the 1 point that is allowed.
+    /// The strokes to and fro along one axis, by the pointer's place. A finger always shakes a little, and what is shorter than
+    /// `least` belongs to the stroke around it.
+    private struct Strokes {
+        /// Longer than the shaking and than what rounding does to a place.
+        private static let least = 3.0
+
+        /// How far everything has gone: the place, the delta fields, and the fields 170 and 171.
+        typealias Way = SIMD3<Double>
+
+        private var low = Way.zero, high = Way.zero
+        /// 1 or -1. Before the first stroke, it is 0.
+        private var direction = 0.0
+        private var start = Way.zero, farthest = Way.zero
+        /// Of the strokes that are over.
+        private var upwards = Way.zero, downwards = Way.zero
+        private var upCount = 0, downCount = 0
+
+        mutating func add(_ way: Way) {
+            if direction == 0 {
+                if way.x < low.x { low = way }
+                if way.x > high.x { high = way }
+                if way.x - low.x >= Self.least { begin(1, from: low, at: way) } else if high.x - way.x >= Self.least {
+                    begin(-1, from: high, at: way)
+                }
+            } else if (way.x - farthest.x) * direction > 0 {
+                farthest = way
+            } else if (farthest.x - way.x) * direction >= Self.least {
+                (upwards, downwards, upCount, downCount) = (up.way, down.way, up.count, down.count)
+                begin(-direction, from: farthest, at: way)
+            }
+        }
+
+        private mutating func begin(_ direction: Double, from start: Way, at way: Way) {
+            self.direction = direction
+            self.start = start
+            farthest = way
+        }
+
+        /// Both with the stroke that still runs, as positive distances.
+        var up: (way: Way, count: Int) { direction > 0 ? (upwards + (farthest - start), upCount + 1) : (upwards, upCount) }
+        var down: (way: Way, count: Int) { direction < 0 ? (downwards + (start - farthest), downCount + 1) : (downwards, downCount) }
+    }
+
+    /// Less says nothing: a wrong scale would hide behind the differences that are allowed.
     private static let leastReadings = 100, leastPath = 50.0
 
     private var first: CGPoint?, last: CGPoint?
     private var readings = 0
-    private var path = 0.0, reach = 0.0
+    private var reach = 0.0
+    /// Whether all places so far had whole points, or whole and half ones.
+    private var hasWholePlaces = true, hasHalfPlaces = true
     private var deltas = Sum(), location = Sum(), unaccelerated = Sum()
+    private var sideways = Strokes(), upright = Strokes()
 
     public init() {}
 
     /// One event. `location` is where the pointer is after it.
     public mutating func add(deltas: CGVector, unaccelerated: CGVector, location: CGPoint) {
         defer { last = location }
+        hasWholePlaces = hasWholePlaces && Self.isWhole(location.x) && Self.isWhole(location.y)
+        hasHalfPlaces = hasHalfPlaces && Self.isWhole(location.x * 2) && Self.isWhole(location.y * 2)
         // The way to the first place is unknown.
         guard let first, let last else { return first = location }
         let pointer = CGVector(dx: location.x - first.x, dy: location.y - first.y)
         readings += 1
-        path += hypot(location.x - last.x, location.y - last.y)
         reach = max(reach, hypot(pointer.dx, pointer.dy))
         self.deltas.add(deltas, pointer: pointer)
         self.unaccelerated.add(unaccelerated, pointer: pointer)
         self.location.add(CGVector(dx: location.x - last.x, dy: location.y - last.y), pointer: pointer)
+        sideways.add([pointer.dx, self.deltas.total.dx, self.unaccelerated.total.dx])
+        upright.add([pointer.dy, self.deltas.total.dy, self.unaccelerated.total.dy])
     }
 
-    /// In the order in which they are wanted.
     public var findings: [Finding] {
-        guard let first, let last else { return [] }
-        let travelled = CGVector(dx: last.x - first.x, dy: last.y - first.y)
-        return [(MovementSource.deltas, deltas), (.location, location), (.unaccelerated, unaccelerated)].map {
-            Finding(source: $0, fractions: $1.fractions, readings: $1.readings, sum: $1.total, travelled: travelled,
-                    mostApart: $1.mostApart, ways: $1.ways, pointerWays: location.ways, reach: reach)
+        guard first != nil else { return [] }
+        let directions = [sideways.up, sideways.down, upright.up, upright.down], pointerWays = directions.map(\.way.x)
+        // How much of the way macOS may keep to itself when it rounds the place.
+        let rounding = hasWholePlaces ? 1 : hasHalfPlaces ? 0.5 : 0
+        return [(MovementSource.deltas, deltas, 1), (.unaccelerated, unaccelerated, 2), (.location, location, 0)].map { source, sum, index in
+            let ways = directions.map(\.way[index])
+            // Along both axes at once, two roundings are 1.42 times as long.
+            let isNear = sum.mostApart <= max(1, 1.5 * rounding, 0.02 * reach)
+            let areRight = directions.allSatisfy { way, count in
+                abs(way[index] - way.x) <= max(1, 0.05 * way.x + rounding * Double(count))
+            }
+            return Finding(source: source, fractions: sum.fractions, readings: sum.readings, sum: sum.total, mostApart: sum.mostApart,
+                           ways: ways, pointerWays: pointerWays, addsUp: isNear && areRight)
         }
     }
 
-    /// Whether the pointer moved enough to tell.
-    public var hasEnough: Bool { readings >= Self.leastReadings && path >= Self.leastPath }
+    /// Whether the pointer moved enough to tell, in strokes.
+    public var hasEnough: Bool {
+        readings >= Self.leastReadings
+            && [sideways.up, sideways.down, upright.up, upright.down].map(\.way.x).reduce(0, +) >= Self.leastPath
+    }
 
-    /// Nil when none has fractions and adds up, or without `hasEnough`.
-    public var best: MovementSource? { !hasEnough ? nil : findings.first { $0.isFine && $0.addsUp }?.source }
+    /// The first that has fractions and adds up. Never the place, which stands still while the pointer is frozen. Nil without
+    /// any, or without `hasEnough`.
+    public var best: MovementSource? { hasEnough ? findings.first { $0.source != .location && $0.isFine && $0.addsUp }?.source : nil }
+
+    /// Only the place has fractions, so the movement is finer than what can be read while the pointer is frozen.
+    public var isOnlyPlaceFine: Bool { hasEnough && best == nil && findings.contains { $0.source == .location && $0.isFine } }
+
+    private static func isWhole(_ value: Double) -> Bool { abs(value - value.rounded()) <= 0.001 }
 }
 
 /// How often events come during a movement.
