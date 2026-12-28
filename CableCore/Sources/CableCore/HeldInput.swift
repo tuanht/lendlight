@@ -5,6 +5,11 @@ public struct HeldInput: Sendable {
 
     public init() {}
 
+    /// Usage codes.
+    public var keys: Set<UInt32> { Set(presses.compactMap { if case .key(let usage, _, _) = $0 { usage } else { nil } }) }
+    /// The first pressed first.
+    public var buttons: [UInt8] { presses.compactMap { if case .button(let number, _, _) = $0 { number } else { nil } } }
+
     /// Call it with each event that is played. Only `releaseAll()` empties the list, whatever the event says.
     public mutating func note(_ event: InputEvent) {
         switch event {

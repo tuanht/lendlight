@@ -35,11 +35,11 @@ final class ReceivedPicture: @unchecked Sendable {
 
     func change(to mode: ModeMessage) throws {
         switch mode {
-        case .display, .idle:
+        case .display, .idle, .input:
             drop()
             visibility.macUses(isOn: mode == .display)
         // Only the iMac sends these.
-        case .showDisplay, .hideDisplay:
+        case .showDisplay, .hideDisplay, .state:
             throw WireError.malformed
         }
     }

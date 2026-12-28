@@ -238,6 +238,34 @@ final class HandshakeTests: XCTestCase {
         XCTAssertNil(try Credentials(name: "iMac", store: store).trusted.mayControl(mac.publicKey))
     }
 
+    func testThePermissionToControlIsSaved() throws {
+        let store = MemoryStore()
+        var credentials = try Credentials(name: "iMac", store: store)
+        try credentials.setMayControl(true, mac.publicKey)
+        XCTAssertNil(credentials.trusted.mayControl(mac.publicKey), "not for a stranger")
+        try credentials.trust(Peer(name: "MacBook Pro", publicKey: mac.publicKey))
+        for allowed in [true, false] {
+            try credentials.setMayControl(allowed, mac.publicKey)
+            XCTAssertEqual(credentials.trusted.mayControl(mac.publicKey), allowed)
+            XCTAssertEqual(try Credentials(name: "iMac", store: store).trusted.mayControl(mac.publicKey), allowed)
+        }
+    }
+
+    /// A test lets every approved Mac control the iMac, but the app must still ask later.
+    func testAPermissionForOneRunIsNotSaved() throws {
+        let store = MemoryStore()
+        var credentials = try Credentials(name: "iMac", store: store)
+        try credentials.trust(Peer(name: "MacBook Pro", publicKey: mac.publicKey))
+        var run = credentials.forOneRun(mayControl: true)
+        XCTAssertEqual(run.identity.publicKey, credentials.identity.publicKey)
+        XCTAssertEqual(run.trusted.mayControl(mac.publicKey), true)
+        XCTAssertFalse(run.trusted.contains(iMac.publicKey))
+        try run.trust(Peer(name: "Renamed", publicKey: mac.publicKey))
+        let saved = try Credentials(name: "iMac", store: store).trusted
+        XCTAssertEqual(saved, credentials.trusted)
+        XCTAssertNil(saved.mayControl(mac.publicKey))
+    }
+
     /// What the apps saved before there was a permission to control.
     func testAnOlderApprovalIsStillReadable() throws {
         let store = MemoryStore(), key = Data(repeating: 7, count: 32)

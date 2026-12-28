@@ -4,6 +4,9 @@ public enum KeyMap {
 
     public static func keyCode(forUsage usage: UInt32) -> UInt16? { codes[usage] }
 
+    /// Every key code that has a usage.
+    public static let keyCodes = table.map(\.code)
+
     private static let usages = Dictionary(uniqueKeysWithValues: table.map { ($0.code, $0.usage) })
     private static let codes = Dictionary(uniqueKeysWithValues: table.map { ($0.usage, $0.code) })
 

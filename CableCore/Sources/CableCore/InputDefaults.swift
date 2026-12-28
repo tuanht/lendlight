@@ -1,8 +1,11 @@
 import Foundation
 
 public enum InputDefaults {
-    /// Whether the Mac shares its keyboard and trackpad until the user decides.
-    public static let share = true
+    /// Whether the Mac shares its keyboard and trackpad until the user decides. Off until the trackpad has passed its test on
+    /// both Macs.
+    public static let share = false
+    /// Where a movement comes from. `--input-test` shows which one has fractions of a point and adds up.
+    public static let movement = MovementSource.deltas
     /// How many points the pointer has to push against the edge before it goes over to the other Mac.
     public static let push: Double = 20
     /// How often both sides say that they are still there while the Mac controls the iMac.

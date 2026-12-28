@@ -53,6 +53,20 @@ public struct Credentials: Sendable {
         try trusted.save(to: store)
     }
 
+    /// The user's answer whether this computer may use its keyboard and trackpad here. Does nothing for a stranger.
+    public mutating func setMayControl(_ allowed: Bool, _ publicKey: Data) throws {
+        let before = trusted
+        trusted.setMayControl(allowed, publicKey)
+        if trusted != before { try trusted.save(to: store) }
+    }
+
+    /// For a test: the same computers with this answer for all of them. Nothing is saved, so the app still asks its user later.
+    public func forOneRun(mayControl allowed: Bool) -> Credentials {
+        var trusted = trusted
+        for peer in trusted.all { trusted.setMayControl(allowed, peer.publicKey) }
+        return Credentials(identity: identity, trusted: trusted, store: MemoryStore())
+    }
+
     private static var computerName: String {
         SCDynamicStoreCopyComputerName(nil, nil) as String? ?? ""
     }

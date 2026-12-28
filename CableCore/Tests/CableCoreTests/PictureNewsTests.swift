@@ -5,7 +5,7 @@ final class PictureNewsTests: XCTestCase {
     /// As the iMac reads them.
     private func text(_ messages: [Message]) throws -> [String] {
         try messages.map {
-            $0.type == .mode ? try ModeMessage(decoding: $0.payload).rawValue : try ScreenStatus(decoding: $0.payload)!.rawValue
+            $0.type == .mode ? try ModeMessage(decoding: $0.payload).kind : try ScreenStatus(decoding: $0.payload)!.rawValue
         }
     }
 

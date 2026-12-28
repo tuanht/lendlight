@@ -11,7 +11,8 @@ final class InputEventTests: XCTestCase {
         .pushedBack(position: 0.625), .stopped, .gesture(gesture),
     ]
 
-    func testSharingDefault() { XCTAssertTrue(InputDefaults.share) }
+    /// Until the trackpad has passed its test on both Macs.
+    func testSharingIsOffByDefault() { XCTAssertFalse(InputDefaults.share) }
 
     func testOtherDefaults() {
         XCTAssertEqual(InputDefaults.push, 20)

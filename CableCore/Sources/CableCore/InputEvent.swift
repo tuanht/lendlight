@@ -109,11 +109,22 @@ extension InputEvent: WithoutContent {
     }
 }
 
+extension InputEvent {
+    /// Whether this side may send it.
+    public func isFrom(_ side: Credentials.Side) -> Bool {
+        switch self {
+        case .enter, .move, .button, .scroll, .key, .releaseAll, .gesture: side == .sender
+        case .played, .pushedBack, .stopped: side == .receiver
+        case .alive: true
+        }
+    }
+}
+
 /// What `SealedInput` seals: one event, with its number and the sender's time.
 public struct InputPacket: Equatable, Sendable {
     static let mostBytes = 256
     /// Far above any real movement in points, and low enough that sums of these stay exact enough.
-    private static let farthest = 1_000_000.0
+    static let farthest = 1_000_000.0
 
     public let sequence: UInt32
     public let nanos: UInt64

@@ -5,23 +5,29 @@ import Foundation
 public struct IMacFeatures: Codable, Equatable, Sendable {
     /// `brightness` messages.
     public let brightness: Bool
+    /// The mode `input` and `input` messages. It says nothing about whether this Mac may control the iMac.
+    public let input: Bool
 
     private static let kind: UInt32 = 3
     /// So that nobody can make the other side read a huge JSON text.
     private static let mostBytes = 4096
 
-    public init(brightness: Bool) {
+    public init(brightness: Bool, input: Bool) {
         self.brightness = brightness
+        self.input = input
     }
 
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         brightness = try values.decodeIfPresent(Bool.self, forKey: .brightness) ?? false
+        input = try values.decodeIfPresent(Bool.self, forKey: .input) ?? false
     }
 
     public func encoded() -> Data {
-        // One truth value can always be written.
-        withUnsafeBytes(of: Self.kind.littleEndian) { Data($0) } + (try! JSONEncoder().encode(self))
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        // Truth values can always be written.
+        return withUnsafeBytes(of: Self.kind.littleEndian) { Data($0) } + (try! encoder.encode(self))
     }
 
     /// Returns nil for a status of another kind.

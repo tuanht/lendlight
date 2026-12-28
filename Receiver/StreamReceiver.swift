@@ -199,7 +199,7 @@ extension StreamReceiver {
 
     /// Call it when a Mac is allowed. An older one ignores the message, and never asks for anything.
     fileprivate func offerBrightness(to session: ReceiverSession) {
-        session.tellFeatures(IMacFeatures(brightness: brightness != nil))
+        session.tellFeatures(IMacFeatures(brightness: brightness != nil, input: false))
         guard brightness != nil, let publicKey = session.publicKey else { return }
         perform(brightnessOwner.connected(publicKey))
     }
