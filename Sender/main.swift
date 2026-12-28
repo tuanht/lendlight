@@ -7,9 +7,9 @@ if arguments.contains("--display-test") {
 } else if arguments.contains("--mirror-test") {
     runTest(mirrorTest)
 } else if let flag = arguments.firstIndex(of: "--capture-test") {
-    // An optional size follows, such as 2048x1152.
+    // An optional size follows, such as 2048x1152. Without one, all of them are tested.
     let size = arguments.dropFirst(flag + 1).first
-    runTest { await captureTest(size: size) }
+    runTest(within: 120) { await captureTest(size: size) }
 }
 
 setvbuf(stdout, nil, _IOLBF, 0)

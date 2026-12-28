@@ -24,6 +24,9 @@ final class SenderChannel: @unchecked Sendable {
     }
     private let state = OSAllocatedUnfairLock(uncheckedState: State())
 
+    let iMac: Peer
+    /// The pixels of the iMac's screen. It refuses a larger picture.
+    let panel: PixelSize
     private let connection: NWConnection
     private let network = DispatchQueue(label: "dev.lendlight.sender.network", qos: .userInteractive)
     // Only used on `network`.
@@ -34,8 +37,10 @@ final class SenderChannel: @unchecked Sendable {
     private var timer: DispatchSourceTimer?
 
     /// `connection` is ready.
-    init(_ connection: NWConnection) {
+    init(_ connection: NWConnection, to iMac: Peer, panel: PixelSize) {
         self.connection = connection
+        self.iMac = iMac
+        self.panel = panel
     }
 
     var hasEnded: Bool { state.withLockUnchecked { $0.hasEnded } }

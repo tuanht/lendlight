@@ -172,6 +172,22 @@ The payload ends with the last tile byte.
 
 A keyframe holds every tile of the picture, so it needs no earlier frame.
 
+### Size of the picture
+
+The width and height can change during a connection, but only with a keyframe. All frames after it have its size, until the
+next keyframe that changes it. That needs no new `mode`, and the frame numbers go on.
+
+- The picture is never wider or higher than the receiver's screen, whose pixels are in the `welcome`. A sender whose
+  display has more pixels shrinks the picture before it sends it, keeping the shape. It never enlarges one.
+- The receiver keeps showing the old picture until the keyframe is complete.
+- It draws the new one as large as it fits, in the middle of the screen, with black around it. A picture with exactly the
+  pixels of the screen is drawn pixel for pixel.
+- Frames of the old size that are still under way are confirmed as usual, or by the `ack` for a newer frame. So right after a
+  change, up to twice the sender's limit can be unconfirmed.
+
+A sender may change the size of its display without a keyframe when the size of the picture stays. This one sends 5120 x 2880
+for a display of 5120 x 2880, 5760 x 3240 and 6400 x 3600 pixels.
+
 ### Frames in parts
 
 A sender may split a frame into several `frame` messages. The receiver can then decode the first tiles
@@ -265,7 +281,8 @@ an index outside the grid, out of order or repeated, a stored size of 0 or above
 a keyframe that does not hold every tile, parts that do not fit together, or an LZ4 block that does not decompress to the raw size.
 
 It also rejects a first frame that is not a keyframe, a frame number that is not above the one before,
-and a picture size it cannot show. So far it shows only 5120 x 2880.
+a picture that is wider or higher than its screen, and another size than in the frame before without a keyframe.
+Receivers from before sizes could change accept only 5120 x 2880, and close the connection on any other.
 
 On a rejected frame the receiver changes nothing in its picture and closes the connection. That is also so when
 only the last part of a frame is bad.

@@ -36,6 +36,12 @@ final class VirtualDisplay {
             .map { DisplaySize(width: $0.width, height: $0.height) }
     }
 
+    /// What macOS says about this screen's size, and about all screens.
+    var look: DisplaySizeWatch.Look {
+        let size = CGDisplayCopyDisplayMode(displayID).map(ShownSize.init)
+        return .init(size: size, screens: Dictionary(onlineDisplays().map { ($0, CGDisplayMirrorsDisplay($0)) }) { first, _ in first })
+    }
+
     private static func isOwn(_ display: CGDirectDisplayID) -> Bool {
         CGDisplayVendorNumber(display) == vendorID && CGDisplayModelNumber(display) == productID
     }
@@ -43,7 +49,8 @@ final class VirtualDisplay {
     /// The sizes macOS lists as Retina sizes for the desktop, the smallest first.
     var offered: [DisplaySize] { sizes.filter { Self.retinaMode($0, of: displayID) != nil } }
 
-    /// macOS remembers the screen's place and size by `serial`, so give each iMac its own.
+    /// macOS remembers the screen's place and size by `serial`, so give each iMac its own. It may still start the screen in
+    /// any size, also in one without Retina, so call `select` afterwards.
     init?(name: String, serial: UInt32) {
         var sizes = DisplaySizes.all
         var screen = Self.create(name: name, serial: serial, sizes: sizes)
@@ -70,10 +77,6 @@ final class VirtualDisplay {
         mirrorGuard.start()
 
         _ = extend()
-        // macOS may start the screen in a size without Retina.
-        if !select(DisplaySizes.standard) {
-            Self.log.error("macOS did not select the standard size")
-        }
     }
 
     deinit {

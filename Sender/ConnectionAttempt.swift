@@ -6,7 +6,8 @@ import os
 /// One try to connect to an iMac, up to its answer.
 final class ConnectionAttempt: @unchecked Sendable {
     enum Outcome {
-        case allowed(NWConnection, Peer)
+        /// With the pixels of the iMac's panel.
+        case allowed(NWConnection, Peer, panel: PixelSize)
         /// The iMac proved its key first.
         case refused(Reason)
         /// It may not be the iMac that it claims to be: `refusal` came without a proof of its key.
@@ -68,8 +69,8 @@ final class ConnectionAttempt: @unchecked Sendable {
         }
         defer { state.withLockUnchecked { $0.approval = nil } }
         switch approval.run() {
-        case .allowed(let peer):
-            return .allowed(connection, peer)
+        case .allowed(let peer, let panel):
+            return .allowed(connection, peer, panel: panel)
         case .refused(let reason, by: .some):
             return .refused(reason)
         case .refused(let reason, by: nil):

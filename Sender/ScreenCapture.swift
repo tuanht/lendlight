@@ -13,6 +13,7 @@ import ScreenCaptureKit
 /// `onFrame`. With all 5 held, the capture stalls.
 struct CapturedFrame {
     let surface: IOSurface
+    let size: PixelSize
     let format: PixelFormat
     /// The changed areas in pixels of `surface`, inside its bounds.
     let dirty: [PixelRect]
@@ -70,12 +71,23 @@ final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     /// The current start. A callback runs only for its stream, so clearing this ends them all.
     private let current = OSAllocatedUnfairLock<Session?>(initialState: nil)
 
-    /// One start of the capture. `stream` is protected by the lock of `current`.
+    /// One start of the capture. All of it is protected by the lock of `current`.
     private final class Session: @unchecked Sendable {
         var stream: SCStream?
-        /// Of the last frame. Only used on `queue`.
-        var lastFormat: PixelFormat?
+        var order = CaptureOrder()
+        var format = PixelFormat.bgr24
+        var drawn, sent: PixelSize
+
+        init(drawn: PixelSize, sent: PixelSize) {
+            self.drawn = drawn
+            self.sent = sent
+        }
+
+        var configuration: SCStreamConfiguration { ScreenCapture.configuration(format, sent) }
     }
+
+    /// How long a new size may take until a frame comes. A still screen may bring none.
+    private static let sizePatience: TimeInterval = 0.5
 
     private static let pixelFormats: [PixelFormat: OSType] = [
         .bgr24: kCVPixelFormatType_32BGRA, .nv12: kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
@@ -85,8 +97,9 @@ final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate {
         self.displayID = displayID
     }
 
-    func start() async throws {
-        let session = Session()
+    /// `drawn` are the pixels that the display has now, and `sent` those that the frames get.
+    func start(drawn: PixelSize, sent: PixelSize) async throws {
+        let session = Session(drawn: drawn, sent: sent)
         let isFirst = current.withLock { current in
             guard current == nil else { return false }
             current = session
@@ -94,19 +107,7 @@ final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate {
         }
         guard isFirst else { throw Failure.alreadyStarted }
         do {
-            let stream = try await makeStream()
-            let isWanted = current.withLock { current in
-                guard current === session else { return false }
-                session.stream = stream
-                return true
-            }
-            guard isWanted else { throw Failure.stopped }
-            try await stream.startCapture()
-            guard current.withLock({ $0 === session }) else {
-                // `stop` may have come too early for this stream.
-                try? await stream.stopCapture()
-                throw Failure.stopped
-            }
+            try await startStream(for: session)
         } catch {
             let wasStopped = current.withLock { current in
                 guard current === session else { return true }
@@ -114,6 +115,28 @@ final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate {
                 return false
             }
             throw wasStopped ? Failure.stopped : error
+        }
+    }
+
+    /// Starts a stream, in place of the one that `session` may have.
+    private func startStream(for session: Session) async throws {
+        let stream = try await makeStream(current.withLock { _ in session.configuration })
+        let (isWanted, old) = current.withLock { current -> (Bool, SCStream?) in
+            guard current === session else { return (false, nil) }
+            defer {
+                session.stream = stream
+                session.order = CaptureOrder()
+            }
+            return (true, session.stream)
+        }
+        guard isWanted else { throw Failure.stopped }
+        // This fails only when it has ended by itself.
+        try? await old?.stopCapture()
+        try await stream.startCapture()
+        guard current.withLock({ $0 === session }) else {
+            // `stop` may have come too early for this stream.
+            try? await stream.stopCapture()
+            throw Failure.stopped
         }
     }
 
@@ -129,16 +152,46 @@ final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     }
 
     /// Lets macOS deliver the picture in another format. A few frames in the old one can still follow.
-    /// Every start begins with `.bgr24`. Wait for one change before asking for the next.
+    /// Every start begins with `.bgr24`. Wait for one change, also of the size, before asking for the next.
     func setFormat(_ format: PixelFormat) async throws {
-        guard let stream = current.withLock({ $0?.stream }) else { throw Failure.stopped }
-        try await stream.updateConfiguration(Self.configuration(format))
+        let (_, stream, configuration) = try change { $0.format = format }
+        try await stream.updateConfiguration(configuration)
     }
 
-    private static func configuration(_ format: PixelFormat) -> SCStreamConfiguration {
+    /// Follows the display to another size, as in `start`. Frames of the old size are dropped from now on, and the next one
+    /// counts as changed everywhere. Returns when that one came, or when the capture was started again for it.
+    func setSize(drawn: PixelSize, sent: PixelSize) async throws {
+        let (session, stream, configuration) = try change {
+            $0.drawn = drawn
+            $0.sent = sent
+            $0.order.change(to: sent)
+        }
+        try await stream.updateConfiguration(configuration)
+        current.withLock { _ in session.order.changed() }
+        let end = ContinuousClock.now + .seconds(Self.sizePatience)
+        while current.withLock({ $0 === session && session.order.isWaiting }) {
+            guard ContinuousClock.now < end else {
+                log("no frame in the new size yet, starting the capture again")
+                return try await startStream(for: session)
+            }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+    }
+
+    private func change(_ body: @Sendable (Session) -> Void) throws -> (Session, SCStream, SCStreamConfiguration) {
+        let changed = current.withLockUnchecked { current -> (Session, SCStream, SCStreamConfiguration)? in
+            guard let session = current, let stream = session.stream else { return nil }
+            body(session)
+            return (session, stream, session.configuration)
+        }
+        guard let changed else { throw Failure.stopped }
+        return changed
+    }
+
+    private static func configuration(_ format: PixelFormat, _ size: PixelSize) -> SCStreamConfiguration {
         let configuration = SCStreamConfiguration()
-        configuration.width = DisplaySizes.standard.pixelWidth
-        configuration.height = DisplaySizes.standard.pixelHeight
+        configuration.width = size.width
+        configuration.height = size.height
         configuration.pixelFormat = pixelFormats[format]!
         if format == .nv12 { configuration.colorMatrix = CGDisplayStream.yCbCrMatrix_ITU_R_709_2 }
         configuration.colorSpaceName = CGColorSpace.displayP3
@@ -149,39 +202,46 @@ final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate {
         return configuration
     }
 
-    private func makeStream() async throws -> SCStream {
+    private func makeStream(_ configuration: SCStreamConfiguration) async throws -> SCStream {
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
         guard let display = content.displays.first(where: { $0.displayID == displayID }) else {
             throw Failure.displayNotFound(displayID)
         }
         let filter = SCContentFilter(display: display, excludingWindows: [])
-        let stream = SCStream(filter: filter, configuration: Self.configuration(.bgr24), delegate: self)
+        let stream = SCStream(filter: filter, configuration: configuration, delegate: self)
         try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
         return stream
     }
 
     func stream(_ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer, of type: SCStreamOutputType) {
-        guard type == .screen, let session = current.withLock({ $0?.stream === stream ? $0 : nil }), let info = Self.info(of: sample),
+        guard type == .screen, isCurrent(stream), let info = Self.info(of: sample),
               let status = (info[.status] as? Int).flatMap(SCFrameStatus.init) else { return }
         onSample?(sample, status)
         guard status == .complete, let buffer = sample.imageBuffer,
               let surface = CVPixelBufferGetIOSurface(buffer)?.takeUnretainedValue(),
               let format = Self.pixelFormats.first(where: { $0.value == CVPixelBufferGetPixelFormatType(buffer) })?.key
         else { return }
-        let width = CVPixelBufferGetWidth(buffer), height = CVPixelBufferGetHeight(buffer)
-        // Without a list of changes, all of it may have changed. In the first frame after a start or in
-        // another format, macOS lists nothing, although the screen can have changed meanwhile.
-        let listed = session.lastFormat == format ? Self.deliveredRects(info) : nil
-        session.lastFormat = format
-        let dirty = listed?.compactMap { Self.pixels(delivered: $0, width: width, height: height) }
-            ?? [PixelRect(x: 0, y: 0, width: width, height: height)]
+        let size = PixelSize(width: CVPixelBufferGetWidth(buffer), height: CVPixelBufferGetHeight(buffer))
+        let (use, drawn) = current.withLock { current -> (CaptureOrder.Use, PixelSize) in
+            guard let session = current, session.stream === stream else { return (.drop, size) }
+            return (session.order.frame(size, format), session.drawn)
+        }
+        guard use != .drop else { return }
+        // Without a list of changes, all of it may have changed.
+        let listed = use == .listed ? Self.deliveredRects(info) : nil
         onFrame?(CapturedFrame(
             surface: unsafeBitCast(surface, to: IOSurface.self), // The two types are toll-free bridged.
+            size: size,
             format: format,
-            dirty: dirty,
+            dirty: listed.map { StreamSize.changed($0, drawn: drawn, sent: size) }
+                ?? [PixelRect(x: 0, y: 0, width: size.width, height: size.height)],
             captureNanos: machNanos(info[.displayTime] as? UInt64 ?? mach_absolute_time()),
             deliveredNanos: DispatchTime.now().uptimeNanoseconds,
             sample: sample))
+    }
+
+    private func isCurrent(_ stream: SCStream) -> Bool {
+        current.withLock { $0?.stream === stream }
     }
 
     func stream(_ stream: SCStream, didStopWithError error: Error) {
@@ -212,13 +272,6 @@ final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate {
         if let value = value as? NSValue { return value.rectValue }
         guard let dictionary = value as? NSDictionary else { return nil }
         return CGRect(dictionaryRepresentation: dictionary)
-    }
-
-    /// Delivered rectangles are in pixels of the surface, at every size of the display.
-    private static func pixels(delivered rect: CGRect, width: Int, height: Int) -> PixelRect? {
-        let inside = rect.integral.intersection(CGRect(x: 0, y: 0, width: width, height: height))
-        guard !inside.isEmpty else { return nil }
-        return PixelRect(x: Int(inside.minX), y: Int(inside.minY), width: Int(inside.width), height: Int(inside.height))
     }
 }
 

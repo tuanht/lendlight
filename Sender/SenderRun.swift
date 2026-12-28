@@ -68,14 +68,14 @@ final class SenderRun: @unchecked Sendable {
     private let lockedDisplay = PowerAssertion(.display, reason: "Lendlight shows the lock screen on the iMac")
     private var lastReport = ""
 
-    /// `settings` keeps the pause. Nil forgets it, for tests.
+    /// `settings` keeps the pause and the display sizes. Nil forgets them, for tests.
     init(_ options: Options, credentials: Credentials, settings: UserDefaults?) {
         self.options = options
         self.credentials = credentials
         self.settings = settings
         policy = ConnectionPolicy(isPaused: settings?.bool(forKey: Self.pausedKey) ?? false)
         browser = ReceiverBrowser(loopback: options.loopback)
-        picture = SenderPicture(options.stream, showsPattern: options.pattern)
+        picture = SenderPicture(options.stream, showsPattern: options.pattern, settings: settings)
     }
 
     func start() {
@@ -121,7 +121,7 @@ final class SenderRun: @unchecked Sendable {
         onQueue { $0.follow(event) }
     }
 
-    /// Removes the iMac from the approved ones and disconnects from it, without a pause. It connects again only after a click.
+    /// Removes the iMac from the approved ones, with its display size, and disconnects from it, without a pause. It connects again only after a click.
     func forget(_ id: String) {
         onQueue {
             $0.removeKey(of: id)
@@ -298,7 +298,7 @@ final class SenderRun: @unchecked Sendable {
                 ?? "the local network is allowed again")
         }
         status.problem = findings.problem
-        // The user can change it in System Settings. Without a virtual display, the next one starts with the standard size.
+        // The user can change it in System Settings. Without a virtual display, nothing shows it.
         status.size = VirtualDisplay.presentSize ?? DisplaySizes.standard
         status.receivers = findings.receivers
         let wasWithoutCable = status.hasCable == false
@@ -334,7 +334,10 @@ final class SenderRun: @unchecked Sendable {
     }
 
     private func removeKey(of id: String) {
-        for peer in approved(id) { save { try $0.forget(peer.publicKey) } }
+        for peer in approved(id) {
+            save { try $0.forget(peer.publicKey) }
+            picture.forgetSize(for: peer.publicKey)
+        }
     }
 
     private func save(_ change: (inout Credentials) throws -> Void) {
@@ -363,7 +366,7 @@ final class SenderRun: @unchecked Sendable {
             guard let self else { return }
             self.queue.async {
                 guard self.attempt === attempt, !self.isStopping else {
-                    if case .allowed(let connection, _) = outcome { connection.cancel() }
+                    if case .allowed(let connection, _, _) = outcome { connection.cancel() }
                     return
                 }
                 self.attempt = nil
@@ -375,11 +378,11 @@ final class SenderRun: @unchecked Sendable {
 
     private func finished(_ outcome: ConnectionAttempt.Outcome, with receiver: FoundReceiver) {
         switch outcome {
-        case .allowed(let connection, let peer):
+        case .allowed(let connection, let peer, let panel):
             lastReport = ""
             log("connected to \(connection.endpoint) on \(receiver.interface.name), the iMac allowed this Mac")
             save { try $0.trust(peer) }
-            open(SenderChannel(connection), to: receiver.id)
+            open(SenderChannel(connection, to: peer, panel: panel), to: receiver.id)
             progress.connected()
             apply(.connected)
         case .refused(let reason):

@@ -8,12 +8,12 @@ private let testSerial: UInt32 = 0x7E57
 
 /// Runs a test off the main thread, as `VirtualDisplay` needs, while the app runs.
 /// Then ends the process with the test's result.
-func runTest(_ test: @escaping @Sendable () async -> Bool) -> Never {
+func runTest(within seconds: Int = 60, _ test: @escaping @Sendable () async -> Bool) -> Never {
     // With standard output in a file, lines would otherwise appear only at the end.
     setvbuf(stdout, nil, _IOLBF, 0)
     // The screen must not stay behind if macOS never answers.
-    DispatchQueue.global().asyncAfter(deadline: .now() + 60) {
-        print("FAIL: the test took longer than 60 seconds")
+    DispatchQueue.global().asyncAfter(deadline: .now() + .seconds(seconds)) {
+        print("FAIL: the test took longer than \(seconds) seconds")
         exit(1)
     }
     let app = NSApplication.shared
@@ -35,7 +35,8 @@ func displayTest() async -> Bool {
     print("offered: \((display?.offered ?? []).map { "\($0.width) x \($0.height)" }.joined(separator: ", "))")
     print("after creation: \(state(of: id))")
 
-    var passed = true
+    // macOS may start the screen in a size without Retina.
+    var passed = display?.select(DisplaySizes.standard) ?? false
     for size in [DisplaySizes.all[1], DisplaySizes.standard] {
         // Long enough to see macOS change the size again on its own.
         try? await Task.sleep(for: .seconds(1))
@@ -115,8 +116,11 @@ func mayCaptureScreen() -> Bool {
     return false
 }
 
-/// Moves a red square on the screen and checks that the capture reports its old and new place.
-/// `size` such as 2048x1152 selects this size first. Needs Screen Recording.
+/// The iMac's panel, which is the most that the capture may deliver.
+private let testPanel = PixelSize(width: DisplaySizes.standard.pixelWidth, height: DisplaySizes.standard.pixelHeight)
+
+/// Changes a running capture to each offered size, and moves a red square on the screen in each, to check that the capture
+/// reports its old and new place. `size` such as 2048x1152 tests only this one. Needs Screen Recording.
 @Sendable
 func captureTest(size: String?) async -> Bool {
     guard mayCaptureScreen() else { return false }
@@ -125,24 +129,29 @@ func captureTest(size: String?) async -> Bool {
         print("FAIL: macOS did not create the virtual display")
         return false
     }
-    var passed = true
-    if let size {
-        let offered = display?.offered ?? []
-        if let wanted = offered.first(where: { "\($0.width)x\($0.height)" == size }) {
-            passed = display?.select(wanted) ?? false
-            if !passed { print("FAIL: macOS refused \(size)") }
-        } else {
-            print("FAIL: \(size) is not one of \(offered.map { "\($0.width)x\($0.height)" }.joined(separator: ", "))")
+    let offered = display?.offered ?? []
+    let sizes = offered.filter { size == nil || "\($0.width)x\($0.height)" == size }
+    var passed = !sizes.isEmpty
+    if !passed {
+        print("FAIL: \(size ?? "none") is not one of \(offered.map { "\($0.width)x\($0.height)" }.joined(separator: ", "))")
+    }
+    if display?.select(DisplaySizes.standard) != true {
+        print("FAIL: macOS did not select the standard size")
+        passed = false
+    }
+    if passed, let screen = display { passed = await captureFollows(sizes, of: screen) }
+    for size in passed ? sizes : [] {
+        guard display?.select(size) == true else {
+            print("FAIL: macOS refused \(size.width) x \(size.height)")
             passed = false
+            continue
         }
+        print("display \(id), \(state(of: id))")
+        // Fewer moves, so that all sizes together take about a minute.
+        if !(await captureMovingSquare(on: id, moves: sizes.count == 1 ? 10 : 5)) { passed = false }
     }
-    print("display \(id), \(state(of: id))")
-    if passed {
-        let covered = await captureMovingSquare(on: id)
-        let ended = await stopEndsCapture(of: id)
-        passed = covered && ended
-    }
-    if size != nil, display?.select(DisplaySizes.standard) != true {
+    if passed { passed = await stopEndsCapture(of: id) }
+    if display?.select(DisplaySizes.standard) != true {
         print("FAIL: macOS did not select the standard size again")
         passed = false
     }
@@ -151,8 +160,50 @@ func captureTest(size: String?) async -> Bool {
     return passed && released
 }
 
+/// Selects one size after the other while the capture runs, and the standard one at the end. Each has to bring a frame of its
+/// own size soon, changed everywhere.
+private func captureFollows(_ sizes: [DisplaySize], of display: VirtualDisplay) async -> Bool {
+    let first = OSAllocatedUnfairLock<(size: PixelSize, isWhole: Bool, time: UInt64)?>(initialState: nil)
+    let capture = ScreenCapture(displayID: display.displayID)
+    capture.onFrame = { frame in
+        let whole = PixelRect(x: 0, y: 0, width: frame.size.width, height: frame.size.height)
+        first.withLock { $0 = $0 ?? (frame.size, frame.dirty == [whole], DispatchTime.now().uptimeNanoseconds) }
+    }
+    var passed = true
+    do {
+        try await capture.start(drawn: testPanel, sent: testPanel)
+        for size in sizes + [DisplaySizes.standard] {
+            guard display.select(size) else {
+                print("FAIL: macOS refused \(size.width) x \(size.height)")
+                passed = false
+                continue
+            }
+            let drawn = PixelSize(width: size.pixelWidth, height: size.pixelHeight)
+            let sent = StreamSize.toSend(drawn: drawn, panel: testPanel)
+            let start = DispatchTime.now().uptimeNanoseconds
+            // A frame from before can still arrive here when the size to send stays.
+            first.withLock { $0 = nil }
+            try await capture.setSize(drawn: drawn, sent: sent)
+            // After a restart, it can take a moment.
+            for _ in 0 ..< 100 where first.withLock({ $0 == nil }) { try await Task.sleep(for: .milliseconds(10)) }
+            let frame = first.withLock { $0 }
+            let isRight = frame?.size == sent && frame?.isWhole == true
+            print("\(isRight ? "PASS" : "FAIL"): the capture follows to \(size.width) x \(size.height), first frame "
+                + (frame.map { String(format: "%d x %d after %.0f ms, changed everywhere: \($0.isWhole)", $0.size.width, $0.size.height,
+                                      Double($0.time - start) / 1e6) } ?? "missing"))
+            passed = passed && isRight
+        }
+    } catch {
+        print("FAIL: the capture did not follow: \(error)")
+        passed = false
+    }
+    await capture.stop()
+    return passed
+}
+
 @MainActor
-private func captureMovingSquare(on id: CGDirectDisplayID) async -> Bool {
+private func captureMovingSquare(on id: CGDirectDisplayID, moves: Int) async -> Bool {
+    guard let drawn = CGDisplayCopyDisplayMode(id).map(ShownSize.init)?.pixels else { return false }
     let log = CaptureLog(displaySize: CGDisplayBounds(id).size)
     let square = NSWindow(contentRect: .zero, styleMask: .borderless, backing: .buffered, defer: false)
     square.isReleasedWhenClosed = false
@@ -182,25 +233,26 @@ private func captureMovingSquare(on id: CGDirectDisplayID) async -> Bool {
     place(0)
     square.orderFrontRegardless()
 
+    let sent = StreamSize.toSend(drawn: drawn, panel: testPanel)
     let capture = ScreenCapture(displayID: id)
     capture.onSample = { _, status in log.count(status) }
     capture.onFrame = log.frame
     capture.onStop = { log.fail("macOS ended the capture: \($0)") }
     do {
-        try await capture.start()
+        try await capture.start(drawn: drawn, sent: sent)
     } catch {
         print("FAIL: the capture did not start: \(error)")
         return false
     }
     do {
-        try await capture.start()
+        try await capture.start(drawn: drawn, sent: sent)
         log.fail("a second start did not throw")
     } catch ScreenCapture.Failure.alreadyStarted {
     } catch {
         log.fail("a second start threw \(error)")
     }
     try? await Task.sleep(for: .seconds(1))
-    for step in 1 ... 10 {
+    for step in 1 ... moves {
         place(step)
         try? await Task.sleep(for: .milliseconds(500))
     }
@@ -214,7 +266,7 @@ private func stopEndsCapture(of id: CGDirectDisplayID) async -> Bool {
     let capture = ScreenCapture(displayID: id)
     capture.onSample = { _, _ in late.withLock { if $0.stopped { $0.samples += 1 } } }
     capture.onStop = { _ in late.withLock { if $0.stopped { $0.samples += 1 } } }
-    let starting = Task { try await capture.start() }
+    let starting = Task { try await capture.start(drawn: testPanel, sent: testPanel) }
     try? await Task.sleep(for: .milliseconds(20))
     await capture.stop()
     late.withLock { $0.stopped = true }
@@ -280,7 +332,7 @@ private final class CaptureLog: @unchecked Sendable {
         let scaleFactor = (info[.scaleFactor] as? NSNumber)?.doubleValue ?? 0
         // Apple's header: contentRect is in points of the surface, and scaleFactor is pixels per point.
         let content = contentRect.applying(CGAffineTransform(scaleX: scaleFactor, y: scaleFactor))
-        let width = IOSurfaceGetWidth(frame.surface), height = IOSurfaceGetHeight(frame.surface)
+        let width = frame.size.width, height = frame.size.height
         lock.withLock {
             frames.append(Frame(time: frame.captureNanos, dirty: delivered == nil ? [] : frame.dirty,
                                 content: content, width: width, height: height))

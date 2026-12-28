@@ -12,22 +12,35 @@ final class SenderPicture: @unchecked Sendable {
         case failed
     }
 
-    /// macOS remembers the place and size of the screen by it. Later each iMac gets its own.
+    /// macOS remembers the place of the screen by it. Later each iMac gets its own.
     private static let serial: UInt32 = 1
+    private static let sizesKey = "displaySizes"
+    /// By then, `watcher` has long given in to whatever size macOS shows.
+    private static let sizePatience: TimeInterval = 8
 
     /// The picture ended by itself, and the iMac shows its own desktop. Set it before the first call.
     var onProblem: ((Problem) -> Void)?
 
     private let options: StreamSender.Options
     private let showsPattern: Bool
+    private let settings: UserDefaults?
     private let queue = DispatchQueue(label: "dev.lendlight.sender.picture", qos: .userInitiated)
 
     // Only used on `queue`.
     private var display: VirtualDisplay?
+    private var sizes: SavedSizes
+    /// Follows the size of `display`, on behalf of the iMac with the key `sizeOwner`.
+    private var watcher: DisplaySizeWatcher?
+    /// Nil when the user forgot that iMac meanwhile, so that nothing is saved for it any more.
+    private var sizeOwner: Data?
+    /// What to capture. Nil until `watcher` has said so, also after a sleep.
+    private var size: ShownSize?
     private var pattern: PatternWindow?
     /// The connection that has the picture, or gets none.
     private var channel: SenderChannel?
     private var stream: StreamSender?
+    /// The next stream starts as soon as there is a `size`.
+    private var isWaitingForSize = false
     /// What `channel` was told. There is no `stream` while the display sleeps, although the picture is on.
     private var news = PictureNews()
     private var patience = PicturePatience()
@@ -37,9 +50,12 @@ final class SenderPicture: @unchecked Sendable {
     private var reported: Set<String> = []
     private var removal: DispatchWorkItem?
 
-    init(_ options: StreamSender.Options, showsPattern: Bool) {
+    /// `settings` keeps the display sizes. Nil forgets them, for tests.
+    init(_ options: StreamSender.Options, showsPattern: Bool, settings: UserDefaults?) {
         self.options = options
         self.showsPattern = showsPattern
+        self.settings = settings
+        sizes = SavedSizes(stored: settings?.object(forKey: Self.sizesKey))
     }
 
     /// Shows the picture on the iMac, which hears of `screen` before. Only that when the picture is already there.
@@ -67,6 +83,8 @@ final class SenderPicture: @unchecked Sendable {
     func displaySlept() {
         queue.async { [self] in
             patience.slept()
+            watcher?.slept()
+            size = nil
             reported = []
             endStream()
         }
@@ -76,9 +94,18 @@ final class SenderPicture: @unchecked Sendable {
     func displayWoke() {
         queue.async { [self] in
             patience.woke(at: Self.seconds)
+            watcher?.woke()
             reported = []
             guard news.isOn, stream == nil, let channel, !channel.hasEnded else { return }
             start(on: channel)
+        }
+    }
+
+    /// The iMac with this key starts with the standard size again.
+    func forgetSize(for publicKey: Data) {
+        queue.async { [self] in
+            if sizeOwner == publicKey { sizeOwner = nil }
+            save(nil, for: publicKey)
         }
     }
 
@@ -161,11 +188,23 @@ final class SenderPicture: @unchecked Sendable {
     private func start(on channel: SenderChannel) {
         // macOS creates and captures no display then.
         guard !patience.isAsleep else { return send(news.use(.display)) }
-        guard prepareDisplay(), let display else { return failed(on: channel) }
+        guard prepareDisplay(for: channel.iMac.publicKey) else { return failed(on: channel) }
         // Creating the display takes a while.
         guard !channel.hasEnded else { return }
         send(news.use(.display))
-        let stream = StreamSender(channel, display: display.displayID, options: options)
+        isWaitingForSize = true
+        if let size { return startStream(on: channel, size: size) }
+        later(Self.sizePatience) {
+            $0.report("macOS names no size for the virtual display")
+            $0.failed(on: channel)
+        }
+    }
+
+    private func startStream(on channel: SenderChannel, size: ShownSize) {
+        cancelRetry()
+        guard let display, !channel.hasEnded else { return }
+        isWaitingForSize = false
+        let stream = StreamSender(channel, display: display.displayID, size: size, options: options)
         stream.onCaptureEnd = { [weak self, weak stream] error in
             self?.queue.async { if let stream { self?.captureEnded(error, of: stream) } }
         }
@@ -206,8 +245,24 @@ final class SenderPicture: @unchecked Sendable {
 
     private func endStream() {
         cancelRetry()
+        isWaitingForSize = false
         stream?.stop()
         stream = nil
+    }
+
+    private func capture(_ size: ShownSize) {
+        log("the display shows \(size.text)")
+        self.size = size
+        if let stream {
+            stream.follow(size)
+        } else if isWaitingForSize, let channel {
+            startStream(on: channel, size: size)
+        }
+    }
+
+    private func save(_ size: DisplaySize?, for publicKey: Data) {
+        sizes[publicKey] = size
+        settings?.set(sizes.stored, forKey: Self.sizesKey)
     }
 
     private func captureEnded(_ error: Error, of stream: StreamSender) {
@@ -221,11 +276,34 @@ final class SenderPicture: @unchecked Sendable {
         }
     }
 
-    private func prepareDisplay() -> Bool {
+    /// Every new virtual display, and every other iMac, starts with the size that its user picked before.
+    private func watchSize(of display: VirtualDisplay, for publicKey: Data) {
+        guard watcher == nil || sizeOwner != publicKey else { return }
+        stopWatching()
+        let watcher = DisplaySizeWatcher(display, saved: sizes[publicKey], queue: queue)
+        watcher.onCapture = { [weak self] in self?.capture($0) }
+        watcher.onSave = { [weak self] size in
+            guard let self, let owner = self.sizeOwner else { return }
+            self.save(size, for: owner)
+        }
+        self.watcher = watcher
+        sizeOwner = publicKey
+        watcher.start()
+    }
+
+    private func stopWatching() {
+        watcher?.stop()
+        watcher = nil
+        sizeOwner = nil
+        size = nil
+    }
+
+    private func prepareDisplay(for publicKey: Data) -> Bool {
         // A sleep can take it away.
         if let id = display?.displayID, !waitForDisplays(upTo: 3, until: { isOnline(id) }) {
             log("virtual display \(id) is gone")
             closePattern()
+            stopWatching()
             display = nil
         }
         if display == nil {
@@ -236,6 +314,7 @@ final class SenderPicture: @unchecked Sendable {
             }
             log("virtual display \(display.displayID) created")
         }
+        if let display { watchSize(of: display, for: publicKey) }
         if showsPattern, pattern == nil, let id = display?.displayID {
             // AppKit learns of a new display a little later than Core Graphics.
             for _ in 0 ..< 20 where pattern == nil {
@@ -251,6 +330,7 @@ final class SenderPicture: @unchecked Sendable {
         // The capture would otherwise fail, and the iMac would keep the last picture meanwhile.
         if news.isOn, let channel { hide(on: channel) }
         closePattern()
+        stopWatching()
         guard let id = display?.displayID else { return }
         display = nil
         log(waitForDisplays(upTo: 10) { !isOnline(id) } ? "virtual display \(id) removed"

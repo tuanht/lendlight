@@ -11,6 +11,8 @@ import os
 ///
 /// At most 3 captured frames are held: the one in `onFrame`, the one in `inbox`, and `current`,
 /// which stays for tiles that are held back until a frame is confirmed.
+///
+/// The frames say which size the picture has. The first one in another size starts it anew, with a keyframe.
 final class StreamSender: @unchecked Sendable {
     struct Options {
         /// Sends every tile of each frame, to measure the most the cable and the Macs can do.
@@ -35,6 +37,7 @@ final class StreamSender: @unchecked Sendable {
 
     private let channel: SenderChannel
     private let capture: ScreenCapture
+    private let firstSize: ShownSize
     private let options: Options
     private let isStopped = OSAllocatedUnfairLock(initialState: false)
 
@@ -48,11 +51,12 @@ final class StreamSender: @unchecked Sendable {
 
     private let queue = DispatchQueue(label: "dev.lendlight.sender.stream", qos: .userInteractive)
     // Only used on `queue`.
-    private let grid = TileGrid(width: DisplaySizes.standard.pixelWidth, height: DisplaySizes.standard.pixelHeight)
+    /// Empty until the first frame.
+    private var grid = TileGrid(width: 0, height: 0)
     private var pacer: FramePacer
     private var current: CapturedFrame?
-    /// The last frame before this picture. The numbers go on through the whole connection.
-    private let before: UInt32
+    /// The last frame before this picture or its present size. The numbers go on through the whole connection.
+    private var before: UInt32
     private var lastNumber: UInt32, lastConfirmed: UInt32
     private var underWay: [(number: UInt32, tiles: Int, captured: UInt64, delivered: UInt64, sent: UInt64)] = []
     private var comparer: TileComparer
@@ -65,7 +69,10 @@ final class StreamSender: @unchecked Sendable {
     private var toRepair = IndexSet()
     /// What `policy` wants, and what the capture was last told.
     private var wantedFormat = PixelFormat.bgr24, captureFormat = PixelFormat.bgr24
-    private var isChangingFormat = false
+    /// What the display shows, when the capture wasn't told yet.
+    private var newSize: ShownSize?
+    /// True until the capture has started.
+    private var isChangingCapture = true
     private var formatWantedAt: UInt64 = 0
     private var link = LinkEstimate()
 
@@ -81,8 +88,10 @@ final class StreamSender: @unchecked Sendable {
         var comparing = Durations(), encoding = Durations(), sending = Durations()
     }
 
-    init(_ channel: SenderChannel, display: CGDirectDisplayID, options: Options) {
+    /// `size` is what the display shows now. Report others with `follow`.
+    init(_ channel: SenderChannel, display: CGDirectDisplayID, size: ShownSize, options: Options) {
         self.channel = channel
+        firstSize = size
         self.options = options
         before = channel.lastFrame
         lastNumber = before
@@ -90,11 +99,10 @@ final class StreamSender: @unchecked Sendable {
         lastChecked = before
         pacer = FramePacer(maxInFlight: options.inFlight)
         capture = ScreenCapture(displayID: display)
-        comparer = TileComparer(grid: grid, keepsCopy: options.verify || options.wholeFrames)
+        comparer = TileComparer(grid: grid, keepsCopy: false)
     }
 
     func start() {
-        queue.sync { pacer.reset(all: IndexSet(integersIn: 0 ..< grid.count)) }
         channel.setOnAck { [weak self] number, time in
             guard let self else { return }
             self.queue.async { self.confirmed(number, at: time) }
@@ -102,13 +110,29 @@ final class StreamSender: @unchecked Sendable {
         capture.onFrame = { [weak self] in self?.take($0) }
         capture.onStop = { [weak self] in self?.captureEnded($0) }
         Task {
-            do { try await capture.start() } catch { captureEnded(error) }
+            do {
+                try await capture.start(drawn: firstSize.pixels, sent: StreamSize.toSend(drawn: firstSize.pixels, panel: channel.panel))
+            } catch {
+                return captureEnded(error)
+            }
+            queue.async { [self] in
+                isChangingCapture = false
+                changeCapture()
+            }
         }
         let timer = DispatchSource.makeTimerSource(queue: queue)
         timer.schedule(deadline: .now() + 1, repeating: 1, leeway: .milliseconds(20))
         timer.setEventHandler { [weak self] in self?.everySecond() }
         timer.resume()
         statisticsTimer = timer
+    }
+
+    /// The display shows this size now. The iMac keeps the old picture until the new one is complete.
+    func follow(_ size: ShownSize) {
+        queue.async { [self] in
+            newSize = size
+            changeCapture()
+        }
     }
 
     /// Returns when the capture has stopped. No frame goes out after that. Call it once, and not on the main thread.
@@ -138,8 +162,11 @@ final class StreamSender: @unchecked Sendable {
     // MARK: Capture
 
     private func take(_ frame: CapturedFrame) {
+        let grid = TileGrid(width: frame.size.width, height: frame.size.height)
         let dirty = options.wholeFrames ? IndexSet(integersIn: 0 ..< grid.count) : grid.tiles(touching: frame.dirty)
         let isWaiting = inbox.withLockUnchecked { inbox in
+            // In another size, the numbers of the tiles mean other places.
+            if inbox.newest?.size != frame.size { inbox.dirty = [] }
             defer {
                 inbox.newest = frame
                 inbox.dirty.formUnion(dirty)
@@ -165,6 +192,7 @@ final class StreamSender: @unchecked Sendable {
             let wait = Double(DispatchTime.now().uptimeNanoseconds - formatWantedAt) / 1e6
             log(String(format: "the first frame in \(newest.format) came after %.0f ms", wait))
         }
+        if newest.size != current?.size { startPicture(newest.size) }
         current = newest
         statistics.heldBack += taken.replaced
         var dirty = taken.dirty
@@ -174,6 +202,19 @@ final class StreamSender: @unchecked Sendable {
         }
         if !dirty.isEmpty { isCurrentSent = false }
         return dirty
+    }
+
+    /// The next frame is a keyframe.
+    private func startPicture(_ size: PixelSize) {
+        if current != nil { log("the picture has \(size.width) x \(size.height) pixels now") }
+        grid = TileGrid(width: size.width, height: size.height)
+        comparer = TileComparer(grid: grid, keepsCopy: options.verify || options.wholeFrames)
+        pacer.reset(all: IndexSet(integersIn: 0 ..< grid.count))
+        policy.startPicture()
+        toRepair = []
+        // Their confirmations don't count any more.
+        underWay = []
+        before = lastNumber
     }
 
     private func sendNewest() {
@@ -316,28 +357,37 @@ final class StreamSender: @unchecked Sendable {
             wantedFormat = format
             formatWantedAt = DispatchTime.now().uptimeNanoseconds
             log("switching to \(format)" + (format == .nv12 ? String(format: ", the link carries about %.0f MB/s of full color", link.bytesPerSecond / 1e6) : ""))
-            changeFormat()
+            changeCapture()
         }
         watchForQuiet()
     }
 
-    /// One change at a time, so that the last one wins.
-    private func changeFormat() {
-        guard !isChangingFormat, wantedFormat != captureFormat else { return }
-        isChangingFormat = true
-        let format = wantedFormat
+    /// One change of the capture at a time, so that the last one wins. The size goes first, because the picture waits for it.
+    private func changeCapture() {
+        guard !isChangingCapture, newSize != nil || wantedFormat != captureFormat else { return }
+        isChangingCapture = true
+        let size = newSize, format = size == nil ? wantedFormat : captureFormat
+        newSize = nil
         Task {
-            do { try await capture.setFormat(format) } catch ScreenCapture.Failure.stopped {
+            do {
+                if let size {
+                    try await capture.setSize(drawn: size.pixels, sent: StreamSize.toSend(drawn: size.pixels, panel: channel.panel))
+                } else {
+                    try await capture.setFormat(format)
+                }
+            } catch ScreenCapture.Failure.stopped {
                 // `onCaptureEnd` says why, for example that the user stopped it.
             } catch {
                 // The same can be the reason here, and macOS reports it separately, perhaps a little later.
                 try? await Task.sleep(for: .seconds(1))
-                if !hasEnded { channel.end("macOS did not change the format: \(error)") }
+                if !hasEnded {
+                    size == nil ? channel.end("macOS did not change the format: \(error)") : captureEnded(error)
+                }
             }
             queue.async { [self] in
-                isChangingFormat = false
+                isChangingCapture = false
                 captureFormat = format
-                changeFormat()
+                changeCapture()
             }
         }
     }
