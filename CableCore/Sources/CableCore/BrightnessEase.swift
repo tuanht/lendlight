@@ -4,7 +4,8 @@ import Foundation
 public struct BrightnessEase: Equatable, Sendable {
     public let target: Double
     private let first: Double
-    private let start, duration: TimeInterval
+    public let duration: TimeInterval
+    private let start: TimeInterval
 
     public init(from first: Double, to target: Double, at start: TimeInterval, over duration: TimeInterval) {
         self.first = first

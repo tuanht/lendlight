@@ -14,6 +14,9 @@ public protocol BrightnessPanel: AnyObject {
 
 /// Carries out the commands of `BrightnessPolicy` and sees to it that the iMac gets back what it had. It has no clock:
 /// call `tick` whenever `nextTime` says so. All times are in seconds.
+///
+/// Nothing is changed before the iMac's own values are in the note, and no level is set on a screen that sleeps or is
+/// missing, except at quit. What a Mac asks for meanwhile waits until the screen can be read.
 public final class BrightnessKeeper {
     private static let frame: TimeInterval = 1.0 / 60
     private static let restoreTime: TimeInterval = 0.5
@@ -25,6 +28,8 @@ public final class BrightnessKeeper {
     private static let settling: TimeInterval = 0.5
     /// How often a refused level or switch is tried again, about once a second.
     private static let mostTries = 30
+    /// How long to wait between tries to turn automatic brightness on after that.
+    private static let slowTry: TimeInterval = 60
     /// How often a value is read while the app quits, with a pause after each.
     private static let quitTries = 10
 
@@ -47,6 +52,17 @@ public final class BrightnessKeeper {
     private var isRestoring = false
     private var wasLastLevelRefused = false
     private var levelTries = 0, automaticTries = 0
+    private var nextSlowTry: TimeInterval = 0
+    /// Where the level was before the running try to bring it back.
+    private var levelBeforeTry: Double?
+    /// From an earlier session. The screen doesn't show anything newer yet, so it is still owed if following doesn't start.
+    private var olderSaved: BrightnessNote.Saved?
+    /// Wait until the screen can be read.
+    private var waitingSource: BrightnessMessage?
+    private var waitingEase: (level: Double, time: TimeInterval)?
+    /// The screen can be read now, and at the poll before. Right after waking, the level may still be on its way.
+    private var isReadable = false
+    private var couldRead = false
     /// When to read whether automatic brightness is off or on, after the app switched it.
     private var offCheck, onCheck: TimeInterval?
     /// What automatic brightness is if only the app touched it. Another reading was the user.
@@ -69,6 +85,7 @@ public final class BrightnessKeeper {
 
     /// Gives back what the last run left behind. Don't let a Mac in before `isReady`.
     public func start(at now: TimeInterval) {
+        noteReadable()
         if note.saved != nil { restore(at: now) } else if note.owesAutomatic { turnAutomaticOn(at: now) }
     }
 
@@ -87,6 +104,7 @@ public final class BrightnessKeeper {
     /// A Mac is connected, for which the user chose `offset`.
     public func begin(offset: Double, at now: TimeInterval) {
         if policy != nil { end(at: now) }
+        if !isPolling { noteReadable() }
         automaticReading = panel.isAutomatic
         // While it is being given back, the reading is still the old one.
         expectedAutomatic = note.owesAutomatic ? true : isGivingBack ? note.saved?.isAutomatic ?? automaticReading : automaticReading
@@ -100,6 +118,8 @@ public final class BrightnessKeeper {
 
     /// The Mac is gone for good.
     public func end(at now: TimeInterval) {
+        waitingSource = nil
+        waitingEase = nil
         handle(.disconnected, at: now)
         policy = nil
     }
@@ -107,8 +127,14 @@ public final class BrightnessKeeper {
     /// Takes `source`, `noSource` and `step`. The others aren't about the level.
     public func receive(_ message: BrightnessMessage, at now: TimeInterval) {
         switch message {
-        case .source(let level, let byKey): handle(.source(level: level, byKey: byKey), at: now)
-        case .noSource: handle(.noSource, at: now)
+        case .source(let level, let byKey):
+            guard canSet || (note.saved != nil && !isGivingBack) else { return waitingSource = message }
+            waitingSource = nil
+            handle(.source(level: level, byKey: byKey), at: now)
+        case .noSource:
+            waitingSource = nil
+            waitingEase = nil
+            handle(.noSource, at: now)
         case .step(let count, let isFine):
             // From the middle of an ease, fast presses would move less than a step each.
             guard let current = restingLevel else { return }
@@ -125,10 +151,13 @@ public final class BrightnessKeeper {
         onCheck = nil
         if note.saved == nil, let ease { set(ease.target) }
         ease = nil
+        waitingSource = nil
+        waitingEase = nil
         isRestoring = false
         if let level = note.saved?.level, !dropLevelIfMoved() {
+            let before = awakeLevel ?? note.saved?.leftAt ?? knownLevel
             let hasArrived = waitUntil({ awakeLevel.map { Self.isNear($0, level) } ?? false }, trying: { set(level) }, pause)
-            hasArrived ? dropLevel() : (note.saved?.leftAt = awakeLevel)
+            hasArrived ? dropLevel() : (note.saved?.leftAt = awakeLevel ?? before)
         }
         if note.owesAutomatic || note.saved?.isAutomatic == true {
             oweAutomatic()
@@ -158,14 +187,16 @@ public final class BrightnessKeeper {
     }
 
     public func tick(at now: TimeInterval) {
-        if let ease {
+        if let ease, awakeLevel == nil {
+            interrupt(ease, at: now)
+        } else if let ease {
             set(ease.level(at: now))
             if ease.isOver(at: now) {
                 self.ease = nil
                 levelCheckStart = now + Self.settling
                 if isRestoring { finishRestoring(at: now) } else if isGivingBack {
                     checkLevel()
-                    giveAutomaticBack()
+                    giveAutomaticBack(at: now)
                 }
             }
         }
@@ -188,14 +219,24 @@ public final class BrightnessKeeper {
 
     /// Finds what the user did on the iMac.
     private func poll(at now: TimeInterval) {
+        let wasReadable = isReadable
+        isReadable = awakeLevel != nil && couldRead
+        couldRead = awakeLevel != nil
+        if isReadable, !wasReadable { nextSlowTry = now }
         automaticReading = panel.isAutomatic
         // While it is being given back, another reading is still the app's doing, so the policy must not hear of it.
         let isAppsDoing = note.owesAutomatic || (isGivingBack && note.saved?.isAutomatic != nil)
-        if !isRestoring, !tryLevelAgain(at: now) { giveAutomaticBack() }
+        if !isRestoring, !tryLevelAgain(at: now) { giveAutomaticBack(at: now) }
+        // The policy can answer with `save`.
+        guard canSet else { return }
         if !isAppsDoing, offCheck == nil, !isRestoring, let isOn = automaticReading, isOn != expectedAutomatic {
             expectedAutomatic = isOn
+            // macOS decides about the level then.
+            if isOn { waitingEase = nil }
             handle(.automatic(isOn: isOn), at: now)
         }
+        if let waiting = waitingEase, ease == nil { startEase(to: waiting.level, over: waiting.time, at: now) }
+        if let waitingSource { receive(waitingSource, at: now) }
         guard policy != nil, ease == nil, now >= levelCheckStart, let level = awakeLevel else { return }
         guard let known = knownLevel else { return knownLevel = level }
         guard !Self.isNear(level, known) else { return }
@@ -220,12 +261,14 @@ public final class BrightnessKeeper {
             // This level is newer than the saved one.
             if isGivingBack { dropLevel() }
             if isRestoring { finishRestoring(at: now) }
-            startEase(to: level, over: time, at: now)
+            olderSaved = nil
+            if canSet { startEase(to: level, over: time, at: now) } else { waitingEase = (level, time) }
         case .show(let level): onShow?(level)
         case .restore: restore(at: now)
         case .forget:
-            note.saved = nil
-            isGivingBack = false
+            note.saved = olderSaved
+            isGivingBack = olderSaved != nil
+            olderSaved = nil
         }
     }
 
@@ -242,10 +285,14 @@ public final class BrightnessKeeper {
         if isGivingBack {
             // The values on disk are still the ones from before following. The present ones are the app's own.
             saved = note.saved ?? saved
+            olderSaved = saved.level.map { .init(level: $0, isAutomatic: nil, leftAt: saved.leftAt) }
             saved.leftAt = nil
             isGivingBack = false
             isRestoring = false
-            if saved.level != nil { ease = nil }
+            if saved.level != nil {
+                ease = nil
+                waitingEase = nil
+            }
         } else if note.saved != nil {
             return
         }
@@ -259,6 +306,8 @@ public final class BrightnessKeeper {
     private func restore(at now: TimeInterval) {
         offCheck = nil
         ease = nil
+        if let olderSaved { note.saved?.leftAt = olderSaved.leftAt }
+        olderSaved = nil
         isGivingBack = true
         levelTries = 0
         automaticTries = 0
@@ -272,45 +321,54 @@ public final class BrightnessKeeper {
         isRestoring = false
         ease = nil
         checkLevel()
-        if note.owesAutomatic || note.saved?.isAutomatic == true { turnAutomaticOn(at: now) } else { giveAutomaticBack() }
-        if note.saved == nil { isGivingBack = false }
+        if note.owesAutomatic || note.saved?.isAutomatic == true { turnAutomaticOn(at: now) } else { giveAutomaticBack(at: now) }
+        keep(note.saved)
     }
 
     // MARK: Giving the level back
 
     private func startGivingLevelBack(at now: TimeInterval) {
-        guard let level = note.saved?.level, let present = panel.level else { return }
+        guard let level = note.saved?.level else { return }
+        levelBeforeTry = note.saved?.leftAt ?? awakeLevel ?? knownLevel
+        guard canSet, let present = awakeLevel else { return }
         levelTries += 1
         // Setting the present level shows whether macOS accepts one. An ease that is refused all the way would hide for half
         // a second that the user moves the level.
         set(present)
-        guard !wasLastLevelRefused else { return checkLevel() }
+        guard !wasLastLevelRefused else { return }
         startEase(to: level, over: Self.restoreTime, at: now)
         // From here on, a changed level is the app's own.
         note.saved?.leftAt = nil
     }
 
-    /// Whether the level arrived. If not, notes where it is instead.
+    /// Whether the level arrived after a try. If not, notes where it was left.
     private func checkLevel() {
-        guard let level = note.saved?.level, let present = awakeLevel else { return }
-        if Self.isNear(present, level) { dropLevel() } else { note.saved?.leftAt = present }
+        guard let level = note.saved?.level else { return }
+        guard canSet, let present = awakeLevel else {
+            note.saved?.leftAt = levelBeforeTry
+            return
+        }
+        if Self.isNear(present, level) { return dropLevel() }
+        // If the try changed nothing, the older one stays. Otherwise a slow drift would never add up.
+        note.saved?.leftAt = levelBeforeTry.flatMap { Self.isNear(present, $0) ? $0 : nil } ?? present
     }
 
     /// Returns true if a new try has started.
     private func tryLevelAgain(at now: TimeInterval) -> Bool {
         // Without a reading, it would count tries that can't work, and couldn't tell whether somebody changed the level.
-        guard isGivingBack, ease == nil, let level = note.saved?.level, let present = awakeLevel else { return false }
+        guard isGivingBack, ease == nil, canSet, let level = note.saved?.level, let present = awakeLevel else { return false }
         if Self.isNear(present, level) || levelTries >= Self.mostTries {
             dropLevel()
         } else if !dropLevelIfMoved() {
             startGivingLevelBack(at: now)
+            if ease == nil { checkLevel() }
         }
         return ease != nil
     }
 
     /// The user, or macOS once automatic brightness is on again, has moved it since. Then it is no longer the app's to set.
     private func dropLevelIfMoved() -> Bool {
-        guard let leftAt = note.saved?.leftAt, let present = awakeLevel, !Self.isNear(present, leftAt) else { return false }
+        guard canSet, let leftAt = note.saved?.leftAt, let present = awakeLevel, !Self.isNear(present, leftAt) else { return false }
         dropLevel()
         return true
     }
@@ -336,13 +394,13 @@ public final class BrightnessKeeper {
     }
 
     /// Reads whether automatic brightness is as it was, and switches it again if not.
-    private func giveAutomaticBack() {
+    private func giveAutomaticBack(at now: TimeInterval) {
         if note.owesAutomatic {
             guard onCheck == nil else { return }
             checkOn()
-            // After the last try, the note stays for the next start.
-            guard automaticReading == false, automaticTries < Self.mostTries else { return }
+            guard automaticReading == false, automaticTries < Self.mostTries || now >= nextSlowTry else { return }
             automaticTries += 1
+            nextSlowTry = now + Self.slowTry
             _ = panel.setAutomatic(true)
         } else if isGivingBack, note.saved?.isAutomatic == false {
             if panel.isAutomatic == true, automaticTries < Self.mostTries {
@@ -408,8 +466,15 @@ public final class BrightnessKeeper {
 
     // MARK: The level
 
-    /// Where the level is, or will be after the running ease. While the screen sleeps, it is the last one known before.
-    private var restingLevel: Double? { ease?.target ?? (panel.isAsleep ? knownLevel : panel.level) }
+    /// Where the level is, or will be after the running or waiting ease. Without a reading, it is the last one known before.
+    private var restingLevel: Double? { ease?.target ?? waitingEase?.level ?? awakeLevel ?? knownLevel }
+
+    private var canSet: Bool { isReadable && awakeLevel != nil }
+
+    private func noteReadable() {
+        couldRead = awakeLevel != nil
+        isReadable = couldRead
+    }
 
     /// What a sleeping screen reads says nothing.
     private var awakeLevel: Double? { panel.isAsleep ? nil : panel.level }
@@ -419,8 +484,18 @@ public final class BrightnessKeeper {
     }
 
     private func startEase(to level: Double, over time: TimeInterval, at now: TimeInterval) {
+        waitingEase = nil
         // Without a present level, it would be a jump.
-        ease = panel.level.map { BrightnessEase(from: $0, to: level, at: now, over: time) }
+        ease = awakeLevel.map { BrightnessEase(from: $0, to: level, at: now, over: time) }
+    }
+
+    /// The screen fell asleep or is gone.
+    private func interrupt(_ running: BrightnessEase, at now: TimeInterval) {
+        ease = nil
+        guard isGivingBack else { return waitingEase = (running.target, running.duration) }
+        // Until here, the app moved it.
+        levelBeforeTry = knownLevel
+        if isRestoring { finishRestoring(at: now) } else { checkLevel() }
     }
 
     private func set(_ level: Double) {

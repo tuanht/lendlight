@@ -34,6 +34,49 @@ private final class FakePanel: BrightnessPanel {
     var setsLevel: Bool { calls.contains { if case .level = $0 { true } else { false } } }
 }
 
+/// Reads 0 while it sleeps, and nothing while it is gone.
+private final class RoughPanel: BrightnessPanel {
+    var isAsleep = false, isGone = false, refusesLevel = false, refusesSwitch = false, ignoresSwitch = false
+    private(set) var trueLevel = 0.5, lowest = 0.5
+    private(set) var trueAutomatic: Bool
+
+    init(isAutomatic: Bool) { trueAutomatic = isAutomatic }
+
+    var level: Double? { isGone ? nil : isAsleep ? 0 : trueLevel }
+    var isAutomatic: Bool? { isGone ? nil : trueAutomatic }
+
+    /// By the user, or by macOS adapting.
+    func move(to level: Double) {
+        if !isGone, !isAsleep { trueLevel = level }
+    }
+
+    func setLevel(_ level: Double) -> Bool {
+        guard !isGone, !refusesLevel else { return false }
+        trueLevel = level
+        lowest = min(lowest, level)
+        return true
+    }
+
+    func setAutomatic(_ on: Bool) -> Bool {
+        guard !isGone, !refusesSwitch else { return false }
+        if !ignoresSwitch { trueAutomatic = on }
+        return true
+    }
+}
+
+/// The same numbers in each run.
+private struct Random: RandomNumberGenerator {
+    var state: UInt64
+
+    mutating func next() -> UInt64 {
+        state &+= 0x9E37_79B9_7F4A_7C15
+        var value = state
+        value = (value ^ (value >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        value = (value ^ (value >> 27)) &* 0x94D0_49BB_1331_11EB
+        return value ^ (value >> 31)
+    }
+}
+
 final class BrightnessKeeperTests: XCTestCase {
     private var panel = FakePanel(isAutomatic: true)
     private var disk = BrightnessNote()
@@ -489,20 +532,17 @@ final class BrightnessKeeperTests: XCTestCase {
         XCTAssertEqual(disk.saved?.level, 0.5625)
     }
 
-    func testUnreadableLevelIsNeverSet() {
+    func testNothingIsTouchedWhileTheLevelIsUnreadable() {
         let keeper = keeper(isAutomatic: true)
         panel.level = nil
         keeper.begin(offset: 0, at: now)
         keeper.receive(.step(count: 1, fine: false), at: now)
         keeper.receive(source(0.8), at: now)
-        run(keeper, for: 2)
-        XCTAssertFalse(panel.setsLevel)
+        run(keeper, for: 5)
         keeper.end(at: now)
-        run(keeper, for: 2)
-        XCTAssertFalse(panel.setsLevel)
-        XCTAssertEqual(panel.isAutomatic, true)
-        // No level was known, so none is owed.
-        XCTAssertEqual(disk, .init())
+        run(keeper, for: 5)
+        XCTAssertEqual(panel.calls, [])
+        XCTAssertNil(keeper.nextTime(after: now))
     }
 
     /// Otherwise the level that never changed would become the user's wish.
@@ -538,7 +578,7 @@ final class BrightnessKeeperTests: XCTestCase {
         XCTAssertTrue(disk.owesAutomatic)
         panel.isGone = false
         XCTAssertEqual(panel.level, 0.9)
-        run(keeper, for: 3)
+        run(keeper, for: 5)
         XCTAssertEqual(panel.level, 0.5)
         XCTAssertEqual(panel.isAutomatic, true)
         XCTAssertEqual(disk, .init())
@@ -716,20 +756,165 @@ final class BrightnessKeeperTests: XCTestCase {
         XCTAssertEqual(panel.isAutomatic, true)
     }
 
-    func testAutomaticIsTriedAgainButNotForever() {
+    /// Every second at first, then once a minute and when the screen wakes.
+    func testAutomaticIsTriedAgainMoreAndMoreSlowly() {
         let keeper = keeper(isAutomatic: true)
         keeper.begin(offset: 0, at: now)
         keeper.receive(source(0.9), at: now)
         run(keeper, for: 2)
         panel.ignoresSwitch = true
         keeper.end(at: now)
-        run(keeper, for: 90)
+        run(keeper, for: 40)
         let count = panel.switches.count
-        XCTAssertTrue((20 ... 40).contains(count))
-        run(keeper, for: 10)
-        XCTAssertEqual(panel.switches.count, count)
+        XCTAssertTrue((30 ... 33).contains(count))
         XCTAssertTrue(keeper.needsAutomaticByHand)
-        XCTAssertTrue(disk.owesAutomatic)
+        run(keeper, for: 180)
+        XCTAssertTrue((3 ... 4).contains(panel.switches.count - count))
+        panel.isAsleep = true
+        run(keeper, for: 3)
+        panel.ignoresSwitch = false
+        panel.isAsleep = false
+        run(keeper, for: 4)
+        XCTAssertEqual(panel.isAutomatic, true)
+        XCTAssertEqual(disk, .init())
+    }
+
+    func testAnEmptyNoteGoesAway() {
+        let keeper = keeper(isAutomatic: true, note: .init(saved: .init(level: nil, isAutomatic: nil)))
+        keeper.start(at: now)
+        run(keeper, for: 2)
+        XCTAssertEqual(panel.calls, [.note(.init())])
+        XCTAssertNil(keeper.nextTime(after: now))
+    }
+
+    func testQuittingDuringSleepKeepsWhereTheLevelWasLeft() {
+        let first = keeper(isAutomatic: true)
+        first.begin(offset: 0, at: now)
+        first.receive(source(0.9), at: now)
+        run(first, for: 2)
+        panel.refusesLevel = true
+        first.end(at: now)
+        run(first, for: 3)
+        panel.isAsleep = true
+        first.giveBackNow {}
+        XCTAssertEqual(disk.saved?.leftAt, 0.9)
+        (panel.isAsleep, panel.refusesLevel, panel.level) = (false, false, 0.3)
+        let second = restarted(with: disk)
+        second.start(at: now)
+        run(second, for: 3)
+        XCTAssertEqual(panel.level, 0.3)
+        XCTAssertEqual(disk, .init())
+    }
+
+    /// macOS adapts in steps that are too small to see one by one.
+    func testASlowDriftEndsTheTries() {
+        let keeper = keeper(isAutomatic: true)
+        keeper.begin(offset: 0, at: now)
+        keeper.receive(source(0.9), at: now)
+        run(keeper, for: 2)
+        panel.refusesLevel = true
+        keeper.end(at: now)
+        for _ in 0 ..< 10 {
+            run(keeper, for: 1)
+            panel.level! -= 0.01
+        }
+        panel.refusesLevel = false
+        run(keeper, for: 5)
+        XCTAssertEqual(panel.level!, 0.8, accuracy: 0.0001)
+        XCTAssertEqual(disk, .init())
+    }
+
+    func testALevelThatMovedDuringSleepStays() {
+        let keeper = keeper(isAutomatic: true)
+        keeper.begin(offset: 0, at: now)
+        keeper.receive(source(0.9), at: now)
+        run(keeper, for: 3)
+        panel.isAsleep = true
+        keeper.end(at: now)
+        run(keeper, for: 5)
+        XCTAssertEqual(panel.isAutomatic, true)
+        (panel.isAsleep, panel.level) = (false, 0.3)
+        run(keeper, for: 5)
+        XCTAssertEqual(panel.level, 0.3)
+        XCTAssertEqual(disk, .init())
+    }
+
+    /// The screen still has the level of the last time, so it is still owed.
+    func testAnOlderLevelSurvivesASwitchThatFailsOrIsCalledOff() {
+        for isCalledOff in [false, true] {
+            let keeper = keeper(isAutomatic: true)
+            keeper.begin(offset: 0, at: now)
+            keeper.receive(source(0.9), at: now)
+            run(keeper, for: 2)
+            panel.refusesLevel = true
+            keeper.end(at: now)
+            run(keeper, for: 3)
+            keeper.begin(offset: 0, at: now)
+            panel.ignoresSwitch = true
+            keeper.receive(source(0.8), at: now)
+            if isCalledOff { keeper.receive(.noSource, at: now) }
+            run(keeper, for: 3)
+            XCTAssertEqual(disk.saved?.level, 0.5)
+            (panel.refusesLevel, panel.ignoresSwitch) = (false, false)
+            run(keeper, for: 3)
+            XCTAssertEqual(panel.level, 0.5)
+            XCTAssertEqual(panel.isAutomatic, true)
+            XCTAssertEqual(disk, .init())
+        }
+    }
+
+    // MARK: Anything in any order
+
+    /// After whatever happened, one start with a healthy screen puts everything right.
+    func testRandomOrder() {
+        for seed in 1 ... 3000 as ClosedRange<UInt64> {
+            var random = Random(state: seed)
+            let wasAutomatic = Bool.random(using: &random)
+            let rough = RoughPanel(isAutomatic: wasAutomatic)
+            var note = BrightnessNote(), history: [String] = []
+            func start() -> BrightnessKeeper {
+                let keeper = BrightnessKeeper(panel: rough, note: note) { note = $0 }
+                keeper.start(at: now)
+                return keeper
+            }
+            var keeper = start()
+            for _ in 0 ..< 25 {
+                let level = Double.random(in: 0 ... 1, using: &random)
+                let action = Int.random(in: 0 ..< 16, using: &random)
+                history.append("\(action)")
+                switch action {
+                case 0, 1: keeper.begin(offset: 0, at: now)
+                case 2, 3, 4: keeper.receive(.source(level: level, byKey: level > 0.8), at: now)
+                case 5: keeper.receive(.step(count: level < 0.5 ? -1 : 1, fine: false), at: now)
+                case 6: keeper.receive(.noSource, at: now)
+                case 7: keeper.end(at: now)
+                case 8: rough.isAsleep.toggle()
+                case 9: rough.isGone.toggle()
+                case 10: rough.refusesLevel.toggle()
+                case 11: rough.refusesSwitch.toggle()
+                case 12: rough.ignoresSwitch.toggle()
+                case 13: rough.move(to: max(level, 1.0 / 16))
+                case 14: keeper = start()
+                default:
+                    keeper.giveBackNow {}
+                    keeper = start()
+                }
+                run(keeper, for: [0, 0.2, 1, 3].randomElement(using: &random)!)
+            }
+            if Bool.random(using: &random) { keeper.giveBackNow {} }
+            rough.isAsleep = false
+            rough.isGone = false
+            rough.refusesLevel = false
+            rough.refusesSwitch = false
+            rough.ignoresSwitch = false
+            keeper = start()
+            run(keeper, for: 5)
+            let order = "seed \(seed): \(history.joined(separator: " "))"
+            XCTAssertEqual(rough.trueAutomatic, wasAutomatic, order)
+            XCTAssertGreaterThanOrEqual(rough.lowest, 1.0 / 16, order)
+            XCTAssertEqual(note, .init(), order)
+            XCTAssertNil(keeper.nextTime(after: now), order)
+        }
     }
 
     // MARK: Saving
@@ -746,21 +931,105 @@ final class BrightnessKeeperTests: XCTestCase {
         XCTAssertEqual(panel.isAutomatic, true)
     }
 
-    func testASleepingScreensLevelIsNotSaved() {
+    /// Nothing changes before the iMac's own values are on disk, and a sleeping screen doesn't tell them.
+    func testFollowingWaitsUntilTheScreenCanBeRead() {
+        for isGone in [false, true] {
+            let keeper = keeper(isAutomatic: true)
+            if isGone { panel.isGone = true } else { (panel.isAsleep, panel.level) = (true, 0) }
+            keeper.begin(offset: 0, at: now)
+            keeper.receive(source(0.7), at: now)
+            keeper.receive(source(0.8), at: now)
+            run(keeper, for: 5)
+            XCTAssertEqual(panel.calls, [])
+            if isGone { panel.isGone = false } else { (panel.isAsleep, panel.level) = (false, 0.5) }
+            run(keeper, for: 5)
+            XCTAssertEqual(disk.saved, .init(level: 0.5, isAutomatic: true))
+            XCTAssertEqual(panel.level, 0.8)
+            keeper.end(at: now)
+            run(keeper, for: 3)
+            XCTAssertEqual(panel.level, 0.5)
+            XCTAssertEqual(panel.isAutomatic, true)
+            XCTAssertEqual(disk, .init())
+        }
+    }
+
+    func testAWaitingLevelIsDroppedWhenFollowingEnds() {
+        for isDisconnect in [false, true] {
+            let keeper = keeper(isAutomatic: true)
+            panel.isAsleep = true
+            keeper.begin(offset: 0, at: now)
+            keeper.receive(source(0.8), at: now)
+            isDisconnect ? keeper.end(at: now) : keeper.receive(.noSource, at: now)
+            panel.isAsleep = false
+            run(keeper, for: 5)
+            XCTAssertEqual(panel.calls, [])
+        }
+    }
+
+    /// Turned off by hand after a failure starts following too, and saves.
+    func testFollowingByHandWaitsForTheScreen() {
+        let keeper = keeper(isAutomatic: true)
+        panel.refusesSwitch = true
+        keeper.begin(offset: 0, at: now)
+        keeper.receive(source(0.8), at: now)
+        run(keeper, for: 3)
+        (panel.isAsleep, panel.level, panel.isAutomatic) = (true, 0, false)
+        run(keeper, for: 5)
+        XCTAssertEqual(disk, .init())
+        (panel.isAsleep, panel.level) = (false, 0.5)
+        run(keeper, for: 5)
+        XCTAssertEqual(disk.saved, .init(level: 0.5, isAutomatic: false))
+        XCTAssertEqual(panel.level, 0.8)
+    }
+
+    /// An ease from what a sleeping screen reads could begin at 0.
+    func testEasesWaitForASleepingScreen() {
         let keeper = keeper(isAutomatic: false)
         keeper.begin(offset: 0, at: now)
-        run(keeper, for: 2)
-        panel.isAsleep = true
-        panel.level = 0
         keeper.receive(source(0.8), at: now)
-        XCTAssertEqual(disk.saved, .init(level: 0.5, isAutomatic: false))
+        run(keeper, for: 3)
+        (panel.isAsleep, panel.level) = (true, 0)
+        panel.calls = []
+        keeper.receive(source(0.6), at: now)
+        run(keeper, for: 5)
+        XCTAssertFalse(panel.setsLevel)
+        (panel.isAsleep, panel.level) = (false, 0.8)
+        run(keeper, for: 5)
+        XCTAssertEqual(panel.level!, 0.6, accuracy: 0.0001)
+        XCTAssertEqual(keeper.offset, 0)
+    }
 
-        let other = self.keeper(isAutomatic: false)
-        panel.isAsleep = true
-        panel.level = 0
-        other.begin(offset: 0, at: now)
-        other.receive(source(0.8), at: now)
-        XCTAssertEqual(disk.saved, .init(level: nil, isAutomatic: false))
+    func testAWaitingEaseIsDroppedWhenFollowingStops() {
+        for isByHand in [false, true] {
+            let keeper = keeper(isAutomatic: true)
+            keeper.begin(offset: 0, at: now)
+            keeper.receive(source(0.8), at: now)
+            run(keeper, for: 3)
+            (panel.isAsleep, panel.level) = (true, 0)
+            keeper.receive(source(0.6), at: now)
+            if isByHand { panel.isAutomatic = true } else { keeper.receive(.noSource, at: now) }
+            run(keeper, for: 3)
+            (panel.isAsleep, panel.level) = (false, 0.8)
+            run(keeper, for: 5)
+            XCTAssertEqual(panel.level, 0.8)
+            XCTAssertEqual(panel.isAutomatic, true)
+            XCTAssertEqual(disk, .init())
+        }
+    }
+
+    /// Right after waking, the level may still be on its way up.
+    func testALevelRightAfterWakingIsNotBelieved() {
+        let keeper = keeper(isAutomatic: false)
+        keeper.begin(offset: 0, at: now)
+        keeper.receive(source(0.8), at: now)
+        run(keeper, for: 3)
+        (panel.isAsleep, panel.level) = (true, 0)
+        run(keeper, for: 3)
+        (panel.isAsleep, panel.level) = (false, 0.3)
+        run(keeper, for: 1)
+        panel.level = 0.8
+        run(keeper, for: 5)
+        XCTAssertEqual(keeper.offset, 0)
     }
 
     /// What it reads while asleep doesn't prove that the level arrived.
@@ -775,7 +1044,7 @@ final class BrightnessKeeperTests: XCTestCase {
         XCTAssertEqual(disk.saved?.level, 0.5)
         panel.level = 0.8
         panel.isAsleep = false
-        run(keeper, for: 3)
+        run(keeper, for: 4)
         XCTAssertEqual(panel.level, 0.5)
         XCTAssertEqual(disk, .init())
     }
