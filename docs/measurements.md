@@ -111,3 +111,22 @@ Tuan's test on both Macs, December 28, 2026:
 | Cable unplugged and plugged in | The picture comes back by itself |
 
 **After a pause** (fix of the late confirmation, `961dffe`): a small square changed 13 times, 3 seconds apart. The delay was mostly 17 to 33 ms, once 70 ms. Before the fix it was about 500 ms. No frame was logged as not shown.
+
+## Gate 2: GPU use next to DisplayBridge
+
+Measured on December 28, 2026 with `scripts/gpu-test.py` on the MacBook Pro M1 Pro, charger connected, both at 2560 x 1440 (5120 x 2880 pixels). DisplayBridge 1.7 with Tuan's own settings; its color mode wasn't noted. One run each, about 50 to 60 seconds per phase.
+
+| Phase | App | GPU power | GPU active | App CPU | WindowServer CPU |
+|---|---|---|---|---|---|
+| Still page | DisplayBridge | 3723 mW | 76.4% | 46% | 55% |
+| | Lendlight | 10 mW | 1.9% | 1.4% | 46% |
+| Scrolling | DisplayBridge | 5666 mW | 78.4% | 55% | 50% |
+| | Lendlight | 684 mW | 44.8% | 302% | 34% |
+| Video | DisplayBridge | 6445 mW | 79.5% | 53% | 50% |
+| | Lendlight | 859 mW | 49.1% | 324% | 34% |
+
+- **Result: PASS.** While still and while scrolling, GPU power and GPU active time are each more than a quarter lower.
+- **DisplayBridge's still page** was checked, because it looked high: without its screen, the GPU was at about 6% in another reading (`ioreg`), and at 62 to 77% as soon as the screen was back.
+- **Not a like-for-like frame rate:** Lendlight sent 34 fps while scrolling and 25 to 27 fps in the video. DisplayBridge's frame rate is unknown.
+- **CPU:** Lendlight uses about three cores while the whole screen changes. The power of the CPU and of the video encoder wasn't measured, so the total power is unknown.
+- **`--whole-frames`** wasn't measured: the script didn't start the second run. That is fixed, and it now records CPU power too.

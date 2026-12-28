@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Measures the GPU and CPU use of this Mac for gate 2 of the build plan.
+"""Measures the GPU use, the CPU use and the power of this Mac for gate 2 of the build plan.
 
 Usage: scripts/gpu-test.py displaybridge | lendlight | lendlight-whole-frames
        scripts/gpu-test.py read FILE    shows a recorded powermetrics file again (needs FILE.phases)
@@ -34,18 +34,24 @@ def cpu_seconds():
 
 
 def samples(path):
-    """(time, milliwatts, percent active) of each second."""
-    result, when, watts, active = [], None, None, None
+    """(time, GPU milliwatts, percent active, milliwatts of CPU, GPU and Neural Engine) of each second.
+
+    The last one is None in recordings without the CPU. No number contains the video encoder."""
+    result, when, watts, active, both = [], None, None, None, None
+    def finish():
+        if when and watts is not None and active is not None:
+            result.append((when, watts, active, both))
     for line in open(path, errors="replace"):
         if m := re.search(r"Sampled system activity \(\w+ (\w+ +\d+ [\d:]+ \d+)", line):
-            when, watts, active = datetime.strptime(m[1], "%b %d %H:%M:%S %Y").timestamp(), None, None
+            finish()
+            when, watts, active, both = datetime.strptime(m[1], "%b %d %H:%M:%S %Y").timestamp(), None, None, None
         elif m := re.search(r"GPU HW active residency: +([\d.]+)%", line):
             active = float(m[1])
         elif m := re.search(r"GPU Power: +([\d.]+) mW", line):
             watts = float(m[1])
-        if when and watts is not None and active is not None:
-            result.append((when, watts, active))
-            when = None
+        elif m := re.search(r"Combined Power .*: +([\d.]+) mW", line):
+            both = float(m[1])
+    finish()
     return result
 
 
@@ -53,14 +59,16 @@ def report(path):
     marks = [line.split() for line in open(path + ".phases")]
     marks = [(name, float(at), float(app), float(server)) for name, at, app, server in marks]
     found = samples(path)
-    print(f"{'phase':8}{'GPU power':>12}{'GPU active':>12}{'app CPU':>10}{'WindowServer':>14}{'seconds':>9}")
+    print(f"{'phase':8}{'GPU power':>12}{'GPU active':>12}{'CPU+GPU':>12}{'app CPU':>10}{'WindowServer':>14}{'seconds':>9}")
     for (name, start, app, server), (_, end, app2, server2) in zip(marks, marks[1:]):
         inside = [s for s in found if start + SKIP < s[0] <= end]
         if not inside:
             print(f"{name:8}  no samples")
             continue
         n, length = len(inside), end - start
-        print(f"{name:8}{sum(s[1] for s in inside) / n:9.0f} mW{sum(s[2] for s in inside) / n:11.1f}%"
+        both = [s[3] for s in inside if s[3] is not None]
+        both = f"{sum(both) / len(both):9.0f} mW" if both else f"{'-':>12}"
+        print(f"{name:8}{sum(s[1] for s in inside) / n:9.0f} mW{sum(s[2] for s in inside) / n:11.1f}%{both}"
               f"{100 * (app2 - app) / length:9.1f}%{100 * (server2 - server) / length:13.1f}%{n:9}")
 
 
@@ -93,7 +101,7 @@ def main():
         time.sleep(10)  # Until the picture shows and has settled.
     # Without a prompt: the password was just given.
     with open(path, "w") as output:
-        meter = subprocess.Popen(["sudo", "-n", "powermetrics", "--samplers", "gpu_power", "-i", "1000", "-n", "185"],
+        meter = subprocess.Popen(["sudo", "-n", "powermetrics", "--samplers", "cpu_power,gpu_power", "-i", "1000", "-n", "185"],
                                  stdout=output, env={**os.environ, "LC_ALL": "C"})
         show = subprocess.Popen([content, videos[0]], stdout=subprocess.PIPE, text=True)
         with open(path + ".phases", "w") as phases:
@@ -106,6 +114,10 @@ def main():
         failed = show.wait() != 0
         if not failed:
             meter.wait()
+            # So that the next run can start right after this one.
+            while label != "displaybridge" and subprocess.run(
+                    ["pgrep", "-f", "/Lendlight.app/Contents/MacOS"], capture_output=True).returncode == 0:
+                time.sleep(0.5)
     if failed:
         sys.exit("Stopped: the content could not be shown. powermetrics ends by itself within three minutes.")
     print(f"\n{label}")
