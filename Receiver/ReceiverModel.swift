@@ -14,7 +14,7 @@ final class ReceiverModel: ObservableObject {
 
     /// Starts a copy that takes over, when turning off "Open at login" ends this one. Nil otherwise.
     var handOver: ((@escaping @MainActor (Bool) -> Void) -> Void)?
-    private var isHandingOver = false
+    private var loginHandOver = LoginHandOver()
 
     private let receiver: StreamReceiver
     private let loginItem: LoginItem
@@ -62,19 +62,18 @@ final class ReceiverModel: ObservableObject {
 
     func openAtLogin(_ on: Bool) {
         if !on, let handOver {
-            guard !isHandingOver else { return }
-            isHandingOver = true
-            handOver { [weak self] in self?.turnOffLogin(hasNewCopy: $0) }
-        } else {
+            if loginHandOver.turnOff() { handOver { [weak self] in self?.finishHandOver(hasNewCopy: $0) } }
+        } else if !on || loginHandOver.turnOn() {
             loginItem.set(on)
         }
         refresh()
     }
 
-    private func turnOffLogin(hasNewCopy: Bool) {
+    private func finishHandOver(hasNewCopy: Bool) {
         // macOS ends this copy anyway. If it didn't work, this one stays, and the new one ends after a while.
-        if hasNewCopy, loginItem.set(false) { return RunLoop.main.perform { NSApp.terminate(nil) } }
-        isHandingOver = false
+        if loginHandOver.finish(hasNewCopy: hasNewCopy), loginItem.set(false) {
+            RunLoop.main.perform { NSApp.terminate(nil) }
+        }
         refresh()
     }
 
@@ -84,7 +83,7 @@ final class ReceiverModel: ObservableObject {
         let size = NSScreen.screens.first(where: \.isBuiltIn)?.frame.size
         let screenSize = size.map { DisplaySize(width: Int($0.width), height: Int($0.height)) }
         if overview.screenSize != screenSize { overview.screenSize = screenSize }
-        let isOn = loginItem.isOn && !isHandingOver
+        let isOn = loginItem.isOn && !loginHandOver.isTurningOff
         if opensAtLogin != isOn { opensAtLogin = isOn }
         if loginNeedsApproval != loginItem.needsApproval { loginNeedsApproval = loginItem.needsApproval }
     }

@@ -46,6 +46,8 @@ final class SenderDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // "Reopen windows when logging back in" would open the window at login. Only "Open at login" starts the app.
+        NSApp.disableRelaunchOnLogin()
         // `terminate` waits in a run loop of its own, where nothing else on the main queue would run if it came from there.
         signals = onStopSignals { RunLoop.main.perform { NSApp.terminate(nil) } }
         answerSecondCopies { [weak self] in self?.mainWindow.show() }
