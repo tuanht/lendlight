@@ -365,3 +365,42 @@ Measured with the same diagnostic copy, which moved the pointer and pressed keys
 - **Window closed:** the same connection stayed open for the whole watch of 10 minutes and 27 seconds.
 - **Cable pulled with A held,** while controlling the iMac, by hand: the first try isn't counted, because the connection never ended. In the second the cable was out for 17 seconds. The connection ended within half a second of that and was there again 2 seconds after the cable was back. Tuan reported no fault.
 - **Not tested:** taking the Accessibility permission away while the app runs. macOS can stop all input then. The app looks once a second and removes its taps, but that wasn't tried on a real Mac.
+
+## Brightness while connecting and disconnecting, December 29, 2026
+
+The installed apps were started and ended by a script, and both screens were read about ten times a second. Ending the app stands for disconnecting here. The iMac's automatic brightness was on before each round.
+
+| | Unify brightness off, 5 rounds | Unify brightness on, 5 rounds |
+|---|---|---|
+| iMac's level | 0.424 all the time | From 0.424 to the MacBook's 0.571 in about 0.9 seconds, evenly, never higher |
+| iMac's automatic brightness | On all the time | Off while connected |
+| After the end | Unchanged | 0.424 and automatic brightness on again, 5 of 5 |
+
+The MacBook's level never changed. Rounds with the iMac's automatic brightness off before connecting were not made.
+
+## Targets of the design
+
+As of December 29, 2026, on the MacBook Pro. **Nothing has been tried on the Mac mini.** The details are in the sections above.
+
+| Check | Measured | Result |
+|---|---|---|
+| Sharpness at 2560 x 1440 | The iMac logs `1:1` | PASS. The line pattern was not judged by eye |
+| Still picture | 55 `match`, 0 `MISMATCH` in 60 seconds, and only `match` in later runs | PASS at 2560 x 1440. Not checked at other sizes |
+| Normal desktop work, 55 fps | 58.5 fps on average, no second below 55 | PASS |
+| Full-screen motion, 55 fps | 58.4 fps on average, no second below 55 | PASS |
+| Delay under 30 ms | Median 15 to 20 ms. 1 of 58 seconds had a median of 30.9 ms, and single frames took up to 52 ms | PASS for the median, not for every frame |
+| GPU use below DisplayBridge | Power and active time more than a quarter lower while still and scrolling | PASS, with an earlier build |
+| Reconnect under 5 seconds, 20 times | 2 seconds after the one cable pull that was timed | OPEN: not repeated 20 times |
+| Long run of 8 hours | | OPEN |
+| Unified brightness settles in 2 seconds | About 0.9 seconds after connecting | PASS |
+| Brightness keys within 0.2 seconds | They work, not timed | OPEN |
+| Brightness afterwards | Back after a disconnect, a pulled cable and a crash | PASS |
+| Trackpad, nothing lost | 0 missing, 0 out of order | PASS |
+| Trackpad delay under 3 ms, 8 ms for 99% | 1.1 to 1.3 ms, 3.8 to 4.6 ms for 99% | PASS |
+| Trackpad evenness under 2 ms for 99% | 1.7 to 1.8 ms, but 3.8 ms while a video plays | FAIL during a video. Accepted, because Tuan saw a smooth pointer |
+| Trackpad on screen, skipped refreshes | | OPEN |
+| Trackpad by feel | Tuan found moving and scrolling smooth | PASS |
+| Control back within half a second, 20 times | Within half a second for the one timed cable pull. A frozen app takes 3 to 3.4 seconds | OPEN: not repeated 20 times |
+| Sizes in System Settings | All five are offered, and the MacBook's own size stayed | PASS |
+| Changing the size within 1 second, 20 times | Works by hand, not timed | OPEN |
+| Speed at other sizes | | OPEN |

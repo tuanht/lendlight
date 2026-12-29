@@ -1,5 +1,7 @@
 # Lendlight UI Implementation Plan
 
+> **State on December 29, 2026:** all planned code is written. Many boxes below were never ticked, so they don't show what is open. The checks that are still open stand in the table "Targets of the design" in [measurements](../../measurements.md).
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** A small menu and one main window on each Mac, plus the approval windows, the brightness setup sheet and indicator, and the control panel, all in plain native macOS.
