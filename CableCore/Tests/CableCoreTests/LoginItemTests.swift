@@ -22,7 +22,8 @@ final class LoginItemTests: XCTestCase {
     }
 
     private let service = FakeService()
-    private let suite = "LoginItemTests"
+    /// One for each test, because `swift test --parallel` runs them at the same time in processes of their own.
+    private lazy var suite = "LoginItemTests." + (invocation.map { NSStringFromSelector($0.selector) } ?? "")
     private lazy var settings = UserDefaults(suiteName: suite)!
     private lazy var item = LoginItem(service, settings: settings)
 
