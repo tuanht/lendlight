@@ -1,0 +1,106 @@
+# Development
+
+How to build, test and change Lendlight. [Architecture](architecture.md) explains how it works, and [Protocol](PROTOCOL.md) what goes over the cable.
+
+## Set up
+
+You need Xcode, [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`) and an Apple Development certificate.
+
+Copy `.env.example` to `.env` and fill it in. Git ignores the file. Never commit it.
+
+| Variable | Meaning |
+|---|---|
+| `DEVELOPMENT_TEAM` | Your Apple Development team ID |
+| `IMAC_HOST` | `user@host` of the iMac, which needs **Remote Login** turned on |
+
+`project.yml` describes the Xcode project. `Lendlight.xcodeproj` is generated from it and not in Git. Run `scripts/generate.sh` after a fresh clone and whenever a source file is added, moved or removed.
+
+## Build
+
+| Scheme | Product | For |
+|---|---|---|
+| `Sender` | `Lendlight.app` | Apple silicon, macOS 14 or later |
+| `Receiver` | `Lendlight Display.app` | Intel and Apple silicon, macOS 13 or later |
+| `linktest` | `linktest`, a command-line tool | Intel and Apple silicon, macOS 13 or later |
+
+```sh
+scripts/generate.sh
+xcodebuild -scheme Sender -configuration Release -destination 'generic/platform=macOS' \
+    -derivedDataPath build build
+```
+
+- **Signing:** always sign with the same certificate. With another one, macOS asks for the permissions again. The iMac's firewall also drops connections to a program without a valid signature.
+- **Without a certificate:** add `CODE_SIGNING_ALLOWED=NO` to see whether the code builds. That is what CI does.
+- **Older compilers:** CI uses an older Xcode, which can give up on a long expression ("unable to type-check this expression in reasonable time"). Split such an expression into steps.
+
+## Install on the iMac
+
+Quit Lendlight Display there first. Then `scripts/deploy-receiver.sh` builds it and copies it to `~/Applications` on the iMac.
+
+If **Open at login** is on, macOS's `launchd` starts the app after a login and again after a crash. A copy that you open by hand is not watched. To start the watched copy without a new login, run this on the iMac:
+
+```sh
+launchctl kickstart gui/$(id -u)/dev.lendlight.receiver.agent
+```
+
+`ps` shows that copy as `Contents/MacOS/Lendlight Display`, without the name of the app bundle.
+
+## Test
+
+```sh
+swift test --package-path CableCore --parallel
+scripts/check-brightness.sh
+scripts/check-input.sh
+```
+
+- **The tests** cover CableCore, which holds the decisions and the protocol. They need no iMac and no permission. `--parallel` runs each test in a process of its own at the same time as others, so two tests must not share a settings name or a file.
+- **The check scripts** fail if brightness, event taps or posted events are used outside the files meant for them, or if a file that sees keys writes a log.
+- **CI** (`.github/workflows/test.yml`) runs the tests, builds both apps unsigned and runs both scripts on each push.
+- **On the real Macs:** the apps have no test targets. Capture, drawing, brightness, permissions and input have to be tried on both Macs. Write the results into [measurements](measurements.md).
+
+### Test flags
+
+With one of these flags, an app starts a test in place of its menu and window. Quit the normal app first. Output goes to the terminal, or to a file with `open --stdout FILE`.
+
+`Lendlight.app`:
+
+| Flag | What it does |
+|---|---|
+| `--display-test`, `--mirror-test` | Create the virtual display, try its sizes, and undo mirroring |
+| `--capture-test [size]` | Captures the virtual display and checks the list of changes |
+| `--brightness-test` | Prints brightness and brightness keys, and changes nothing |
+| `--input-test [gestures …]` | Measures the trackpad together with the iMac, which needs `--input-test` too |
+| `--verify` | Sends checksums. The iMac logs `match` or `MISMATCH` |
+| `--pattern` | Covers the virtual display with single-pixel lines, which show any scaling |
+| `--whole-frames`, `--in-flight <1 to 6>` | Send every tile, or another number of frames at a time |
+| `--seconds <n>` | Ends after this time |
+| `--loopback`, `--untrusted` | Connect to a receiver on the same Mac, also as an unknown Mac |
+| `--ask` | Stands in for one click on **Connect display** |
+
+`Lendlight Display.app`:
+
+| Flag | What it does |
+|---|---|
+| `--window` | Shows the picture in a small window |
+| `--loopback`, `--full-screen`, `--untrusted` | The other side of a test on one Mac |
+| `--brightness-test`, `--input-test [gestures]` | The iMac's part of these tests |
+| `--fail-automatic-switch` | The normal app, which then can't switch automatic brightness |
+
+These flags are in every build. Take `--loopback`, `--untrusted` and `--ask` out before giving the apps to others.
+
+### Speed of the cable
+
+Run `linktest serve` on the iMac and `linktest run --seconds 30` on the Mac. `scripts/gpu-test.py` measures GPU use and power, and asks for your password.
+
+## Rules of the code
+
+- **Frameworks:** only Apple's in the apps. XcodeGen is a build tool.
+- **Decisions** go into CableCore with a test. The apps report events and carry out commands.
+- **Brightness:** `Shared/PanelBrightness.swift` alone loads the private functions. Never set a level that is written in the code. Save the iMac's level and automatic setting before changing them, and always give them back.
+- **Input:** catch and play it only in the files that `scripts/check-input.sh` names. Never log a key. Control works only while the picture is off.
+- **Network:** direct cables only, never Wi-Fi. Judge a message by its header before reserving memory for it.
+- **Wire format:** little-endian, with nothing that only Apple can read. Update [Protocol](PROTOCOL.md) with every change.
+- **Display sizes** stand once, in `DisplaySizes`. Never send more pixels than the iMac's panel has.
+- **Code from others:** name the source file and commit at the top of the file, keep the copyright notice, and list it in [THIRD_PARTY.md](../THIRD_PARTY.md). Lendlight is GPL-3.0, so the other licence has to fit.
+
+The [design](superpowers/specs/2026-12-27-lendlight-design.md), the [UI design](superpowers/specs/2026-12-28-lendlight-ui-design.md) and the [plans](superpowers/plans/) say why things are as they are. Where they differ from the code, the code is right.

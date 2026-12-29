@@ -1,28 +1,20 @@
-# Lendlight
+<p align="center">
+  <img src="design/icon/Lendlight-icon.svg" width="160" alt="Lendlight icon">
+</p>
 
-Use an iMac 5K as a sharp display for another Mac, over one Thunderbolt cable.
+<h1 align="center">Lendlight</h1>
 
-Lendlight is two small apps. **Lendlight** runs on the Mac that sends the picture. **Lendlight Display** runs on the iMac. Both live in the menu bar. The picture is sent without video encoding.
+<p align="center">Use an iMac 5K as a sharp display for another Mac, over one Thunderbolt cable.</p>
 
-## Status
+Lendlight is two small apps. **Lendlight** runs on the Mac that sends the picture. **Lendlight Display** runs on the iMac. Both live in the menu bar.
 
-This is early software. Its author has used it on one pair of Macs:
+- **Sharp:** 2560 × 1440 by default, with every pixel shown on exactly one pixel of the iMac. The picture is sent without video encoding.
+- **Quick:** about 58 frames a second in full-screen motion, with a median delay of about 20 ms.
+- **Connects by itself:** plug in the cable and the picture appears, once you have allowed the Mac on the iMac.
+- **Brightness keys work on the iMac.** If you like, both screens share one brightness.
+- **Keyboard and trackpad:** when the picture is off, the Mac can control the iMac, with gestures.
 
-- MacBook Pro (M1 Pro) with macOS 27
-- iMac 5K (2019, Intel) with macOS 15.8.3
-
-| | State |
-|---|---|
-| Connecting, disconnecting and connecting again | Works |
-| 2560 × 1440 | Looks good |
-| 2048 × 1152 | Looks good. By eye, about 98% as sharp as the iMac's own setting |
-| The other sizes that were tried | Fine |
-| Brightness keys, and one brightness for both screens | Works on the author's Macs |
-| Keyboard and trackpad sharing | Works on the author's Macs. Off by default. Not tried: Vietnamese and other typing methods, the lock screen, and taking the Accessibility permission away while it runs |
-| Trackpad gestures | Swiping between desktops, Mission Control, show desktop, pinch, rotate and double-tap to zoom work on the author's Macs |
-| Mac mini | Not tried |
-
-Other Macs and macOS versions are untried.
+This is early software. Its author uses it on one pair of Macs: a MacBook Pro (M1 Pro) with macOS 27 and an iMac 5K (2019, Intel) with macOS 15.8.3. Other Macs and macOS versions are untried.
 
 ## What you need
 
@@ -33,7 +25,7 @@ Other Macs and macOS versions are untried.
 
 ## Install
 
-There is no download. You build both apps on the sending Mac.
+There is no download yet. You build both apps on the sending Mac. [Development](docs/development.md) has more on building.
 
 1. On the iMac, turn on **Remote Login** in **System Settings > General > Sharing**.
 2. In the project folder, copy `.env.example` to `.env`. Fill in your Apple Development team ID as `DEVELOPMENT_TEAM`, and the iMac's `user@host` as `IMAC_HOST`.
@@ -90,18 +82,9 @@ On the Mac, open **System Settings > Displays** and click **iMac**. Five sizes a
 
 On the iMac itself, leave the display at **Default**. Otherwise the picture is scaled twice.
 
-### Speed and GPU use
+2048 × 1152 looks about 98% as sharp as the iMac's own setting, by eye. In full motion the picture has less color detail for a moment. It returns to full color when the motion stops.
 
-At 2560 × 1440, with an earlier build, over the author's cable:
-
-| Content | Frames shown a second | Median delay | GPU in use on the MacBook |
-|---|---|---|---|
-| Full-screen clip, 60 seconds | 58 on average | 20 ms | 53% |
-| Full-screen scrolling | 58 on average | 15 ms | Not measured with this build |
-
-Delay counts from when macOS shows the frame on the virtual screen until the iMac shows it. The GPU figure includes drawing the content itself. In full motion the picture has less color detail for a moment. It returns to full color when the motion stops.
-
-Speed and GPU use at the other four sizes are not measured. Extra battery use is not measured either. Keep a MacBook on its charger. The details are in [measurements](docs/measurements.md).
+Speed was measured at 2560 × 1440 only. A full-screen clip kept the MacBook's GPU about half busy, and extra battery use is not measured. Keep a MacBook on its charger.
 
 ## Leaving the picture on the iMac
 
@@ -134,7 +117,7 @@ First, turn off Universal Control, because both watch the screen edge. On each M
 
 An allowed Mac can type and click in every app on the iMac. Keys and movements are encrypted on the cable. The picture is not.
 
-**Typing method:** the iMac's own input source turns keys into text. For Vietnamese, for example, turn on the same typing method on the iMac, under **System Settings > Keyboard > Text Input**. An app such as EVKey or OpenKey has to run there too.
+**Typing method:** the iMac's own input source turns keys into text. For Vietnamese, for example, turn on the same typing method on the iMac, under **System Settings > Keyboard > Text Input**. An app such as EVKey or OpenKey has to run there too. This has not been tried yet.
 
 **Gestures:** moving, clicking, dragging and scrolling are carried to the iMac. So are pinch, rotate, double-tap to zoom, swiping between desktops, Mission Control, and showing the desktop with thumb and three fingers. Force click is not carried over. The power button and Touch ID stay on the Mac.
 
@@ -148,16 +131,18 @@ An allowed Mac can type and click in every app on the iMac. Keys and movements a
 
 - Protected video, such as from streaming services, is expected to show black.
 - No sound, no copying of files or text between the Macs, no HDR, and one iMac at a time.
+- The Mac mini has not been tried as the sending Mac.
+- Taking the Accessibility permission away while Lendlight runs has not been tried. End the control of the iMac first.
 - Color has not been compared with the iMac's own.
 - Long runs of many hours have not been tested.
 - The virtual display uses an Apple interface that is not documented. A macOS update can break it.
 
-## Documents
+## More
 
-- [Design](docs/superpowers/specs/2026-12-27-lendlight-design.md) and [UI design](docs/superpowers/specs/2026-12-28-lendlight-ui-design.md)
-- [Build plan](docs/superpowers/plans/2026-12-27-lendlight-plan.md)
-- [Measurements](docs/measurements.md)
-- [Protocol](docs/PROTOCOL.md)
+- [Architecture](docs/architecture.md): how it works
+- [Development](docs/development.md): building, testing and the rules of the code
+- [Protocol](docs/PROTOCOL.md): what the two apps send each other
+- [Measurements](docs/measurements.md): results from the real Macs
 
 ## License
 
