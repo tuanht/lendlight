@@ -1,7 +1,7 @@
 import CableCore
 import Foundation
 
-let arguments = CommandLine.arguments
+let arguments = launchArguments
 if arguments.contains(HangGuard.flag) { HangGuard.run() }
 if arguments.contains("--display-test") {
     runTest(displayTest)

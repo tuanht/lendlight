@@ -4,7 +4,7 @@ import CableCore
 // With standard output in a file, lines would otherwise appear only at the end.
 setvbuf(stdout, nil, _IOLBF, 0)
 
-let arguments = CommandLine.arguments
+let arguments = launchArguments
 if !ReceiverApp.isTest(arguments) {
     HandOver.waitForOldCopy()
     // launchd also starts a copy at once when "Open at login" is turned on, and no window may open then.

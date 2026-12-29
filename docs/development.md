@@ -33,6 +33,12 @@ xcodebuild -scheme Sender -configuration Release -destination 'generic/platform=
 - **Without a certificate:** add `CODE_SIGNING_ALLOWED=NO` to see whether the code builds. That is what CI does.
 - **Older compilers:** CI uses an older Xcode, which can give up on a long expression ("unable to type-check this expression in reasonable time"). Split such an expression into steps.
 
+## Install on the Mac
+
+```sh
+ditto build/Build/Products/Release/Lendlight.app /Applications/Lendlight.app
+```
+
 ## Install on the iMac
 
 Quit Lendlight Display there first. Then `scripts/deploy-receiver.sh` builds it and copies it to `~/Applications` on the iMac.
@@ -86,11 +92,27 @@ With one of these flags, an app starts a test in place of its menu and window. Q
 | `--brightness-test`, `--input-test [gestures]` | The iMac's part of these tests |
 | `--fail-automatic-switch` | The normal app, which then can't switch automatic brightness |
 
-These flags are in every build. Take `--loopback`, `--untrusted` and `--ask` out before giving the apps to others.
+A release ignores `--loopback`, `--untrusted` and `--ask`. The other flags work there too.
 
 ### Speed of the cable
 
 Run `linktest serve` on the iMac and `linktest run --seconds 30` on the Mac. `scripts/gpu-test.py` measures GPU use and power, and asks for your password.
+
+## Release
+
+1. Set `MARKETING_VERSION` in `project.yml`, and commit.
+2. Run `scripts/release.sh`. It builds both apps, checks them and puts two zips and `SHA256SUMS` into `build/release/out`. It publishes nothing.
+3. Try the zips on both Macs, downloaded with a browser, so that macOS treats them as it does for others.
+4. Tag the commit and make the release:
+
+   ```sh
+   git tag vVERSION && git push origin vVERSION
+   gh release create vVERSION build/release/out/* --verify-tag --title "Lendlight VERSION" --generate-notes
+   ```
+
+Releases are signed ad hoc, which means without a certificate. They don't contain the team ID. But macOS blocks them until the user allows them, and takes each version for a new app. So permissions and access to the Keychain are asked for again. A **Developer ID** certificate and Apple's notarization would end both.
+
+An ad-hoc build and one with your own certificate have the same bundle ID, so macOS mixes up their permissions. Don't switch between them on a Mac that you use every day.
 
 ## Rules of the code
 
