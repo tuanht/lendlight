@@ -94,7 +94,7 @@ public struct BrightnessPolicy: Sendable {
             owesAutomatic = false
             return forget() + [.askUser]
         case .step(let count, let isFine, let current):
-            return step(by: Double(count) / (isFine ? 64 : 16), from: current)
+            return step(by: count, isFine: isFine, from: current)
         case .changedOnIMac(let level):
             if phase == .following { adjust(to: level) }
             return phase == .idle ? forget() : []
@@ -137,11 +137,20 @@ public struct BrightnessPolicy: Sendable {
         offset = level - sourceLevel
     }
 
-    private mutating func step(by change: Double, from current: Double) -> [Command] {
-        let level = Self.inRange((phase == .following ? target : current) + change)
+    private mutating func step(by count: Int, isFine: Bool, from current: Double) -> [Command] {
+        let start = phase == .following ? target : current
+        let level = Self.inRange(isFine ? start + Double(count) / 64 : Self.fullStep(count, from: start))
         if phase == .following { adjust(to: level) }
         // After following, a chosen level stays.
         return (phase == .idle ? forget() : []) + [.ease(to: level, over: Self.keyTime), .show(level)]
+    }
+
+    /// Always one of macOS's 16 steps, also from a level in between. One that is almost reached already doesn't count, because
+    /// the press would hardly be seen.
+    private static func fullStep(_ count: Int, from level: Double) -> Double {
+        let position = level * 16, almost = 0.2
+        let first = count > 0 ? (position + almost).rounded(.down) : (position - almost).rounded(.up)
+        return (first + Double(count)) / 16
     }
 
     private static func inRange(_ level: Double) -> Double {

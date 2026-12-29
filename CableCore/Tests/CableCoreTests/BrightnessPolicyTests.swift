@@ -48,6 +48,19 @@ final class BrightnessPolicyTests: XCTestCase {
         XCTAssertEqual(following.handle(.step(count: 1, fine: true, current: 0.5)), [.ease(to: 0.515625, over: 0.1), .show(0.515625)])
     }
 
+    /// Following and the difference between the screens leave levels in between. The indicator would show part of a segment.
+    func testANormalStepEndsOnAFullStep() {
+        for (count, current, level) in [(1, 0.4, 0.4375), (-1, 0.4, 0.375), (2, 0.4, 0.5), (1, 0.4375, 0.5), (-1, 0.4375, 0.375),
+                                        // Almost on a full step already, so a press must still be seen.
+                                        (1, 0.43, 0.5), (-1, 0.445, 0.375)] {
+            var idle = BrightnessPolicy(automaticIsOn: true)
+            XCTAssertEqual(idle.handle(.step(count: count, fine: false, current: current)), [.ease(to: level, over: 0.1), .show(level)])
+        }
+        var following = policy(automaticIsOn: false, after: .source(level: 0.4, byKey: false))
+        XCTAssertEqual(following.handle(.step(count: 1, fine: false, current: 0.4)), [.ease(to: 0.4375, over: 0.1), .show(0.4375)])
+        XCTAssertEqual(following.offset, 0.0375, accuracy: 1e-9)
+    }
+
     func testNothingIsSavedOrForgottenWithoutFollowing() {
         var p = BrightnessPolicy(automaticIsOn: true)
         XCTAssertEqual(p.handle(.changedOnIMac(level: 0.7)), [])

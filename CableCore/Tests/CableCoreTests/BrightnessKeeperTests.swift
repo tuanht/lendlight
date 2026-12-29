@@ -707,7 +707,7 @@ final class BrightnessKeeperTests: XCTestCase {
         keeper.begin(offset: 0, at: now)
         keeper.receive(.step(count: -1, fine: false), at: now)
         run(keeper, for: 4)
-        XCTAssertEqual(panel.level!, 0.8375, accuracy: 0.0001)
+        XCTAssertEqual(panel.level!, 0.875, accuracy: 0.0001)
         XCTAssertEqual(disk, .init())
     }
 
@@ -1183,8 +1183,8 @@ final class BrightnessKeeperTests: XCTestCase {
         keeper.receive(source(0.3), at: now)
         keeper.receive(.step(count: 1, fine: false), at: now)
         run(keeper, for: 4)
-        XCTAssertEqual(panel.level!, 0.3625, accuracy: 0.0001)
-        XCTAssertEqual(keeper.offset, 0.0625, accuracy: 0.0001)
+        XCTAssertEqual(panel.level!, 0.375, accuracy: 0.0001)
+        XCTAssertEqual(keeper.offset, 0.075, accuracy: 0.0001)
     }
 
     /// The level stays unknown while the iMac's screen is off. Nobody wants a hundred steps when it wakes.

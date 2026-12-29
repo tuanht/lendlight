@@ -129,7 +129,7 @@ The brightness keys always work on the iMac. Following the MacBook’s brightnes
 
 ### Brightness keys
 
-When you press a brightness key with the pointer on the iMac, the Mac’s app catches it and sends it over the cable, so the MacBook doesn’t change. The iMac moves by one of 16 steps and shows an indicator. With Shift and Option held, it moves by a quarter step. With the pointer on the MacBook, the keys change the MacBook, and the iMac too while it follows.
+When you press a brightness key with the pointer on the iMac, the Mac’s app catches it and sends it over the cable, so the MacBook doesn’t change. The iMac moves to the next of 16 steps, also from a level in between, and shows an indicator. With Shift and Option held, it moves by a quarter step. With the pointer on the MacBook, the keys change the MacBook, and the iMac too while it follows.
 
 This also works while you control the iMac with the picture off.
 
