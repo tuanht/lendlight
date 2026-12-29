@@ -17,7 +17,7 @@ This is early software. Its author has used it on one pair of Macs:
 | 2560 × 1440 | Looks good |
 | 2048 × 1152 | Looks good. By eye, about 98% as sharp as the iMac's own setting |
 | The other sizes that were tried | Fine |
-| Brightness keys, and one brightness for both screens | The keys work on the author's Macs. One brightness for both is built, not yet tried |
+| Brightness keys, and one brightness for both screens | Works on the author's Macs |
 | Keyboard and trackpad sharing | Built, not yet tried on real Macs. Off by default |
 | Trackpad gestures | Built, not tried, switched off. Not promised |
 | Mac mini | Not tried |
@@ -106,8 +106,6 @@ Speed and GPU use at the other four sizes are not measured. Extra battery use is
 Move the iMac's own mouse quickly, or press Escape on its keyboard. A bar appears with **Disconnect display**. Control-Option-Command-D does the same while the picture is in front.
 
 ## Brightness
-
-Setting both screens from the iMac has not been tried on real Macs yet.
 
 - **Keys:** with the pointer on the iMac, the brightness keys change the iMac. With the pointer on the MacBook, they change the MacBook. Shift and Option give quarter steps.
 - **Unify brightness:** a switch in Lendlight's window, off by default. While it is on, both screens have the same level, and the keys change both, wherever the pointer is. The MacBook's light sensor adapts both. While it is on, the iMac's automatic brightness is switched off, and put back afterwards. If that fails, Lendlight shows how to do it by hand.
