@@ -55,6 +55,16 @@ final class EdgeCrossingTests: XCTestCase {
         XCTAssertNotNil(push(12))
     }
 
+    /// After the pointer was put at the edge, macOS gives the next movement the whole way as well, also when it goes back.
+    func testTheFirstMovementCanBeLeftOut() {
+        var c = EdgeCrossing(edge: .top, screen: screen, span: 0...1440, skipsFirst: true)
+        let place = CGPoint(x: 1439, y: 0)
+        XCTAssertNil(c.moved(dx: 0, dy: -377, at: place, buttonHeld: false))
+        XCTAssertNil(c.moved(dx: 0, dy: 6, at: place, buttonHeld: false))
+        XCTAssertNil(c.moved(dx: 0, dy: -19, at: place, buttonHeld: false))
+        XCTAssertNotNil(c.moved(dx: 0, dy: -1, at: place, buttonHeld: false))
+    }
+
     func testNoCrossingOutsideTheSharedPartOrWithAButton() {
         right = EdgeCrossing(edge: .right, screen: screen, span: 300...900)
         for y in [0.0, 299] { XCTAssertNil(push(50, y: y)) }

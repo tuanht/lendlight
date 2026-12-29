@@ -68,7 +68,11 @@ extension CaptureSystem {
                 CGDisplayHideCursor(CGMainDisplayID())
             },
             givePointerBack: { place in
-                if let place { CGWarpMouseCursorPosition(place) }
+                if let place {
+                    // macOS ignores the trackpad for a quarter of a second after that otherwise.
+                    CGEventSource(stateID: .combinedSessionState)?.localEventsSuppressionInterval = 0
+                    CGWarpMouseCursorPosition(place)
+                }
                 CGAssociateMouseAndMouseCursorPosition(1)
                 CGDisplayShowCursor(CGMainDisplayID())
             },

@@ -29,7 +29,7 @@ final class InputCapture: @unchecked Sendable {
         /// The part that the iMac touches, as in `EdgeCrossing`.
         var span: ClosedRange<Double>
 
-        fileprivate var crossing: EdgeCrossing { EdgeCrossing(edge: edge, screen: screen, span: span) }
+        fileprivate var crossing: EdgeCrossing { EdgeCrossing(edge: edge, screen: screen, span: span, skipsFirst: true) }
     }
 
     /// Without a sign of the thread for this long, it hangs.

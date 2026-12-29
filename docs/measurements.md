@@ -348,3 +348,13 @@ Tuan saw a second pointer on the MacBook after pushing through the edge from a f
 - **Before:** visible in 4 of 5 rounds. Moving the pointer away from the edge didn't help.
 - **After:** the app looks every 50 ms and hides it again. Hidden at the end of 15 of 15 rounds, two of them with several seconds of movement. It can still be seen for about 20 to 50 ms once. It was visible again after control ended.
 - **Not measured:** the movement of the second pointer that Tuan saw. In these rounds it stood still.
+
+## Crossings, keys and a frozen app, December 29, 2026
+
+Measured with the same diagnostic copy, which moved the pointer and pressed keys by itself.
+
+- **Keys:** a sentence typed 5 times arrived on the iMac without a fault. F18, held down when control ended, was let go on the iMac 10 of 10 times, and the MacBook's app in front got no key. Control-Option-Command-K began and ended control 10 of 10 times each.
+- **Frozen app:** with `kill -STOP` while it controlled the iMac, the guard ended the app and the pointer was back after 3.0 and 3.35 seconds.
+- **Found and fixed: control began again by itself.** The first movement after the pointer comes back can carry a large jump that nobody made, such as 377 points towards the edge. It counted as a push. It happened in every round that came back in the right corner after a small sideways movement. The first movement is no push any more.
+- **Found and fixed: a pause after coming back.** macOS ignored the trackpad for about a quarter of a second after the app had put the pointer at the edge.
+- **Open:** in these rounds the pointer jumped down with its first movement after coming back, by as much as it had moved on the iMac. It isn't known whether a real trackpad does that too.
