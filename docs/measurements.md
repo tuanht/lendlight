@@ -348,6 +348,7 @@ Tuan saw a second pointer on the MacBook after pushing through the edge from a f
 - **Before:** visible in 4 of 5 rounds. Moving the pointer away from the edge didn't help.
 - **After:** the app looks every 50 ms and hides it again. Hidden at the end of 15 of 15 rounds, two of them with several seconds of movement. It can still be seen for about 20 to 50 ms once. It was visible again after control ended.
 - **Not measured:** the movement of the second pointer that Tuan saw. In these rounds it stood still.
+- **Confirmed by hand:** with the fix installed, Tuan saw no second pointer in full screen any more.
 
 ## Crossings, keys and a frozen app, December 29, 2026
 
@@ -357,7 +358,7 @@ Measured with the same diagnostic copy, which moved the pointer and pressed keys
 - **Frozen app:** with `kill -STOP` while it controlled the iMac, the guard ended the app and the pointer was back after 3.0 and 3.35 seconds.
 - **Found and fixed: control began again by itself.** The first movement after the pointer comes back can carry a large jump that nobody made, such as 377 points towards the edge. It counted as a push. It happened in every round that came back in the right corner after a small sideways movement. The first movement is no push any more.
 - **Found and fixed: a pause after coming back.** macOS ignored the trackpad for about a quarter of a second after the app had put the pointer at the edge.
-- **Open:** in these rounds the pointer jumped down with its first movement after coming back, by as much as it had moved on the iMac. It isn't known whether a real trackpad does that too.
+- **Only in the test:** in these rounds the pointer jumped down with its first movement after coming back, by as much as it had moved on the iMac. With the real trackpad it doesn't: Tuan saw the pointer go on from the top edge.
 - **After both fixes:** 50 of 50 crossings there and back worked, 25 of them from a full-screen app and 20 of them in the right corner. The MacBook's pointer was hidden while controlling and visible afterwards each time.
 - **Connect and quit:** the real app connected and ended 7 of 7 times while the picture was shown, 4 of them by being asked to quit after 5 seconds. The virtual display was removed each time. The picture stood still at most of these ends, so quitting during motion isn't covered. The iMac app used 13 MB before, up to 135 MB in between, and 22 MB 5 seconds after the last one.
 - **Forced quit of the iMac's app,** made with `kill -9` while it was controlled and F18 was down: launchd opened a new copy within a second, and F18 was let go at once. The MacBook had its input back, and control worked again 6 seconds later. The MacBook's pointer was still hidden 0.1 seconds after control ended. That didn't come back in 12 normal ends and 12 ends by silence, where it was visible within 5 ms. The cause isn't known. A terminal was in front, and those can hide the pointer after typing.
