@@ -20,6 +20,9 @@ struct CaptureSystem {
     var held: () -> Held
     /// Freezes and hides the pointer.
     var takePointer: () -> Void
+    /// Hides the pointer again if macOS shows it meanwhile, as it does when a full-screen app brings out its menu bar. Call it
+    /// again and again between `takePointer` and `givePointerBack`, which is still needed only once.
+    var keepPointerHidden: () -> Void
     /// Undoes that, and puts the pointer there first.
     var givePointerBack: (CGPoint?) -> Void
     /// Somebody uses this Mac.
@@ -56,6 +59,12 @@ extension CaptureSystem {
             takePointer: {
                 PointerInBackground.allow()
                 CGAssociateMouseAndMouseCursorPosition(0)
+                CGDisplayHideCursor(CGMainDisplayID())
+            },
+            keepPointerHidden: {
+                guard PointerInBackground.isVisible else { return }
+                // macOS counts how often the pointer was hidden, so the count stays the same.
+                CGDisplayShowCursor(CGMainDisplayID())
                 CGDisplayHideCursor(CGMainDisplayID())
             },
             givePointerBack: { place in
@@ -117,12 +126,18 @@ private final class EventTap: CaptureTap {
 }
 
 /// macOS lets only the app in front hide the pointer, except with this private property. Without it, the pointer is seen but
-/// still frozen.
+/// still frozen. Whether it is seen has a public call, but the SDK calls it out of date.
 private enum PointerInBackground {
     private typealias MainConnection = @convention(c) () -> Int32
     private typealias SetProperty = @convention(c) (Int32, Int32, CFString, CFTypeRef) -> Int32
+    private typealias IsVisible = @convention(c) () -> UInt32
 
     static func allow() { _ = isAllowed }
+
+    /// False if macOS doesn't say.
+    static var isVisible: Bool { visible.map { $0() != 0 } ?? false }
+
+    private static let visible = find("CGCursorIsVisible", as: IsVisible.self)
 
     private static let isAllowed: Bool = {
         guard let connection = find("CGSMainConnectionID", as: MainConnection.self)?(),

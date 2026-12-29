@@ -177,7 +177,7 @@ With the cable in and the display disconnected, the iMac shows its own desktop, 
 
 - **By the pointer:** push it through the screen edge where the iMac’s picture was. It appears on the iMac, and comes back through the opposite edge.
 - **By the keyboard:** Control-Option-Command-K switches either way. The Mac handles this one itself, so it works even if the iMac doesn’t answer. The iMac’s pointer starts where it last was.
-- **While you control the iMac:** the MacBook gets no key, click or movement. Its pointer is hidden, and a small panel says what you’re controlling.
+- **While you control the iMac:** the MacBook gets no key, click or movement. Its pointer is hidden, also if macOS shows it again meanwhile, and a small panel says what you’re controlling.
 - **The first time:** the iMac asks “Let ‘MacBook’ control this iMac with its keyboard and trackpad?” This is separate from the display approval, because it allows typing in every app there. The iMac also needs its own Accessibility permission for this, given once with its own keyboard and mouse.
 
 ### As smooth as on the MacBook

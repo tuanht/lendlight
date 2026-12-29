@@ -323,6 +323,11 @@ final class InputCapture: @unchecked Sendable {
         let now = LoopThread.seconds
         shared.withLockUnchecked { $0.beat = now }
         perform(control.tick(at: now))
+        if shared.withLockUnchecked({ $0.hasPointer }) {
+            system.keepPointerHidden()
+            // Another thread may have given it back during that call.
+            if !shared.withLockUnchecked({ $0.hasPointer }) { system.givePointerBack(nil) }
+        }
         if wasUsed, now - useTime >= Self.useEvery { declareUse(at: now) }
     }
 

@@ -339,3 +339,12 @@ Measured with `--input-test` on the code of `dad1e7c`, with the MacBook's questi
 - **Fine movement: not reached.** The delta fields had no fractions in 314 and 395 readings, and neither did the fields 170 and 171. Only the pointer's place has them, and it stands still while the MacBook controls the iMac. The delta fields add up to the pointer's way within a few points. So slow movement goes in whole points on the iMac, against about 0.3 to 0.4 points at a time on the MacBook. Tuan noticed no difference: slow pointing was smooth.
 - **Scrolling:** the direction, the run-out and the bounce were right, with "Natural scrolling" set differently on the two Macs.
 - **Forced quit:** after `kill -9` on the MacBook's app while it controlled the iMac, the pointer, trackpad and keyboard worked again. The time wasn't measured.
+
+## The MacBook's pointer in full screen, December 29, 2026
+
+Tuan saw a second pointer on the MacBook after pushing through the edge from a full-screen app. It was measured with a diagnostic copy of the app that moved the pointer by itself, through macOS's input system, with a full-screen test window in front.
+
+- **Cause:** macOS hid the pointer as asked, but showed it again 60 to 210 ms later in full screen. The iMac is arranged above the MacBook, so the push goes to the top edge, where the menu bar comes out. After Control-Option-Command-K it stayed hidden.
+- **Before:** visible in 4 of 5 rounds. Moving the pointer away from the edge didn't help.
+- **After:** the app looks every 50 ms and hides it again. Hidden at the end of 15 of 15 rounds, two of them with several seconds of movement. It can still be seen for about 20 to 50 ms once. It was visible again after control ended.
+- **Not measured:** the movement of the second pointer that Tuan saw. In these rounds it stood still.
