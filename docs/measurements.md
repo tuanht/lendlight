@@ -328,3 +328,14 @@ Used by hand with `55e8e44` in both apps. Levels were read once a second on both
 - **Display sleep:** both screens had the same level afterwards, 0.661.
 - **Crash,** made with `kill -9` while unified: PASS with the copy that launchd had started. A new copy ran after 0.3 seconds, the earlier level was back after 0.9 and automatic brightness after 1.1. Both screens were unified again after 5 seconds.
 - **Crash of a copy that the user opened:** launchd doesn't open it again, also not when **Open at login** was turned on while it ran. Opened by hand, it repaired the brightness in 0.8 seconds.
+
+## Keyboard and trackpad on the real Macs, December 29, 2026
+
+Measured with `--input-test` on the code of `dad1e7c`, with the MacBook's questions translated.
+
+- **Nothing lost:** 0 packets missing and 0 out of order in the four measured parts, with 5151 movements and 4334 scroll steps. The iMac's pointer was never away from where the MacBook sent it.
+- **Delay:** the iMac answered after 1.1 to 1.3 ms at the median and 3.8 to 4.6 ms for 99%. From the event to the network took 0.14 ms, and from the arrival until it was played 0.1 ms.
+- **Evenness:** the time between two movements differed by at most 1.7 to 1.8 ms for 99%. While a video played on the iMac, it was 3.8 ms, over the target of 2 ms. Tuan saw a smooth pointer there too.
+- **Fine movement: not reached.** The delta fields had no fractions in 314 and 395 readings, and neither did the fields 170 and 171. Only the pointer's place has them, and it stands still while the MacBook controls the iMac. The delta fields add up to the pointer's way within a few points. So slow movement goes in whole points on the iMac, against about 0.3 to 0.4 points at a time on the MacBook. Tuan noticed no difference: slow pointing was smooth.
+- **Scrolling:** the direction, the run-out and the bounce were right, with "Natural scrolling" set differently on the two Macs.
+- **Forced quit:** after `kill -9` on the MacBook's app while it controlled the iMac, the pointer, trackpad and keyboard worked again. The time wasn't measured.
