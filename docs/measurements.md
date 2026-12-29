@@ -301,7 +301,7 @@ Measured with `--brightness-test` in signed Release builds of `d448da6`.
 Measured with `--input-test gestures spread up-down sideways` on the code of `3808513`, in two runs. The MacBook ran macOS 27, the iMac 15.8.3.
 
 - **Following:** in the second run, the iMac followed the fingers with all three: spread and pinch with thumb and three fingers, swipes up and down, and swipes sideways. In the first run, which was stopped early, the answer for the first two was no.
-- **Direction:** sideways was right. Up and down went the wrong way, and so did spread by the answer in the test. The sign was turned around for both afterwards.
+- **Direction:** sideways was right. Up and down went the wrong way, and so did spread by the answer in the test. The sign was turned around for both afterwards, and with `04fe44d` installed on both Macs, all of them went the right way in the app.
 - **The MacBook:** it didn't react to any of them, and its own gestures worked after each part. So it doesn't need the last event of a swipe.
 - **Getting stuck:** never, in roughly 60 swipes up or down, 45 sideways and 35 spreads, and after control ended 25 times in the middle of a gesture. The plan asked for 50 of each and 20 ends for each. The parts were ended earlier.
 - **The iMac's log:** every gesture was brought to an end, and every step was played.

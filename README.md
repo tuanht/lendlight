@@ -19,7 +19,7 @@ This is early software. Its author has used it on one pair of Macs:
 | The other sizes that were tried | Fine |
 | Brightness keys, and one brightness for both screens | Works on the author's Macs |
 | Keyboard and trackpad sharing | Built, not yet tried on real Macs. Off by default |
-| Trackpad gestures | Swiping between desktops, Mission Control and show desktop follow the fingers on the author's iMac. The direction of the last two was corrected afterwards and isn't confirmed yet. Pinch, rotate and double-tap are not tried and switched off |
+| Trackpad gestures | Swiping between desktops, Mission Control and show desktop work on the author's Macs. Pinch, rotate and double-tap are not tried and switched off |
 | Mac mini | Not tried |
 
 Other Macs and macOS versions are untried.
