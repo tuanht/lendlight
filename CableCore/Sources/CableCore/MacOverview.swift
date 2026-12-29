@@ -114,9 +114,11 @@ public struct MacOverview: Equatable, Sendable {
     /// about sharing.
     public func announcements(since before: MacOverview) -> [String] {
         let old = before.statusLines
-        return statusLines.filter { line in !old.contains { $0 == line } }.map(\.1)
-            + [following].filter { $0.isProblem && $0 != before.following }.compactMap(\.line)
-            + [sharing].filter { $0 != .displayOn && $0 != before.sharing }.compactMap(\.line)
+        // In steps, because older compilers give up on one long expression.
+        var lines: [String] = statusLines.filter { line in !old.contains { $0 == line } }.map(\.1)
+        if following.isProblem, following != before.following, let line = following.line { lines.append(line) }
+        if sharing != .displayOn, sharing != before.sharing, let line = sharing.line { lines.append(line) }
+        return lines
     }
 
     private var statusLines: [(String, String)] {
