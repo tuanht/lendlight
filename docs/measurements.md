@@ -285,3 +285,13 @@ iMac enlarges it with the bicubic shader. By eye, nothing was timed.
 
 Not checked yet: ten picks of each size, a pulled cable, sleep, a restart, a 4:3 size, `--verify`, GPU use, and
 the frame rate at each size.
+
+## Brightness on the real Macs, December 29, 2026
+
+Measured with `--brightness-test` in signed Release builds of `d448da6`.
+
+- **MacBook: PASS** on the second run. In the first one, nothing changed and no key arrived. With automatic brightness on, covering the sensor moved the level from 0.67 to about 0.62 and back. macOS sent a message about every 0.1 seconds. The brightness keys arrive as system-defined events (type 14, subtype 8, codes 2 and 3), also while held, and never as ordinary keys 144 and 145. Which keyboards were used wasn't noted.
+- **iMac, automatic brightness on: PASS.** After a forced quit in the middle of a step, the next start gave back the level and the automatic setting. One step up, one down and back read 0.5625, 0.4375 and 0.5000. The app also saw the switch in System Settings go off and on.
+- **iMac, automatic brightness off: PASS.** The level and the setting were given back, and the setting stayed off.
+- **Smoothness:** read about every 20 milliseconds, the level moved evenly, without a jump.
+- **The iMac still adapts afterwards.** A phone's light on the sensor raised the level from 0.50 to about 0.65, and it fell to 0.41 without the light. Covering the sensor for 15 seconds changed nothing.
