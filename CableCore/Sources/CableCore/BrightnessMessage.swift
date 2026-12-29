@@ -19,6 +19,8 @@ public enum BrightnessMessage: Equatable, Sendable {
     case noSource
     /// From the Mac: a brightness key for the iMac. `count` is 1 or -1.
     case step(count: Int, fine: Bool)
+    /// From the iMac: its user set this level there while it follows. The Mac's own screen should get it too.
+    case changed(level: Double)
     /// From the Mac: show the iMac's display settings.
     case showSettings
     /// From both: show the picture again.
@@ -49,6 +51,7 @@ public enum BrightnessMessage: Equatable, Sendable {
         case .source(let level, let byKey): Content(kind: "source", level: level, byKey: byKey)
         case .noSource: Content(kind: "noSource")
         case .step(let count, let fine): Content(kind: "step", count: count, fine: fine)
+        case .changed(let level): Content(kind: "changed", level: level)
         case .showSettings: Content(kind: "showSettings")
         case .hideSettings: Content(kind: "hideSettings")
         case .state(let automatic, let following):
@@ -76,6 +79,9 @@ public enum BrightnessMessage: Equatable, Sendable {
         case "step":
             guard let count = content.count, count == 1 || count == -1, let fine = content.fine else { return nil }
             self = .step(count: count, fine: fine)
+        case "changed":
+            guard let level = content.level, (0 ... 1).contains(level) else { return nil }
+            self = .changed(level: level)
         case "showSettings":
             self = .showSettings
         case "hideSettings":

@@ -98,7 +98,7 @@ private func brightnessTest(_ control: BrightnessControl, watching seconds: Doub
     guard isInMiddle(start) else { return false }
     let wasAutomatic = PanelBrightness.isAutomatic(display)
     let step = brightnessStep
-    control.begin(sender: nil)
+    control.begin()
     for (name, target) in [("one step up", start + step), ("one step down", start - step), ("back", start)] {
         log("easing \(name), to \(text(target))")
         control.receive(.source(level: target, byKey: false))

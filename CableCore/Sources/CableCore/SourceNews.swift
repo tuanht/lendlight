@@ -55,7 +55,7 @@ public struct SourceNews: Sendable {
         forget()
     }
 
-    /// The user turned the iMac's automatic brightness on, and hasn't clicked "Follow Again" yet. The iMac gets no level
+    /// The user turned the iMac's automatic brightness on, and hasn't clicked "Unify Again" yet. The iMac gets no level
     /// meanwhile, because it would turn it off for the first one after a `noSource`.
     public mutating func pause(_ isPaused: Bool) {
         guard isPaused != self.isPaused else { return }

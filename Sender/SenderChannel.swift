@@ -285,7 +285,7 @@ final class SenderChannel: @unchecked Sendable {
         case .brightness:
             let brightness = try BrightnessMessage(decoding: message.payload)
             switch brightness {
-            case .state, .hideSettings: onBrightness?(brightness)
+            case .state, .changed, .hideSettings: onBrightness?(brightness)
             // Only the Mac sends these.
             case .source, .noSource, .step, .showSettings: throw WireError.malformed
             }

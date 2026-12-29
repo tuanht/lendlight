@@ -1,7 +1,7 @@
 #!/bin/sh
-# Fails if the code reaches the screen's brightness anywhere but in the two places meant for it.
+# Fails if the code reaches the screen's brightness anywhere but in the three places meant for it.
 # It reads text only, so it also counts comments. It can't follow the code: a wrapper around a setter in
-# BrightnessControl.swift, a type alias, another name for a function, or a name built from parts gets past it.
+# one of them, a type alias, another name for a function, or a name built from parts gets past it.
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -11,10 +11,10 @@ for folder in $folders; do
 done
 failed=0
 
-# only RULE PATTERN [ALLOWED_FILE]: PATTERN may be found in ALLOWED_FILE and nowhere else.
+# only RULE PATTERN [ALLOWED_FILE [ANOTHER]]: PATTERN may be found in these files and nowhere else.
 only() {
     found=$(grep -rnE -- "$2" $folders) || [ $? -eq 1 ] || exit 2
-    found=$(printf '%s\n' "$found" | awk -F: -v allowed="${3-}" '$0 != "" && $1 != allowed')
+    found=$(printf '%s\n' "$found" | awk -F: -v allowed="${3-}" -v another="${4-}" '$0 != "" && $1 != allowed && $1 != another')
     if [ -n "$found" ]; then
         printf '%s:\n%s\n' "$1" "$found" >&2
         failed=1
@@ -24,9 +24,12 @@ only() {
 # The one file that loads Apple's private functions.
 only "DisplayServices outside Shared/PanelBrightness.swift" \
     'DisplayServices' Shared/PanelBrightness.swift
-# The one file that may change the iMac's level or its automatic brightness.
-only "A brightness setter outside Receiver/BrightnessControl.swift" \
-    'PanelBrightness[[:space:]]*\.[[:space:]]*(setLevel|setAutomatic)' Receiver/BrightnessControl.swift
+# The one file that may change the iMac's level or its automatic brightness. On the Mac, SenderBrightness.swift may set the
+# level, and nothing may switch automatic brightness.
+only "An automatic brightness setter outside Receiver/BrightnessControl.swift" \
+    'PanelBrightness[[:space:]]*\.[[:space:]]*setAutomatic' Receiver/BrightnessControl.swift
+only "A level setter outside Receiver/BrightnessControl.swift and Sender/SenderBrightness.swift" \
+    'PanelBrightness[[:space:]]*\.[[:space:]]*setLevel' Receiver/BrightnessControl.swift Sender/SenderBrightness.swift
 # Ways to reach a setter that the rule above would not see.
 only "PanelBrightness.self" \
     'PanelBrightness[[:space:]]*\.[[:space:]]*self([^[:alnum:]_]|$)'
@@ -35,13 +38,14 @@ only "An extension of PanelBrightness outside its file" \
 # A setter call split over two lines.
 split=$(find $folders -type f -name '*.swift' -exec awk '
     FNR == 1 { named = 0 }
-    named && /^[[:space:]]*[.]?[[:space:]]*(setLevel|setAutomatic)/ && FILENAME != "Receiver/BrightnessControl.swift" {
+    named && /^[[:space:]]*[.]?[[:space:]]*(setLevel|setAutomatic)/ && FILENAME != "Receiver/BrightnessControl.swift" &&
+        !(FILENAME == "Sender/SenderBrightness.swift" && /setLevel/) {
         print FILENAME ":" FNR ":" $0
     }
     { named = /PanelBrightness[[:space:]]*[.]?[[:space:]]*$/ }
 ' {} +)
 if [ -n "$split" ]; then
-    printf 'A brightness setter outside Receiver/BrightnessControl.swift:\n%s\n' "$split" >&2
+    printf 'A brightness setter outside the files meant for it:\n%s\n' "$split" >&2
     failed=1
 fi
 # Other ways to set a level. Lendlight never uses them.

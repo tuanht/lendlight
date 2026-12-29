@@ -29,6 +29,8 @@ public struct BrightnessPolicy: Sendable {
         case ease(to: Double, over: TimeInterval)
         /// Show the indicator with this level.
         case show(Double)
+        /// Tell the Mac that the user set this level here, so that its own screen gets it too.
+        case tell(Double)
         /// Bring back what `save` noted, and drop it.
         case restore
         /// Drop what `save` noted.
@@ -47,9 +49,6 @@ public struct BrightnessPolicy: Sendable {
     private static let followingTime: TimeInterval = 1
     private static let keyTime: TimeInterval = 0.1
 
-    /// How much brighter than the MacBook the user wants the iMac. Save it for each sender.
-    public private(set) var offset: Double
-
     private var phase = Phase.idle
     private var automaticIsOn: Bool
     /// The app switched automatic brightness off, or is about to, and has to give it back.
@@ -62,8 +61,7 @@ public struct BrightnessPolicy: Sendable {
     private var target = 0.0
 
     /// `automaticIsOn` is false when the setting can't be read, because nothing could be put back.
-    public init(offset: Double = 0, automaticIsOn: Bool) {
-        self.offset = offset
+    public init(automaticIsOn: Bool) {
         self.automaticIsOn = automaticIsOn
     }
 
@@ -96,8 +94,9 @@ public struct BrightnessPolicy: Sendable {
         case .step(let count, let isFine, let current):
             return step(by: count, isFine: isFine, from: current)
         case .changedOnIMac(let level):
-            if phase == .following { adjust(to: level) }
-            return phase == .idle ? forget() : []
+            guard phase == .following else { return phase == .idle ? forget() : [] }
+            target = level
+            return [.tell(level)]
         case .disconnected:
             phase = .idle
             guard hasSaved else { return [] }
@@ -127,22 +126,21 @@ public struct BrightnessPolicy: Sendable {
 
     private mutating func follow(over time: TimeInterval = followingTime) -> Command {
         phase = .following
-        target = Self.inRange(sourceLevel + offset)
+        target = Self.inRange(sourceLevel)
         return .ease(to: target, over: time)
     }
 
-    /// The user wants this level while the MacBook has its present one.
-    private mutating func adjust(to level: Double) {
-        target = level
-        offset = level - sourceLevel
-    }
-
     private mutating func step(by count: Int, isFine: Bool, from current: Double) -> [Command] {
-        let start = phase == .following ? target : current
-        let level = Self.inRange(isFine ? start + Double(count) / 64 : Self.fullStep(count, from: start))
-        if phase == .following { adjust(to: level) }
+        let level = Self.stepped(by: count, isFine: isFine, from: phase == .following ? target : current)
+        // The Mac moves its own screen by the same step, and its next `source` says so.
+        if phase == .following { target = level }
         // After following, a chosen level stays.
         return (phase == .idle ? forget() : []) + [.ease(to: level, over: Self.keyTime), .show(level)]
+    }
+
+    /// Where a brightness key moves a screen from `level`. The Mac uses it for its own screen too.
+    public static func stepped(by count: Int, isFine: Bool, from level: Double) -> Double {
+        inRange(isFine ? level + Double(count) / 64 : fullStep(count, from: level))
     }
 
     /// Always one of macOS's 16 steps, also from a level in between. One that is almost reached already doesn't count, because
@@ -153,7 +151,7 @@ public struct BrightnessPolicy: Sendable {
         return (first + Double(count)) / 16
     }
 
-    private static func inRange(_ level: Double) -> Double {
+    public static func inRange(_ level: Double) -> Double {
         min(max(level, range.lowerBound), range.upperBound)
     }
 

@@ -297,6 +297,7 @@ extension StreamReceiver {
         brightnessLock = lock
         let control = BrightnessControl(queue: queue, refusesSwitch: brightnessUse == .failingSwitch)
         control.onState = { [weak self] in self?.report($0) }
+        control.onChanged = { [weak self] in self?.report(.changed(level: $0)) }
         control.onShow = { level in DispatchQueue.main.async { BrightnessIndicator.shared.show(level) } }
         control.onNeedsAutomaticByHand = { [weak self] in
             self?.status.needsAutomaticBrightness = $0
@@ -333,7 +334,7 @@ extension StreamReceiver {
             session.showSettings(isReadable: brightness.state.automatic != .unknown)
         case .hideSettings:
             endSettings(showsPicture: true)
-        case .state:
+        case .state, .changed:
             break
         }
     }
@@ -358,16 +359,16 @@ extension StreamReceiver {
 
     private func perform(_ command: BrightnessOwner.Command?) {
         switch command {
-        case .begin(let publicKey): brightness?.begin(sender: publicKey)
+        case .begin: brightness?.begin()
         case .end: brightness?.end()
         case nil: break
         }
     }
 
-    private func report(_ state: BrightnessMessage) {
-        sessions.filter(\.knowsState).forEach { $0.send(state) }
+    private func report(_ message: BrightnessMessage) {
+        sessions.filter(\.knowsState).forEach { $0.send(message) }
         // What the user was sent to the settings for.
-        if case .state(.off, _) = state { endSettings(showsPicture: true) }
+        if case .state(.off, _) = message { endSettings(showsPicture: true) }
     }
 
     private func endSettings(showsPicture: Bool) {
@@ -758,8 +759,11 @@ private final class ReceiverSession {
             }
         case .brightness:
             let brightness = try BrightnessMessage(decoding: message.payload)
-            // Only the iMac sends a state.
-            if case .state = brightness { throw WireError.malformed }
+            // Only the iMac sends these.
+            switch brightness {
+            case .state, .changed: throw WireError.malformed
+            case .source, .noSource, .step, .showSettings, .hideSettings: break
+            }
             guard picture.hasMode else { throw WireError.malformed }
             queue.async { [self] in
                 guard !hasEnded, leaving == nil else { return }

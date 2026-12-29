@@ -246,7 +246,7 @@ final class BrightnessSetupTests: XCTestCase {
         _ = setup.switched(isOn: false)
         XCTAssertTrue(setup.mayTurnOnAgain)
 
-        // The app turned it off, after "Follow Again".
+        // The app turned it off, after "Unify Again".
         setup = paused()
         setup.followAgain()
         _ = setup.received(automatic: .on, following: .none)

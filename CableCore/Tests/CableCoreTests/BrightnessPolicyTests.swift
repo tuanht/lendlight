@@ -22,7 +22,6 @@ final class BrightnessPolicyTests: XCTestCase {
         var p = BrightnessPolicy(automaticIsOn: true)
         XCTAssertEqual(p.handle(.noSource), [])
         XCTAssertEqual(p.handle(.step(count: 1, fine: false, current: 0.5)), [.ease(to: 0.5625, over: 0.1), .show(0.5625)])
-        XCTAssertEqual(p.offset, 0)
         XCTAssertEqual(p.handle(.disconnected), [])
     }
 
@@ -48,7 +47,7 @@ final class BrightnessPolicyTests: XCTestCase {
         XCTAssertEqual(following.handle(.step(count: 1, fine: true, current: 0.5)), [.ease(to: 0.515625, over: 0.1), .show(0.515625)])
     }
 
-    /// Following and the difference between the screens leave levels in between. The indicator would show part of a segment.
+    /// Following a light sensor leaves levels in between. The indicator would show part of a segment.
     func testANormalStepEndsOnAFullStep() {
         for (count, current, level) in [(1, 0.4, 0.4375), (-1, 0.4, 0.375), (2, 0.4, 0.5), (1, 0.4375, 0.5), (-1, 0.4375, 0.375),
                                         // Almost on a full step already, so a press must still be seen.
@@ -58,7 +57,6 @@ final class BrightnessPolicyTests: XCTestCase {
         }
         var following = policy(automaticIsOn: false, after: .source(level: 0.4, byKey: false))
         XCTAssertEqual(following.handle(.step(count: 1, fine: false, current: 0.4)), [.ease(to: 0.4375, over: 0.1), .show(0.4375)])
-        XCTAssertEqual(following.offset, 0.0375, accuracy: 1e-9)
     }
 
     func testNothingIsSavedOrForgottenWithoutFollowing() {
@@ -68,7 +66,6 @@ final class BrightnessPolicyTests: XCTestCase {
         XCTAssertEqual(p.handle(.automatic(isOn: true)), [])
         XCTAssertEqual(p.handle(.switchFailed), [])
         XCTAssertEqual(p.following, .none)
-        XCTAssertEqual(p.offset, 0)
         XCTAssertEqual(p.handle(.disconnected), [])
     }
 
@@ -78,13 +75,6 @@ final class BrightnessPolicyTests: XCTestCase {
         var p = BrightnessPolicy(automaticIsOn: false)
         XCTAssertEqual(p.handle(.source(level: 0.5, byKey: false)), [.save, .ease(to: 0.5, over: 1)])
         XCTAssertEqual(p.following, .following)
-    }
-
-    func testTheSavedOffsetIsUsedFromTheStart() {
-        var p = BrightnessPolicy(offset: 0.125, automaticIsOn: false)
-        XCTAssertEqual(p.handle(.source(level: 0.5, byKey: false)), [.save, .ease(to: 0.625, over: 1)])
-        XCTAssertEqual(p.handle(.source(level: 1, byKey: false)), [.ease(to: 1, over: 1)])
-        XCTAssertEqual(p.offset, 0.125, "the top of the range doesn't change it")
     }
 
     func testFollowingSwitchesAutomaticOffFirst() {
@@ -108,7 +98,6 @@ final class BrightnessPolicyTests: XCTestCase {
     func testKeyWhileSwitchingForgetsNothing() {
         var p = policy(automaticIsOn: true, after: .source(level: 0.5, byKey: false))
         XCTAssertEqual(p.handle(.step(count: 1, fine: false, current: 0.25)), [.ease(to: 0.3125, over: 0.1), .show(0.3125)])
-        XCTAssertEqual(p.offset, 0)
         XCTAssertEqual(p.handle(.changedOnIMac(level: 0.75)), [])
         XCTAssertEqual(p.handle(.disconnected), [.restore])
     }
@@ -133,7 +122,6 @@ final class BrightnessPolicyTests: XCTestCase {
     func testKeysWorkAfterAFailedSwitch() {
         var p = policy(automaticIsOn: true, after: .source(level: 0.5, byKey: false), .switchFailed)
         XCTAssertEqual(p.handle(.step(count: 1, fine: false, current: 0.25)), [.ease(to: 0.3125, over: 0.1), .show(0.3125)])
-        XCTAssertEqual(p.offset, 0)
         XCTAssertEqual(p.handle(.disconnected), [])
     }
 
@@ -192,11 +180,22 @@ final class BrightnessPolicyTests: XCTestCase {
 
     // MARK: Adjusting
 
-    func testKeyStepStaysWhenTheRoomGetsDarker() {
+    /// The Mac moves its own screen by the same step, so there is no difference to keep.
+    func testAKeyLeavesNoDifferenceBetweenTheScreens() {
         var p = BrightnessPolicy(automaticIsOn: false)
         _ = p.handle(.source(level: 0.5, byKey: false))
         XCTAssertEqual(p.handle(.step(count: 1, fine: false, current: 0.5)), [.ease(to: 0.5625, over: 0.1), .show(0.5625)])
-        XCTAssertEqual(p.handle(.source(level: 0.25, byKey: false)), [.ease(to: 0.3125, over: 1)])
+        XCTAssertEqual(p.handle(.source(level: 0.25, byKey: false)), [.ease(to: 0.25, over: 1)])
+    }
+
+    /// The Mac works out its own new level with this. A dark MacBook starts where the iMac is.
+    func testTheMacStepsLikeTheIMac() {
+        XCTAssertEqual(BrightnessPolicy.stepped(by: 1, isFine: false, from: 0.4), 0.4375)
+        XCTAssertEqual(BrightnessPolicy.stepped(by: -1, isFine: true, from: 0.5), 0.484375)
+        XCTAssertEqual(BrightnessPolicy.stepped(by: 1, isFine: false, from: BrightnessPolicy.inRange(0)), 0.125)
+        XCTAssertEqual(BrightnessPolicy.stepped(by: 1, isFine: false, from: 1), 1)
+        var p = policy(automaticIsOn: false, after: .source(level: 0, byKey: false))
+        XCTAssertEqual(p.handle(.step(count: 1, fine: false, current: 0.0625)), [.ease(to: 0.125, over: 0.1), .show(0.125)])
     }
 
     /// During an ease, the present level is behind.
@@ -211,18 +210,15 @@ final class BrightnessPolicyTests: XCTestCase {
         XCTAssertEqual(p.handle(.step(count: -1, fine: false, current: 1)), [.ease(to: 0.9375, over: 0.1), .show(0.9375)])
     }
 
-    /// Both screens change, and the difference that the user chose stays.
     func testKeyOnTheMacBookMovesTheIMacToo() {
         var p = policy(automaticIsOn: false, after: .source(level: 0.5, byKey: false), .step(count: 1, fine: false, current: 0.5))
-        XCTAssertEqual(p.handle(.source(level: 0.75, byKey: true)), [.ease(to: 0.8125, over: 0.1)])
-        XCTAssertEqual(p.offset, 0.0625)
-        XCTAssertEqual(p.handle(.source(level: 0.5, byKey: false)), [.ease(to: 0.5625, over: 1)])
+        XCTAssertEqual(p.handle(.source(level: 0.75, byKey: true)), [.ease(to: 0.75, over: 0.1)])
+        XCTAssertEqual(p.handle(.source(level: 0.5, byKey: false)), [.ease(to: 0.5, over: 1)])
     }
 
     func testMacBookKeyCanStartFollowing() {
         var p = BrightnessPolicy(automaticIsOn: false)
         XCTAssertEqual(p.handle(.source(level: 0.5, byKey: true)), [.save, .ease(to: 0.5, over: 1)])
-        XCTAssertEqual(p.offset, 0)
     }
 
     func testNeverBelowOneStep() {
@@ -230,11 +226,11 @@ final class BrightnessPolicyTests: XCTestCase {
         XCTAssertEqual(p.handle(.source(level: 0, byKey: false)), [.save, .ease(to: 0.0625, over: 1)])
     }
 
-    func testChangeOnTheIMacBecomesTheOffset() {
+    func testAChangeOnTheIMacIsToldToTheMac() {
         var p = policy(automaticIsOn: false, after: .source(level: 0.5, byKey: false))
-        XCTAssertEqual(p.handle(.changedOnIMac(level: 0.75)), [])
-        XCTAssertEqual(p.offset, 0.25)
-        XCTAssertEqual(p.handle(.source(level: 0.25, byKey: false)), [.ease(to: 0.5, over: 1)])
+        XCTAssertEqual(p.handle(.changedOnIMac(level: 0.75)), [.tell(0.75)])
+        XCTAssertEqual(p.handle(.step(count: 1, fine: false, current: 0.75)), [.ease(to: 0.8125, over: 0.1), .show(0.8125)])
+        XCTAssertEqual(p.handle(.source(level: 0.25, byKey: false)), [.ease(to: 0.25, over: 1)])
     }
 
     // MARK: Ending
@@ -286,7 +282,6 @@ final class BrightnessPolicyTests: XCTestCase {
     func testLevelChosenOnTheIMacAfterFollowingStays() {
         var p = policy(automaticIsOn: false, after: .source(level: 0.5, byKey: false), .noSource)
         XCTAssertEqual(p.handle(.changedOnIMac(level: 0.75)), [.forget])
-        XCTAssertEqual(p.offset, 0)
         XCTAssertEqual(p.handle(.disconnected), [])
     }
 

@@ -17,7 +17,7 @@ This is early software. Its author has used it on one pair of Macs:
 | 2560 × 1440 | Looks good |
 | 2048 × 1152 | Looks good. By eye, about 98% as sharp as the iMac's own setting |
 | The other sizes that were tried | Fine |
-| Brightness keys and following the MacBook's brightness | Built, not yet tried on real Macs |
+| Brightness keys, and one brightness for both screens | The keys work on the author's Macs. One brightness for both is built, not yet tried |
 | Keyboard and trackpad sharing | Built, not yet tried on real Macs. Off by default |
 | Trackpad gestures | Built, not tried, switched off. Not promised |
 | Mac mini | Not tried |
@@ -107,12 +107,12 @@ Move the iMac's own mouse quickly, or press Escape on its keyboard. A bar appear
 
 ## Brightness
 
-Not yet tried on real Macs. This is how it is meant to work.
+Setting both screens from the iMac has not been tried on real Macs yet.
 
-- **Keys:** with the pointer on the iMac, the brightness keys change the iMac. With the pointer on the MacBook, they change the MacBook, and the iMac too if it follows. Shift and Option give quarter steps.
-- **Follow the MacBook's brightness:** a switch in Lendlight's window, off by default. While it is on, the iMac's automatic brightness is switched off, and put back afterwards. If that fails, Lendlight shows how to do it by hand.
-- **MacBook:** both work. "Automatically adjust brightness" has to be on there, or there are no automatic changes to follow. With the lid closed, following waits.
-- **Mac mini:** only the keys. It has no screen of its own to follow.
+- **Keys:** with the pointer on the iMac, the brightness keys change the iMac. With the pointer on the MacBook, they change the MacBook. Shift and Option give quarter steps.
+- **Unify brightness:** a switch in Lendlight's window, off by default. While it is on, both screens have the same level, and the keys change both, wherever the pointer is. The MacBook's light sensor adapts both. While it is on, the iMac's automatic brightness is switched off, and put back afterwards. If that fails, Lendlight shows how to do it by hand.
+- **MacBook:** both work. "Automatically adjust brightness" has to be on there, or neither screen adapts to the room. With the lid closed, the keys change only the iMac.
+- **Mac mini:** only the keys. It has no screen of its own.
 
 Lendlight uses private Apple functions for this. A macOS update can stop it.
 

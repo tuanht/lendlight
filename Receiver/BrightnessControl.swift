@@ -5,9 +5,9 @@ import Foundation
 /// Sets the brightness of the iMac's own screen, and gives back what was before. `BrightnessKeeper` decides what and when.
 /// Nothing else in the app may set a level or switch automatic brightness.
 final class BrightnessControl {
-    private static let noteKey = "brightnessNote", offsetsKey = "brightnessOffsets"
+    private static let noteKey = "brightnessNote"
 
-    /// Called on `queue` with a `state` message when it changed, and once after `begin`. Set both before `start`.
+    /// Called on `queue` with a `state` message when it changed, and once after `begin`. Set all three before `start`.
     var onState: ((BrightnessMessage) -> Void)? {
         get { keeper.onState }
         set { keeper.onState = newValue }
@@ -19,6 +19,12 @@ final class BrightnessControl {
         set { keeper.onShow = newValue }
     }
 
+    /// Called on `queue` when the user set this level on the iMac, and the Mac's own screen should get it.
+    var onChanged: ((Double) -> Void)? {
+        get { keeper.onChanged }
+        set { keeper.onChanged = newValue }
+    }
+
     /// Whether automatic brightness should be on again, but macOS didn't do it. Called on `queue` when that changed.
     var onNeedsAutomaticByHand: ((Bool) -> Void)?
 
@@ -28,9 +34,6 @@ final class BrightnessControl {
     private let queue: DispatchQueue
     private let keeper: BrightnessKeeper
     private let timer: DispatchSourceTimer
-    /// The public key of the connected Mac, to save its offset.
-    private var sender: Data?
-    private var savedOffset = 0.0
     private var isReady: (() -> Void)?
     private var neededAutomaticByHand = false
     /// Without a window, macOS would slow the timer down.
@@ -68,13 +71,10 @@ final class BrightnessControl {
     /// The first try to give the level back is over.
     var isIdle: Bool { keeper.isReady }
 
-    /// A Mac is connected. Without its key, its offset starts at 0 and isn't saved.
-    func begin(sender: Data?) {
-        // The one before ends first, under its own key.
+    /// A Mac is connected. The one before ends first.
+    func begin() {
         end()
-        self.sender = sender
-        savedOffset = sender.map { Self.offsets[$0] } ?? 0
-        keeper.begin(offset: savedOffset, at: Self.now)
+        keeper.begin(at: Self.now)
         update()
     }
 
@@ -87,7 +87,6 @@ final class BrightnessControl {
     /// The Mac is gone for good.
     func end() {
         keeper.end(at: Self.now)
-        sender = nil
         update()
     }
 
@@ -98,13 +97,6 @@ final class BrightnessControl {
     }
 
     private func update() {
-        // It can change without a command, so look after everything.
-        if let sender, savedOffset != keeper.offset {
-            savedOffset = keeper.offset
-            var offsets = Self.offsets
-            offsets[sender] = savedOffset
-            UserDefaults.standard.set(offsets.stored, forKey: Self.offsetsKey)
-        }
         if let next = keeper.nextTime(after: Self.now) {
             timer.schedule(deadline: .now() + max(0, next - Self.now), leeway: .milliseconds(1))
             if activity == nil {
@@ -122,10 +114,6 @@ final class BrightnessControl {
         guard keeper.isReady, let isReady else { return }
         self.isReady = nil
         isReady()
-    }
-
-    private static var offsets: SavedOffsets {
-        SavedOffsets(stored: UserDefaults.standard.object(forKey: offsetsKey))
     }
 
     private static func write(_ note: BrightnessNote) {

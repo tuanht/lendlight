@@ -6,13 +6,13 @@ final class FollowSituationTests: XCTestCase {
         let all: [(FollowSituation, String?, String?)] = [
             (.off, nil, nil),
             (.following, nil, nil),
-            (.noScreen, "This Mac has no built-in screen to follow.", nil),
+            (.noScreen, "This Mac has no built-in screen.", nil),
             (.unavailable, "Not available on this version of macOS.", nil),
             (.outdated, "Update Lendlight Display on the iMac to use this.", nil),
             (.unreadable, "Lendlight can't check the iMac's automatic brightness. Make sure it's off there.", "Show How…"),
             (.lidClosed, "Continues when the lid is open.", nil),
             (.failed, "Turn off automatic brightness on the iMac first.", "Show How…"),
-            (.paused, "Paused, because the iMac's automatic brightness was turned on.", "Follow Again"),
+            (.paused, "Paused, because the iMac's automatic brightness was turned on.", "Unify Again"),
             (.mayTurnOnAgain, "You can turn the iMac's automatic brightness on again.", nil),
         ]
         for (situation, line, button) in all {

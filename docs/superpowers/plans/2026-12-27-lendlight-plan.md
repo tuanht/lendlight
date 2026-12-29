@@ -724,6 +724,13 @@ A level is the position of macOS's own brightness slider, from 0 to 1. Message t
 
 A level outside 0 to 1, a `count` other than 1 or -1, or an unknown `kind`, `automatic` or `following` is `WireError.malformed`.
 
+**Changed on December 29, 2026: unified brightness.** Tuan wants one brightness on both screens instead of an iMac that follows. The switch is now called **Unify brightness**, and **Follow Again** is **Unify Again**. This replaces what the rules and tests below say about `offset`:
+
+- There is no `offset` any more. Target = the MacBook's level, kept between 1/16 and 1.
+- `step` while following moves the iMac's target as before. The sender moves the MacBook by the same step with `BrightnessPolicy.stepped(by:isFine:from:)`, and its next `source` says so.
+- `changedOnIMac` while following gives `tell(level)`. The iMac sends `{"kind":"changed","level":0.75}`, and the sender sets the MacBook to it.
+- The sender sets the MacBook's level only while the iMac's `following` is `following`, and never its automatic setting.
+
 The setting is on the sender, which simply sends no levels while it is off. What the iMac does with them is decided on the iMac, in `BrightnessPolicy`, so a Linux sender can use the same messages. Rules:
 
 - A `source` starts following. If the iMac's automatic brightness is off already, `save` and an ease to the target come at once.

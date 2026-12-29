@@ -66,7 +66,7 @@ Quit Lendlight
 │ │ Connected · 2560 × 1440         [Forget…] │ │
 │ └───────────────────────────────────────────┘ │
 │ ┌───────────────────────────────────────────┐ │
-│ │ Follow the MacBook's brightness      ( ○) │ │
+│ │ Unify brightness                     ( ○) │ │
 │ ├───────────────────────────────────────────┤ │
 │ │ Share keyboard and trackpad          (● ) │ │
 │ │ Works while the display is disconnected.  │ │
@@ -127,18 +127,18 @@ An approved iMac that isn't found keeps its name in the window, with the "No dir
 
 **After a refusal,** the Mac doesn't try again by itself. It waits for **Connect display**. An iMac in use is the exception: the approved Mac connects when the iMac becomes free, unless you had disconnected the display.
 
-**Follow the MacBook's brightness.** The line under the switch:
+**Unify brightness.** The line under the switch:
 
 | Situation | Line | Button |
 | --- | --- | --- |
 | Off, or following | None | |
-| No built-in screen | "This Mac has no built-in screen to follow." The switch is greyed out | |
+| No built-in screen | "This Mac has no built-in screen." The switch is greyed out | |
 | macOS doesn't offer the needed functions | "Not available on this version of macOS." The switch is greyed out | |
 | Connected to an iMac whose app is too old for this | "Update Lendlight Display on the iMac to use this." The switch is greyed out, and keeps its setting | |
 | The iMac's setting can't be read | "Lendlight can't check the iMac's automatic brightness. Make sure it's off there." Following goes on | **Show How…** |
 | Lid closed | "Continues when the lid is open." | |
 | The iMac's automatic brightness couldn't be turned off | "Turn off automatic brightness on the iMac first." | **Show How…** |
-| You turned it on while following | "Paused, because the iMac's automatic brightness was turned on." | **Follow Again** |
+| You turned it on while following | "Paused, because the iMac's automatic brightness was turned on." | **Unify Again** |
 | Switched off after you had turned the iMac's off by hand | "You can turn the iMac's automatic brightness on again." Until the window closes | |
 
 **Share keyboard and trackpad.** The line under the switch:
@@ -360,7 +360,7 @@ None of these files were edited. The build session should apply these when it re
 
 **Design**
 
-1. "Follow the MacBook's brightness" and "Share keyboard and trackpad" are described as being in the Mac's menu. They move to the main window.
+1. "Follow the MacBook's brightness" (now "Unify brightness") and "Share keyboard and trackpad" are described as being in the Mac's menu. They move to the main window.
 2. "Brightness" says that a window opens with instructions. It becomes a sheet, which opens by itself only right after you turn the switch on.
 3. "Parts" lists only menu bar apps. Add a main window to both.
 4. "Discovery and connecting" should add: after **Don't Allow** or **Forget…**, the iMac asks again only when you click on the Mac.

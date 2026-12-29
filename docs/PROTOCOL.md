@@ -437,6 +437,7 @@ the position of the system's own brightness slider, from 0 to 1.
 | `{"byKey":false,"kind":"source","level":0.5}` | sender | The level of the sender's own screen, which the receiver's should follow. `byKey` is `true` when a brightness key changed it |
 | `{"kind":"noSource"}` | sender | There is no level to follow: the user doesn't want it, or the sender has no screen of its own that is on |
 | `{"count":1,"fine":false,"kind":"step"}` | sender | A brightness key for the receiver. `count` is 1 or -1. A step is 1/16, or 1/64 when `fine` is `true` |
+| `{"kind":"changed","level":0.75}` | receiver | The receiver's user set this level on the receiver itself while it follows. The sender sets its own screen to it, and its next `source` says so |
 | `{"kind":"showSettings"}` | sender | Show the receiver's display settings instead of the picture. The connection and the frames go on |
 | `{"kind":"hideSettings"}` | both | Show the picture again. The receiver sends it when its own user clicked to go back |
 | `{"automatic":"off","following":"following","kind":"state"}` | receiver | `automatic` is the receiver's own automatic brightness: `on`, `off`, or `unknown` when it can't be read. `following` is `none`, `following`, `failed` when automatic brightness couldn't be turned off, or `paused` when the user turned it on meanwhile |
@@ -446,6 +447,8 @@ the position of the system's own brightness slider, from 0 to 1.
   sends another whenever one of the two values changes.
 - After each `display`, the sender sends its present `source` or a `noSource`. While following, it sends each new level, at most 20
   a second and always the newest, but none while its screen sleeps. After waking it sends the present one again.
+- While following, both screens have the same level. After a `step`, the sender moves its own screen by the same step, and the
+  `source` that follows settles any difference. The receiver sends `changed` only while `following` is `following`.
 - `paused` ends with a `noSource` and a new `source`. The sender answers `paused` with a `noSource`, and sends no `source`, also not
   in later connections, until its user wants to follow again or the receiver's `automatic` is `off`. `failed` ends when the user
   turns automatic brightness off.

@@ -1,9 +1,9 @@
 import CableCore
 import SwiftUI
 
-/// The switch for following this Mac's brightness, with what stands in its way.
+/// The switch for one brightness on both screens, with what stands in its way.
 struct FollowRow: View {
-    private static let title = "Follow the MacBook's brightness"
+    private static let title = "Unify brightness"
 
     @Binding var isOn: Bool
     let situation: FollowSituation

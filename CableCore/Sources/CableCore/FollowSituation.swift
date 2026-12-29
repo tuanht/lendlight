@@ -1,4 +1,4 @@
-/// What the main window says under "Follow the MacBook's brightness".
+/// What the main window says under "Unify brightness".
 public enum FollowSituation: Equatable, Sendable {
     case off, following
     /// This Mac has no screen of its own, or macOS doesn't tell its brightness.
@@ -40,7 +40,7 @@ public enum FollowSituation: Equatable, Sendable {
     public var line: String? {
         switch self {
         case .off, .following: nil
-        case .noScreen: "This Mac has no built-in screen to follow."
+        case .noScreen: "This Mac has no built-in screen."
         case .unavailable: "Not available on this version of macOS."
         case .outdated: "Update Lendlight Display on the iMac to use this."
         case .unreadable: "Lendlight can't check the iMac's automatic brightness. Make sure it's off there."
@@ -54,7 +54,7 @@ public enum FollowSituation: Equatable, Sendable {
     public var button: String? {
         switch self {
         case .unreadable, .failed: "Show How…"
-        case .paused: "Follow Again"
+        case .paused: "Unify Again"
         default: nil
         }
     }

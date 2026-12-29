@@ -21,7 +21,7 @@ When two parts compete for time, the higher one wins. Everything else below stay
 - **Auto-connect:** after the first approval, the two reconnect without a click.
 - **Lock screen:** visible on the iMac, so you can see what you type when unlocking.
 - **Brightness keys:** they change whichever screen the pointer is on.
-- **Automatic brightness:** the iMac can follow the MacBook’s. This setting is off by default.
+- **Unified brightness:** both screens can share one brightness, which the MacBook’s light sensor adapts. This setting is off by default.
 - **Keyboard and trackpad:** with the cable in and the display disconnected, the Mac’s keyboard and trackpad control the iMac’s own desktop.
 
 **Left out of version 1:** sound, copying text or files between the Macs, Wi-Fi, a Linux sender, 10-bit, HDR, more than one iMac, and the login screen after a restart.
@@ -125,19 +125,19 @@ The iMac asks only after a click on the Mac. After **Don’t Allow** or **Forget
 
 ## Brightness
 
-The brightness keys always work on the iMac. Following the MacBook’s brightness is a setting that starts off.
+The brightness keys always work on the iMac. One brightness for both screens is a setting that starts off.
 
 ### Brightness keys
 
-When you press a brightness key with the pointer on the iMac, the Mac’s app catches it and sends it over the cable, so the MacBook doesn’t change. The iMac moves to the next of 16 steps, also from a level in between, and shows an indicator. With Shift and Option held, it moves by a quarter step. With the pointer on the MacBook, the keys change the MacBook, and the iMac too while it follows.
+When you press a brightness key with the pointer on the iMac, the Mac’s app catches it and sends it over the cable, so the MacBook doesn’t change. The iMac moves to the next of 16 steps, also from a level in between, and shows an indicator. With Shift and Option held, it moves by a quarter step. With the pointer on the MacBook, the keys change the MacBook. With unified brightness on, they change both screens, wherever the pointer is.
 
 This also works while you control the iMac with the picture off.
 
 The keys need the Accessibility permission for Lendlight on the Mac. Without it, they keep changing the MacBook.
 
-### Following the MacBook’s brightness
+### Unified brightness
 
-“Follow the MacBook’s brightness” is a switch in the main window of the Mac’s app, because the iMac’s own menu is hidden behind the picture.
+“Unify brightness” is a switch in the main window of the Mac’s app, because the iMac’s own menu is hidden behind the picture. While it is on, both screens have the same level. The MacBook’s level is the shared one, and the iMac follows it. Tuan chose this on December 29, 2026. Before, the iMac only followed, and a key press on it became a lasting difference.
 
 1. When you turn it on, the iMac’s app notes the iMac’s level and automatic setting on disk. Then it turns the iMac’s own automatic brightness off, because two light sensors would pull against each other.
 2. It checks that the change worked. The iMac then eases to the MacBook’s level over about a second, and does so again each time the MacBook’s level changes.
@@ -145,25 +145,28 @@ The keys need the Accessibility permission for Lendlight on the Mac. Without it,
 
 If the app can’t turn it off, a sheet on the main window shows how to turn off “Automatically adjust brightness” by hand. It opens by itself only right after you turn the switch on. If the problem comes up later, the window and the menu say so, and a button there opens the sheet. The sheet’s button **Show the iMac’s display settings** hides the picture and opens that page on the iMac. Following starts by itself once the setting is off.
 
-While following, a brightness key press on the iMac becomes your adjustment. It stays on top of later changes of the MacBook and after reconnecting.
+A brightness key press with the pointer on the iMac moves both screens by the same step. If you change the level on the iMac itself, its app tells the Mac, and the MacBook gets that level too. There is no difference to set between the two.
 
 | Situation | What happens |
 | --- | --- |
 | The setting is off | The iMac’s automatic brightness stays as you have it. Only you or macOS changes the iMac’s level |
 | The app can’t turn the iMac’s automatic brightness off | The window and menu say so, the instructions open if you have just turned the switch on, and the iMac doesn’t follow yet. The keys still work |
-| You turn the iMac’s automatic brightness on yourself while following | Following pauses, and the window and menu say so. The app doesn’t turn it off again until you click **Follow Again** |
+| You turn the iMac’s automatic brightness on yourself while following | Following pauses, and the window and menu say so. The app doesn’t turn it off again until you click **Unify Again** |
 | Following, and the room gets darker or brighter | Both screens change |
-| Following, and you press a key with the pointer on the MacBook | Both screens change, the iMac within a moment. Tuan decided this on December 29, 2026, after trying it. Before, only the MacBook changed |
+| Following, and you press a key with the pointer on the MacBook | Both screens change, the iMac within a moment |
+| Following, and you press a key with the pointer on the iMac | Both screens change, and only the iMac shows the indicator |
+| Following, and you change the level on the iMac itself | The MacBook gets it within about a second |
 | Following, and you drag the MacBook’s brightness slider | The iMac follows, because macOS doesn’t tell the app whether you or the light sensor moved it |
 | MacBook with its lid closed | The iMac gets its automatic setting back until the lid opens, and the keys still work |
-| Mac mini | The setting is greyed out, because there is no level to follow. The keys still work |
+| Mac mini | The setting is greyed out, because there is no second screen. The keys still work |
 | You disconnect the display, or the cable is out for 10 seconds | After following, the iMac gets back the level and automatic setting it had before. Otherwise it keeps the level you chose |
 | The iMac app crashes | It opens again by itself and does the same |
 
 - **The iMac’s automatic setting:** the app changes it only while the iMac follows the MacBook. With following off, or with the mini, it never touches it.
-- **No fixed level:** the apps never send a level of their own. TargetBridge starts at 100% and sends that on each connection, so the iMac jumps to full brightness. That was read in TargetBridge’s source code. DisplayBridge, which Tuan uses, isn’t open source, so whether it does the same is unknown.
-- **Same level, same look:** Apple rates the iMac and every M1 MacBook Pro at 500 nits, so both start at the same slider position. If they don’t look alike, your first adjustment corrects it.
-- **Never black:** Lendlight keeps the iMac at least one step above its lowest level.
+- **The MacBook’s level:** the app sets it only while the iMac follows, and only after you changed the iMac. It never touches the MacBook’s automatic setting.
+- **No fixed level:** the apps never send a level that you or macOS didn’t choose. TargetBridge starts at 100% and sends that on each connection, so the iMac jumps to full brightness. That was read in TargetBridge’s source code. DisplayBridge, which Tuan uses, isn’t open source, so whether it does the same is unknown.
+- **Same level, same look:** Apple rates the iMac and every M1 MacBook Pro at 500 nits, so both use the same slider position. If they don’t look alike, you can’t correct it while they are unified.
+- **Never black:** Lendlight keeps the iMac at least one step above its lowest level, and never sets the MacBook lower than that.
 - **On the MacBook:** “Automatically adjust brightness” has to be on there, or there are no automatic changes to follow.
 
 ## Keyboard and trackpad
@@ -288,7 +291,7 @@ These targets are proposals to adjust after step 2. Version 1 is ready only when
 | Reconnect after cable or wake | Under 5 seconds, 20 times in a row |
 | Long run | 8 hours with no growing memory use or delay |
 | Brightness following, when on | The iMac settles within 2 seconds of a change on the MacBook, with no visible jump or flicker |
-| Brightness keys | The iMac reacts within 0.2 seconds, and the MacBook’s brightness doesn’t move |
+| Brightness keys | The iMac reacts within 0.2 seconds. The MacBook’s brightness moves only with unified brightness on |
 | Brightness afterwards | After following, the earlier level and automatic setting are back after a disconnect, a pulled cable and a crash |
 | Trackpad, nothing lost | Every movement and scroll step on the MacBook is played on the iMac once, in order, over the same distance |
 | Trackpad delay | A message and its answer take under 3 ms typically, and under 8 ms in 99 of 100 cases |
@@ -341,7 +344,7 @@ Buy neither until version 1 passes its step 2 test.
 2. Add Linux as phase 2, and prepare the message format and connection for it now.
 3. Release it free under GPL-3.0. The repository stays private until Tuan makes it public.
 4. Let the brightness keys change the screen the pointer is on.
-5. Offer following the MacBook’s automatic brightness as a setting that is off by default. While it follows, the app turns the iMac’s own off, with instructions as the fallback.
+5. Offer one brightness for both screens as a setting that is off by default. While it is on, the app turns the iMac’s own off, with instructions as the fallback.
 6. Share the keyboard and trackpad while the display is disconnected, gestures included. Smoothness equal to the MacBook’s is a condition for finishing it.
 7. Offer the iMac’s five sizes in macOS’s own System Settings, for the iMac alone. A size menu in Lendlight is only a fallback.
 8. Put native 2560 × 1440 and daily use before everything else, with 2048 × 1152 second. Build in that order, input last.

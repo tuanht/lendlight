@@ -2,7 +2,8 @@ import AppKit
 import CableCore
 
 /// The Mac's part of the iMac's brightness: sends the presses of the brightness keys while the pointer is on the iMac, and
-/// this Mac's own level if the user wants the iMac to follow it.
+/// this Mac's own level if the user wants one brightness on both screens. The level of this Mac's screen is the shared one then,
+/// so what the user changes on the iMac is set here too, and the iMac follows it.
 @MainActor
 final class SenderBrightness {
     /// Whether the codes 144 and 145 count too, which some keyboards may send as ordinary keys. macOS then passes every typed
@@ -72,6 +73,8 @@ final class SenderBrightness {
             }
         case .received(.state(let automatic, let following)):
             setup.received(automatic: automatic, following: following).forEach(send)
+        case .received(.changed(let level)):
+            share { _ in level }
         case .received(.hideSettings):
             setup.iMacShowsPicture()
         case .received:
@@ -180,12 +183,24 @@ final class SenderBrightness {
         lookTimer = timer
     }
 
+    /// Sets this Mac's own screen after the user changed the iMac's, but only while the iMac follows. `level` gets the present one.
+    private func share(_ level: (Double) -> Double) {
+        guard news.isWatching, setup.following == .following, let display = PanelBrightness.builtInDisplay(),
+              let present = PanelBrightness.level(display) else { return }
+        guard PanelBrightness.setLevel(BrightnessPolicy.inRange(level(present)), display) else {
+            return log("macOS refused a level for this Mac's screen")
+        }
+        news.keyPressed(at: Self.now)
+        source.look()
+    }
+
     private func decided(_ decision: BrightnessKeyRouter.Decision) {
         switch decision {
         case .step(let count, let fine):
             // The connection can have ended since the press.
             guard isDisplayOn || controlsIMac else { return }
             send(.step(count: count, fine: fine))
+            share { BrightnessPolicy.stepped(by: count, isFine: fine, from: BrightnessPolicy.inRange($0)) }
         case .passFromMacBook where news.isWatching:
             news.keyPressed(at: Self.now)
             source.look()

@@ -37,6 +37,8 @@ public final class BrightnessKeeper {
     public var onState: ((BrightnessMessage) -> Void)?
     /// Show the indicator with this level.
     public var onShow: ((Double) -> Void)?
+    /// The user set this level on the iMac while it follows, so the Mac's own screen should get it.
+    public var onChanged: ((Double) -> Void)?
     /// macOS refused a level at least once.
     public private(set) var wasLevelRefused = false
 
@@ -99,14 +101,12 @@ public final class BrightnessKeeper {
     /// Automatic brightness should be on again, but only the user can do that now.
     public var needsAutomaticByHand: Bool { note.owesAutomatic && onCheck == nil }
 
-    public var offset: Double { policy?.offset ?? 0 }
-
     public var state: BrightnessMessage {
         .state(automatic: automaticReading.map { $0 ? .on : .off } ?? .unknown, following: policy?.following ?? .none)
     }
 
-    /// A Mac is connected, for which the user chose `offset`.
-    public func begin(offset: Double, at now: TimeInterval) {
+    /// A Mac is connected.
+    public func begin(at now: TimeInterval) {
         if policy != nil { end(at: now) }
         // The Mac may just have woken the screen, so this reading alone isn't believed.
         if !isPolling, ease == nil {
@@ -116,7 +116,7 @@ public final class BrightnessKeeper {
         automaticReading = panel.isAutomatic
         // While it is being given back, the reading is still the old one.
         expectedAutomatic = note.owesAutomatic ? true : isGivingBack ? note.saved?.isAutomatic ?? automaticReading : automaticReading
-        policy = BrightnessPolicy(offset: offset, automaticIsOn: expectedAutomatic ?? false)
+        policy = BrightnessPolicy(automaticIsOn: expectedAutomatic ?? false)
         // The one known before a sleep could be from long ago.
         knownLevel = ease?.target ?? steadyLevel
         nextPoll = now + Self.second
@@ -154,7 +154,7 @@ public final class BrightnessKeeper {
                 return
             }
             handle(.step(count: count, fine: isFine, current: current), at: now)
-        case .showSettings, .hideSettings, .state: break
+        case .changed, .showSettings, .hideSettings, .state: break
         }
     }
 
@@ -287,6 +287,7 @@ public final class BrightnessKeeper {
             olderSaved = nil
             if canSet { startEase(to: level, over: time, at: now) } else { waitingEase = (level, time) }
         case .show(let level): onShow?(level)
+        case .tell(let level): onChanged?(level)
         case .restore: restore(at: now)
         case .forget:
             note.saved = olderSaved
