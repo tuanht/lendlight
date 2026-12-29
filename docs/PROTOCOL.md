@@ -499,7 +499,8 @@ The packet has at most 256 bytes:
 - **Values:** `Float64` is IEEE 754, little-endian. Down, repeat and continuous are 0 or 1. A distance, an amount or a velocity is
   between -1000000 and 1000000, and a position between 0 and 1.
 - **Edge:** 0 left, 1 right, 2 top, 3 bottom. It is the edge of the sender's screen, so the pointer comes in at the opposite one.
-- **Position:** the place along the edge, from the top or the left.
+- **Position:** the place along the edge, from the top or the left. In `enter`, -1 means that the pointer crossed no edge, because control
+  began with a shortcut or a menu. The receiver's pointer then stays where it is.
 - **Movement:** in points, after the sender's own acceleration. The receiver must not accelerate it again.
 - **Button:** 0 left, 1 right, 2 middle, and so on.
 - **Scroll:** the fields of a macOS scroll event with the same names. The sender has applied its own setting for the direction.

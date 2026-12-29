@@ -6,7 +6,7 @@ final class InputEventTests: XCTestCase {
                                          isContinuous: true, phase: .changed, momentum: .none)
     private static let gesture = GestureStep(kind: .swipeSideways, phase: .changed, amount: 0.25, velocityX: -1.5, velocityY: 1)
     private static let events: [InputEvent] = [
-        .enter(edge: .right, position: 0.375), .move(dx: 0.25, dy: -1.5), .button(number: 2, isDown: true, clickCount: 3),
+        .enter(edge: .right, position: 0.375), .enter(edge: .left, position: nil), .move(dx: 0.25, dy: -1.5), .button(number: 2, isDown: true, clickCount: 3),
         .scroll(step), .key(usage: 0x0700E3, isDown: true, isRepeat: false), .releaseAll, .alive, .played(sequence: .max),
         .pushedBack(position: 0.625), .stopped, .gesture(gesture),
     ]
@@ -63,6 +63,7 @@ final class InputEventTests: XCTestCase {
         let head: [UInt8] = [4, 3, 2, 1, 8, 7, 6, 5, 4, 3, 2, 1]
         let expected: [(InputEvent, [UInt8])] = [
             (.enter(edge: .bottom, position: 1), [1] + head + [3, 0, 0, 0, 0, 0, 0, 0xF0, 0x3F]),
+            (.enter(edge: .right, position: nil), [1] + head + [1, 0, 0, 0, 0, 0, 0, 0xF0, 0xBF]),
             (.move(dx: 0.25, dy: -1.5), [2] + head + [0, 0, 0, 0, 0, 0, 0xD0, 0x3F, 0, 0, 0, 0, 0, 0, 0xF8, 0xBF]),
             (.button(number: 1, isDown: true, clickCount: 2), [3] + head + [1, 1, 2]),
             (.key(usage: 0x0700E3, isDown: true, isRepeat: false), [5] + head + [0xE3, 0, 7, 0, 1, 0]),

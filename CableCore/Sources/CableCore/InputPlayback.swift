@@ -128,7 +128,7 @@ public struct InputPlayback: Sendable {
         return actions
     }
 
-    private mutating func enter(_ edge: ScreenEdge, _ position: Double, _ actual: CGPoint, _ time: TimeInterval) -> [Action] {
+    private mutating func enter(_ edge: ScreenEdge, _ position: Double?, _ actual: CGPoint, _ time: TimeInterval) -> [Action] {
         let releases = end(pointer: actual)
         isControlled = true
         heardTime = time
@@ -140,7 +140,7 @@ public struct InputPlayback: Sendable {
         crossing = EdgeCrossing(edge: edge, screen: main, span: span)
         pointer = RemotePointer(screens: screens)
         left = [(time, actual)]
-        place = pointer.move(dx: 0, dy: 0, actual: crossing.place(at: position))
+        place = pointer.move(dx: 0, dy: 0, actual: position.map(crossing.place) ?? actual)
         return releases + [.declareUse, post(.move(to: place ?? actual, dx: 0, dy: 0, button: nil))]
     }
 

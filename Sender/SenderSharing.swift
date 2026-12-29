@@ -170,8 +170,8 @@ final class SenderSharing {
     private func perform(_ command: SharingControl.Command?) {
         switch command {
         case .begin:
-            // In the middle of the edge, because the pointer didn't cross it.
-            capture.begin(edge: (edge ?? system.edge(settings)).edge, position: 0.5, endsAtEdge: !control.isAlone)
+            // The pointer didn't cross the edge, so the iMac's stays where it is.
+            capture.begin(edge: (edge ?? system.edge(settings)).edge, position: nil, endsAtEdge: !control.isAlone)
         case .end: capture.end()
         case .connectDisplay: onConnectDisplay?()
         case nil: break

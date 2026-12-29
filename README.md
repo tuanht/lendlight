@@ -125,7 +125,7 @@ First, turn off Universal Control, because both watch the screen edge. On each M
 3. Click **Disconnect display**.
 4. On the iMac, click **Allow**, and allow Lendlight Display under **Accessibility**. This is a second question, separate from the display one.
 
-- **To the iMac:** push the pointer through the edge where the iMac's picture was, choose **Control iMac** in the menu, or press Control-Option-Command-K.
+- **To the iMac:** push the pointer through the edge where the iMac's picture was, choose **Control iMac** in the menu, or press Control-Option-Command-K. With the menu or the keys, the pointer starts where it last was on the iMac.
 - **Back:** push through the opposite edge, or press Control-Option-Command-K. You can also pull the cable.
 - **Mac mini with no other screen:** there is no edge to push through. Control-Option-Command-K connects the display again.
 - **Stop it from the iMac:** while the Mac controls it, the iMac's menu has **Stop** (your Mac's name) **controlling this iMac**. At any time, you can turn off **Allow it to control this iMac** in Lendlight Display's window.

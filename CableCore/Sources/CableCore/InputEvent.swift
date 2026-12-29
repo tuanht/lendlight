@@ -83,8 +83,8 @@ public enum ScreenEdge: UInt8, Sendable {
 /// the keys are what the user types.
 public enum InputEvent: Equatable, Sendable {
     /// From the Mac: control begins. `edge` is the Mac's edge that the pointer went through, and `position` the place
-    /// that `EdgeCrossing` gave.
-    case enter(edge: ScreenEdge, position: Double)
+    /// that `EdgeCrossing` gave. Without a place, the pointer crossed no edge, and the iMac's stays where it is.
+    case enter(edge: ScreenEdge, position: Double?)
     /// In points, after the Mac's own acceleration.
     case move(dx: Double, dy: Double)
     case button(number: UInt8, isDown: Bool, clickCount: UInt8)
@@ -137,6 +137,8 @@ public struct InputPacket: Equatable, Sendable {
     static let mostBytes = 256
     /// Far above any real movement in points, and low enough that sums of these stay exact enough.
     static let farthest = 1_000_000.0
+    /// Stands for no position in `enter`.
+    static let noPosition = -1.0
 
     public let sequence: UInt32
     public let nanos: UInt64
@@ -164,7 +166,7 @@ public struct InputPacket: Equatable, Sendable {
         case .enter(let edge, let position):
             start(1)
             put(edge.rawValue)
-            put(position)
+            put(position ?? Self.noPosition)
         case .move(let dx, let dy):
             start(2)
             put(dx)
@@ -231,6 +233,12 @@ public struct InputPacket: Equatable, Sendable {
         }
         func distance() throws -> Double { try number(in: -Self.farthest ... Self.farthest) }
         func position() throws -> Double { try number(in: 0 ... 1) }
+        func positionIfAny() throws -> Double? {
+            let value = try number(in: Self.noPosition ... 1)
+            guard value != Self.noPosition else { return nil }
+            guard value >= 0 else { throw WireError.malformed }
+            return value
+        }
         func value<Value: RawRepresentable>(_ type: Value.Type = Value.self) throws -> Value where Value.RawValue == UInt8 {
             guard let value = Value(rawValue: try get()) else { throw WireError.malformed }
             return value
@@ -247,7 +255,7 @@ public struct InputPacket: Equatable, Sendable {
         sequence = try get()
         nanos = try get()
         switch kind {
-        case 1: event = .enter(edge: try value(), position: try position())
+        case 1: event = .enter(edge: try value(), position: try positionIfAny())
         case 2: event = .move(dx: try distance(), dy: try distance())
         case 3: event = .button(number: try get(), isDown: try flag(), clickCount: try get())
         case 4:

@@ -82,7 +82,7 @@ public struct InputControl: Sendable {
 
     /// Call it when the tap is there. `held` and `buttons` are down at this moment, without Caps Lock. Control ends after
     /// `limit` in any case. Does nothing while controlling.
-    public mutating func begin(edge: ScreenEdge, position: Double, held: Set<UInt32>, buttons: Set<UInt8>, isCapsLockOn: Bool,
+    public mutating func begin(edge: ScreenEdge, position: Double?, held: Set<UInt32>, buttons: Set<UInt8>, isCapsLockOn: Bool,
                                gestures: GestureSharing = GestureSharing(steps: []), limit: TimeInterval?,
                                at time: TimeInterval) -> [Command] {
         guard !isControlling else { return [] }

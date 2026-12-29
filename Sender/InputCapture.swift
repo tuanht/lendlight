@@ -165,7 +165,7 @@ final class InputCapture: @unchecked Sendable {
 
     /// Control begins, if the iMac is ready and macOS allows it. It ends after `limit` seconds in any case. Without
     /// `endsAtEdge`, the pointer stays on the iMac when it is pushed against the edge.
-    func begin(edge: ScreenEdge, position: Double, limit: TimeInterval? = nil, endsAtEdge: Bool = true) {
+    func begin(edge: ScreenEdge, position: Double?, limit: TimeInterval? = nil, endsAtEdge: Bool = true) {
         thread.perform { [self] in
             request += 1
             start(edge, position, limit, endsAtEdge, tries: Self.tries)
@@ -223,7 +223,7 @@ final class InputCapture: @unchecked Sendable {
         onEvent?(.failed)
     }
 
-    private func start(_ edge: ScreenEdge, _ position: Double, _ limit: TimeInterval?, _ endsAtEdge: Bool, tries: Int) {
+    private func start(_ edge: ScreenEdge, _ position: Double?, _ limit: TimeInterval?, _ endsAtEdge: Bool, tries: Int) {
         // An end that is still to be carried out would otherwise undo what begins here.
         doLater()
         guard !control.isControlling else { return }

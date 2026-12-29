@@ -27,7 +27,7 @@ final class InputPlaybackTests: XCTestCase {
         for case .post(let played) in actions { if case .move(let place, _, _, _) = played.what { pointer = place } }
     }
 
-    private func enter(_ edge: ScreenEdge = .right, _ position: Double = 0.5, at time: TimeInterval = 0) {
+    private func enter(_ edge: ScreenEdge = .right, _ position: Double? = 0.5, at time: TimeInterval = 0) {
         XCTAssertNotNil(receive(.enter(edge: edge, position: position), at: time))
     }
 
@@ -54,6 +54,18 @@ final class InputPlaybackTests: XCTestCase {
         }
         enter(.right, 1)
         XCTAssertEqual(pointer, CGPoint(x: 0, y: 1439), "still on the screen")
+    }
+
+    func testThePointerStaysWhenItCrossedNoEdge() {
+        for edge in [ScreenEdge.left, .right, .top, .bottom] {
+            enter(edge, nil)
+            XCTAssertEqual(pointer, middle, "\(edge)")
+        }
+        XCTAssertEqual(posted(receive(.move(dx: 10, dy: -5))), [.move(to: CGPoint(x: 1010, y: 695), dx: 10, dy: -5, button: nil)])
+        // The way back is the same.
+        pointer = CGPoint(x: 0, y: 360)
+        enter(.right, nil)
+        XCTAssertTrue(receive(.move(dx: -25, dy: 0))!.contains(.answer(.pushedBack(position: 0.25))))
     }
 
     func testEnterDeclaresUse() {

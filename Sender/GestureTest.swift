@@ -151,7 +151,7 @@ extension InputTest {
         let way = "\(text)\n\nControl-Option-Command-K brings you back."
         await MainActor.run { panel.show(way) }
         // The capture ends control itself, even if nothing else here goes on.
-        capture.begin(edge: .right, position: 0.5, limit: TimeInterval(seconds + 2), endsAtEdge: false)
+        capture.begin(edge: .right, position: nil, limit: TimeInterval(seconds + 2), endsAtEdge: false)
         guard await wait(upTo: 2, for: { $0.isControlling || $0.end != nil }) else {
             note(.fail, "control did not begin")
             return nil
