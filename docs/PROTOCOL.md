@@ -514,7 +514,7 @@ of the connection. A receiver may also close it when thousands of packets wait t
 ### Gestures
 
 The sender sends a gesture only to a receiver whose [features](#kind-3-features-of-the-receiver) have `gestures`. Which ones it sends is
-its own choice, and at present it sends none, until each kind has passed a test on both computers.
+its own choice, and at present it sends only 3, 4 and 5.
 
 | Gesture | Amount |
 |---------|--------|

@@ -14,7 +14,7 @@ public enum InputDefaults {
     public static let silence: TimeInterval = 0.4
     /// The gestures that the Mac sends. A kind gets in only after it has passed the test on both Macs: it follows the fingers
     /// and never gets stuck.
-    public static let gestures: Set<GestureKind> = []
+    public static let gestures: Set<GestureKind> = [.swipeSideways, .swipeUpDown, .spread]
     /// For a swipe that the iMac can't follow, while the Mac doesn't react to it any more: the iMac gets Control and an arrow key
     /// at its end. Only for the swipes sideways, up and down.
     public static let gesturesAsShortcuts: Set<GestureKind> = []

@@ -18,7 +18,6 @@ final class InputEventTests: XCTestCase {
         XCTAssertEqual(InputDefaults.push, 20)
         XCTAssertEqual(InputDefaults.aliveEvery, 0.1)
         XCTAssertEqual(InputDefaults.silence, 0.4)
-        XCTAssertEqual(InputDefaults.gestures, [])
     }
 
     func testEventsRoundTrip() throws {

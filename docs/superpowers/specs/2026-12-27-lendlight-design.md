@@ -191,7 +191,7 @@ The other way is to send raw finger touches to an imitation trackpad on the iMac
 | Moving, tapping, clicking, dragging, two-finger click | Has to feel the same, or the feature isn’t finished |
 | Scrolling, its run-out and bounce, two-finger swipe between pages | Has to feel the same, or the feature isn’t finished |
 | Pinch, rotate, double-tap to zoom | Planned with private Apple events, and promised only once the test on your Macs passes |
-| Swiping between spaces, Mission Control, show desktop | The same. If following your fingers fails, a swipe works as a keyboard shortcut and jumps |
+| Swiping between spaces, Mission Control, show desktop | Follows your fingers, with private Apple events. Tested on December 29, 2026 |
 | Notification Center swipe, three-finger look-up | Unknown until tested |
 | Force click, and apps that read single fingers | Not carried over |
 

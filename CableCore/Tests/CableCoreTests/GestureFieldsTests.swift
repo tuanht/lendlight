@@ -110,8 +110,14 @@ final class GestureFieldsTests: XCTestCase {
         XCTAssertEqual(GestureFields(step(.rotate, .ended, -2)), gesture(5, -2, 4))
         XCTAssertEqual(GestureFields(step(.smartMagnify, .none, 0)), gesture(22, 0, 0))
         XCTAssertEqual(GestureFields(step(.swipeSideways, .ended, 0.5, x: 3)), swipe(1, 0.5, 4, x: 3), "to the right is positive")
-        XCTAssertEqual(GestureFields(step(.swipeUpDown, .cancelled, 0.5)), swipe(2, 0.5, 8))
         XCTAssertEqual(GestureFields(step(.spread, .began, 0)), swipe(3, 0, 1))
+    }
+
+    /// Seen with a MacBook on macOS 27 and an iMac on macOS 15: with the same sign, these went the wrong way.
+    func testUpDownAndSpreadAreTurnedAroundForAnIMac() {
+        XCTAssertEqual(GestureFields(step(.swipeUpDown, .cancelled, 0.5)), swipe(2, -0.5, 8))
+        XCTAssertEqual(GestureFields(step(.swipeUpDown, .ended, -0.5, x: 2, y: 3)), swipe(2, 0.5, 4, x: -2, y: -3))
+        XCTAssertEqual(GestureFields(step(.spread, .ended, 0.25, x: -1, y: 1)), swipe(3, -0.25, 4, x: 1, y: -1))
     }
 
     func testNothingIsMadeOutOfACourseWithoutAPhase() {
@@ -127,7 +133,8 @@ final class GestureFieldsTests: XCTestCase {
         for kind in GestureKind.allCases where kind != .smartMagnify {
             for phase in [GesturePhase.began, .changed, .ended, .cancelled] {
                 let one = step(kind, phase, 0.25)
-                XCTAssertEqual(GestureFields(one)?.step(on26), one)
+                let isTurned = kind == .swipeUpDown || kind == .spread
+                XCTAssertEqual(GestureFields(one)?.step(on26), step(kind, phase, isTurned ? -0.25 : 0.25))
             }
         }
     }

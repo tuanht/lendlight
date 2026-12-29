@@ -10,7 +10,9 @@ import Foundation
 ///   the phase in 132. That earlier versions have the same is GlassPad's word (Tsang, MIT, 49536238), which posts pinches.
 /// - Read in GlassPad and in InstantSpaceSwitcher (jurplel, MIT, 2b883a99): type 30 with the kind in field 110, the motion in 123,
 ///   the progress in 124, the velocity in 129 and 130, and the phase in 132. A posted swipe to the right is positive.
-/// - Guessed, until `--input-test gestures` shows it: positive is up and spread apart, and which version turned sideways around.
+/// - Seen with `--input-test gestures`, a MacBook on macOS 27 and an iMac on macOS 15.8.3: a swipe sideways has the same sign on
+///   both, and up, down and spread the opposite one.
+/// - Guessed: that positive is up and apart on the MacBook. Only the arrow keys of `gesturesAsShortcuts` depend on it.
 public struct GestureFields: Equatable, Sendable {
     /// The event that macOS 27 attaches to a swipe. Its fields can be empty then.
     public struct Attached: Equatable, Sendable {
@@ -109,16 +111,16 @@ public struct GestureFields: Equatable, Sendable {
         case .cancelled: phase = 8
         case .none, .mayBegin: return nil
         }
-        func swipe(_ motion: Int64) -> GestureFields {
-            GestureFields(type: Self.dockSwipe, kind: Kind.dockSwipe, phase: phase, motion: motion, progress: step.amount,
-                          velocityX: step.velocityX, velocityY: step.velocityY)
+        func swipe(_ motion: Int64, _ sign: Double = 1) -> GestureFields {
+            GestureFields(type: Self.dockSwipe, kind: Kind.dockSwipe, phase: phase, motion: motion, progress: step.amount * sign,
+                          velocityX: step.velocityX * sign, velocityY: step.velocityY * sign)
         }
         self = switch step.kind {
         case .magnify, .smartMagnify: GestureFields(type: Self.gesture, kind: Kind.scale, phase: phase, value: step.amount)
         case .rotate: GestureFields(type: Self.gesture, kind: Kind.rotation, phase: phase, value: step.amount)
         case .swipeSideways: swipe(Motion.sideways)
-        case .swipeUpDown: swipe(Motion.upDown)
-        case .spread: swipe(Motion.spread)
+        case .swipeUpDown: swipe(Motion.upDown, -1)
+        case .spread: swipe(Motion.spread, -1)
         }
     }
 

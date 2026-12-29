@@ -19,7 +19,7 @@ This is early software. Its author has used it on one pair of Macs:
 | The other sizes that were tried | Fine |
 | Brightness keys, and one brightness for both screens | Works on the author's Macs |
 | Keyboard and trackpad sharing | Built, not yet tried on real Macs. Off by default |
-| Trackpad gestures | Built, not tried, switched off. Not promised |
+| Trackpad gestures | Swiping between desktops, Mission Control and show desktop follow the fingers on the author's iMac. The direction of the last two was corrected afterwards and isn't confirmed yet. Pinch, rotate and double-tap are not tried and switched off |
 | Mac mini | Not tried |
 
 Other Macs and macOS versions are untried.
@@ -134,7 +134,7 @@ An allowed Mac can type and click in every app on the iMac. Keys and movements a
 
 **Typing method:** the iMac's own input source turns keys into text. For Vietnamese, for example, turn on the same typing method on the iMac, under **System Settings > Keyboard > Text Input**. An app such as EVKey or OpenKey has to run there too.
 
-**Gestures:** moving, clicking, dragging and scrolling are carried to the iMac. No pinch, rotate or swipe gesture is switched on yet, so those still act on the Mac. Force click is not carried over. The power button and Touch ID stay on the Mac.
+**Gestures:** moving, clicking, dragging and scrolling are carried to the iMac. So are swiping between desktops, Mission Control, and showing the desktop with thumb and three fingers. Pinch, rotate and double-tap to zoom are not switched on yet, so those still act on the Mac. Force click is not carried over. The power button and Touch ID stay on the Mac.
 
 ## Lock screen, login and lid
 

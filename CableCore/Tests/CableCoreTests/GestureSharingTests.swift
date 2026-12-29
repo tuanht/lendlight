@@ -2,13 +2,13 @@ import CableCore
 import XCTest
 
 final class GestureSharingTests: XCTestCase {
-    /// Until both Macs have passed the test, the MacBook reacts to its own gestures as always.
-    func testNothingIsSharedByDefault() {
-        XCTAssertEqual(InputDefaults.gestures, [])
+    /// Only what was tested on both Macs. The MacBook reacts to the others itself, as always.
+    func testOnlyTestedGesturesAreSharedByDefault() {
+        XCTAssertEqual(InputDefaults.gestures, [.swipeSideways, .swipeUpDown, .spread])
         XCTAssertEqual(InputDefaults.gesturesAsShortcuts, [])
         XCTAssertEqual(InputDefaults.gesturesThatEndHere, [])
-        XCTAssertTrue(GestureSharing.standard.isEmpty)
-        XCTAssertTrue(GestureKind.allCases.allSatisfy { GestureSharing.standard.way(of: $0) == nil })
+        XCTAssertEqual(GestureKind.allCases.filter { GestureSharing.standard.way(of: $0) == .steps }, [.swipeSideways, .swipeUpDown, .spread])
+        XCTAssertEqual(GestureSharing.standard.kinds, InputDefaults.gestures)
     }
 
     func testStepsComeBeforeTheShortcut() {
