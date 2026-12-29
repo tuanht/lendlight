@@ -18,7 +18,7 @@ This is early software. Its author has used it on one pair of Macs:
 | 2048 × 1152 | Looks good. By eye, about 98% as sharp as the iMac's own setting |
 | The other sizes that were tried | Fine |
 | Brightness keys, and one brightness for both screens | Works on the author's Macs |
-| Keyboard and trackpad sharing | Built, not yet tried on real Macs. Off by default |
+| Keyboard and trackpad sharing | Works on the author's Macs. Off by default. Not tried: Vietnamese and other typing methods, the lock screen, and taking the Accessibility permission away while it runs |
 | Trackpad gestures | Swiping between desktops, Mission Control, show desktop, pinch, rotate and double-tap to zoom work on the author's Macs |
 | Mac mini | Not tried |
 
@@ -118,7 +118,7 @@ Lendlight uses private Apple functions for this. A macOS update can stop it.
 
 ## Keyboard and trackpad
 
-Not yet tried on real Macs. This is how it is meant to work. It is off by default.
+It is off by default.
 
 First, turn off Universal Control, because both watch the screen edge. On each Mac, open **System Settings > Displays > Advanced** and turn off "Allow your pointer and keyboard to move between any nearby Mac or iPad".
 
