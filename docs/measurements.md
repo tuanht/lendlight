@@ -314,3 +314,17 @@ A third run the same day, with `pinch double-tap rotation`. The iMac ran `04fe44
 - **Getting stuck:** never, in 24 pinches, 31 rotations and 13 double taps in their own parts, and after control ended 11 times in the middle of a pinch and 5 times in the middle of a rotation. The plan asked for 50 of each and 20 ends each for pinch and rotation. The parts were ended earlier, so the test's own result is "NOT TESTED: no FAIL, but too little data".
 - **Pinch and rotation interrupt each other:** the fingers often do a little of both. A pinch began during a rotation and cancelled it 18 times in the rotation part, and a rotation cancelled a pinch 8 times in the pinch part. It wasn't noticed as a fault.
 - **The iMac's log:** every gesture was brought to an end, and every step was played.
+
+## Unified brightness on the real Macs, December 29, 2026
+
+Used by hand with `55e8e44` in both apps. Levels were read once a second on both Macs with macOS's own `corebrightnessdiag`.
+
+- **Light sensor:** a phone's light on the MacBook's sensor moved it from 0.44 to 0.92 and back within about 16 seconds. The iMac followed to 0.91 and back, about in the same second.
+- **Keys and slider:** keys moved both screens. The slider in the iMac's System Settings moved the MacBook too. A key with Shift and Option was a quarter step (0.563 to 0.578).
+- **Cable out:** the iMac went back to its earlier level, 0.704, with automatic brightness on. Unified again after the cable was back.
+- **Pause:** turning on automatic brightness on the iMac paused it, and it stayed on through a closed lid. **Unify Again** went on.
+- **Lid closed:** the iMac got automatic brightness back until the lid was open again.
+- **Failed switch,** made with `--fail-automatic-switch`: the instructions, the way to the iMac's settings and all ways back worked.
+- **Display sleep:** both screens had the same level afterwards, 0.661.
+- **Crash,** made with `kill -9` while unified: PASS with the copy that launchd had started. A new copy ran after 0.3 seconds, the earlier level was back after 0.9 and automatic brightness after 1.1. Both screens were unified again after 5 seconds.
+- **Crash of a copy that the user opened:** launchd doesn't open it again, also not when **Open at login** was turned on while it ran. Opened by hand, it repaired the brightness in 0.8 seconds.

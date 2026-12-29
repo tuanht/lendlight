@@ -66,6 +66,8 @@ To update, quit both apps and run the same steps. Update the iMac first.
 
 After that, the two connect by themselves over the cable. They never use Wi-Fi. **Open at login** is turned on in both apps with the first approval.
 
+With **Open at login** on, macOS opens Lendlight Display again if it crashes, but only from your next login on the iMac. Until then, open it by hand after a crash.
+
 After **Disconnect display**, the picture stays off. Plugging in the cable or restarting doesn't bring it back. To get it back, click **Connect display** on the Mac. If keyboard and trackpad sharing is on, or the Mac has no other screen, the two stay connected. Then you can also do it on the iMac: choose **Show** (your Mac's name)**'s screen** in the menu, or click **Show its screen** in Lendlight Display's window.
 
 If the Mac says there is no cable connection, check **Thunderbolt Bridge** in **System Settings > Network**.
@@ -108,7 +110,7 @@ Move the iMac's own mouse quickly, or press Escape on its keyboard. A bar appear
 ## Brightness
 
 - **Keys:** with the pointer on the iMac, the brightness keys change the iMac. With the pointer on the MacBook, they change the MacBook. Shift and Option give quarter steps.
-- **Unify brightness:** a switch in Lendlight's window, off by default. While it is on, both screens have the same level, and the keys change both, wherever the pointer is. The MacBook's light sensor adapts both. While it is on, the iMac's automatic brightness is switched off, and put back afterwards. If that fails, Lendlight shows how to do it by hand.
+- **Unify brightness:** a switch in Lendlight's window, off by default. While it is on, both screens have the same level, and the keys change both, wherever the pointer is. The MacBook's light sensor adapts both. While it is on, the iMac's automatic brightness is switched off, and put back afterwards. If that fails, Lendlight shows how to do it by hand. System Settings on the iMac can show an old value while it is open. Close and open it again to see the real one.
 - **MacBook:** both work. "Automatically adjust brightness" has to be on there, or neither screen adapts to the room. With the lid closed, the keys change only the iMac.
 - **Mac mini:** only the keys. It has no screen of its own.
 
