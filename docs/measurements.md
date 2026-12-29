@@ -305,4 +305,12 @@ Measured with `--input-test gestures spread up-down sideways` on the code of `38
 - **The MacBook:** it didn't react to any of them, and its own gestures worked after each part. So it doesn't need the last event of a swipe.
 - **Getting stuck:** never, in roughly 60 swipes up or down, 45 sideways and 35 spreads, and after control ended 25 times in the middle of a gesture. The plan asked for 50 of each and 20 ends for each. The parts were ended earlier.
 - **The iMac's log:** every gesture was brought to an end, and every step was played.
-- Not tested: pinch, rotation and double tap, and the keyboard shortcuts in place of a swipe.
+- Not tested: the keyboard shortcuts in place of a swipe.
+
+A third run the same day, with `pinch double-tap rotation`. The iMac ran `04fe44d`, the MacBook `fe4e255` with its questions translated.
+
+- **Following and direction:** pinch and rotation followed the fingers and went the right way. Double tap zoomed in and out again each time.
+- **The MacBook:** it didn't react to any of them, and its own gestures worked after each part.
+- **Getting stuck:** never, in 24 pinches, 31 rotations and 13 double taps in their own parts, and after control ended 11 times in the middle of a pinch and 5 times in the middle of a rotation. The plan asked for 50 of each and 20 ends each for pinch and rotation. The parts were ended earlier, so the test's own result is "NOT TESTED: no FAIL, but too little data".
+- **Pinch and rotation interrupt each other:** the fingers often do a little of both. A pinch began during a rotation and cancelled it 18 times in the rotation part, and a rotation cancelled a pinch 8 times in the pinch part. It wasn't noticed as a fault.
+- **The iMac's log:** every gesture was brought to an end, and every step was played.
