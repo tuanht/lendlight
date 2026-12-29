@@ -109,7 +109,7 @@ Move the iMac's own mouse quickly, or press Escape on its keyboard. A bar appear
 
 Not yet tried on real Macs. This is how it is meant to work.
 
-- **Keys:** with the pointer on the iMac, the brightness keys change the iMac. With the pointer on the MacBook, they change the MacBook. Shift and Option give quarter steps.
+- **Keys:** with the pointer on the iMac, the brightness keys change the iMac. With the pointer on the MacBook, they change the MacBook, and the iMac too if it follows. Shift and Option give quarter steps.
 - **Follow the MacBook's brightness:** a switch in Lendlight's window, off by default. While it is on, the iMac's automatic brightness is switched off, and put back afterwards. If that fails, Lendlight shows how to do it by hand.
 - **MacBook:** both work. "Automatically adjust brightness" has to be on there, or there are no automatic changes to follow. With the lid closed, following waits.
 - **Mac mini:** only the keys. It has no screen of its own to follow.

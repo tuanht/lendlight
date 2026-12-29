@@ -118,18 +118,17 @@ public struct BrightnessPolicy: Sendable {
             owesAutomatic = true
             return save() + [.setAutomatic(false)]
         case .following:
-            guard byKey else { return [follow()] }
-            adjust(to: target)
-            return []
+            // Somebody who presses a key waits for the screen.
+            return [follow(over: byKey ? Self.keyTime : Self.followingTime)]
         case .switching, .failed, .paused:
             return []
         }
     }
 
-    private mutating func follow() -> Command {
+    private mutating func follow(over time: TimeInterval = followingTime) -> Command {
         phase = .following
         target = Self.inRange(sourceLevel + offset)
-        return .ease(to: target, over: Self.followingTime)
+        return .ease(to: target, over: time)
     }
 
     /// The user wants this level while the MacBook has its present one.

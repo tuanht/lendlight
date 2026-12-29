@@ -198,11 +198,12 @@ final class BrightnessPolicyTests: XCTestCase {
         XCTAssertEqual(p.handle(.step(count: -1, fine: false, current: 1)), [.ease(to: 0.9375, over: 0.1), .show(0.9375)])
     }
 
-    func testMacBookKeyLeavesTheIMacAlone() {
-        var p = BrightnessPolicy(automaticIsOn: false)
-        _ = p.handle(.source(level: 0.5, byKey: false))
-        XCTAssertEqual(p.handle(.source(level: 0.75, byKey: true)), [])
-        XCTAssertEqual(p.handle(.source(level: 0.5, byKey: false)), [.ease(to: 0.25, over: 1)])
+    /// Both screens change, and the difference that the user chose stays.
+    func testKeyOnTheMacBookMovesTheIMacToo() {
+        var p = policy(automaticIsOn: false, after: .source(level: 0.5, byKey: false), .step(count: 1, fine: false, current: 0.5))
+        XCTAssertEqual(p.handle(.source(level: 0.75, byKey: true)), [.ease(to: 0.8125, over: 0.1)])
+        XCTAssertEqual(p.offset, 0.0625)
+        XCTAssertEqual(p.handle(.source(level: 0.5, byKey: false)), [.ease(to: 0.5625, over: 1)])
     }
 
     func testMacBookKeyCanStartFollowing() {

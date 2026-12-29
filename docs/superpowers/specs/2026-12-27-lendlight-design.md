@@ -125,17 +125,17 @@ The iMac asks only after a click on the Mac. After **Don’t Allow** or **Forget
 
 ## Brightness
 
-The brightness keys always work on the iMac. Following the MacBook’s automatic brightness is a setting that starts off.
+The brightness keys always work on the iMac. Following the MacBook’s brightness is a setting that starts off.
 
 ### Brightness keys
 
-When you press a brightness key with the pointer on the iMac, the Mac’s app catches it and sends it over the cable, so the MacBook doesn’t change. The iMac moves by one of 16 steps and shows an indicator. With Shift and Option held, it moves by a quarter step. With the pointer on the MacBook, the keys work as they do now.
+When you press a brightness key with the pointer on the iMac, the Mac’s app catches it and sends it over the cable, so the MacBook doesn’t change. The iMac moves by one of 16 steps and shows an indicator. With Shift and Option held, it moves by a quarter step. With the pointer on the MacBook, the keys change the MacBook, and the iMac too while it follows.
 
 This also works while you control the iMac with the picture off.
 
 The keys need the Accessibility permission for Lendlight on the Mac. Without it, they keep changing the MacBook.
 
-### Following the MacBook’s automatic brightness
+### Following the MacBook’s brightness
 
 “Follow the MacBook’s brightness” is a switch in the main window of the Mac’s app, because the iMac’s own menu is hidden behind the picture.
 
@@ -145,7 +145,7 @@ The keys need the Accessibility permission for Lendlight on the Mac. Without it,
 
 If the app can’t turn it off, a sheet on the main window shows how to turn off “Automatically adjust brightness” by hand. It opens by itself only right after you turn the switch on. If the problem comes up later, the window and the menu say so, and a button there opens the sheet. The sheet’s button **Show the iMac’s display settings** hides the picture and opens that page on the iMac. Following starts by itself once the setting is off.
 
-While following, a brightness key press on the iMac becomes your adjustment. It stays on top of later automatic changes and after reconnecting.
+While following, a brightness key press on the iMac becomes your adjustment. It stays on top of later changes of the MacBook and after reconnecting.
 
 | Situation | What happens |
 | --- | --- |
@@ -153,7 +153,7 @@ While following, a brightness key press on the iMac becomes your adjustment. It 
 | The app can’t turn the iMac’s automatic brightness off | The window and menu say so, the instructions open if you have just turned the switch on, and the iMac doesn’t follow yet. The keys still work |
 | You turn the iMac’s automatic brightness on yourself while following | Following pauses, and the window and menu say so. The app doesn’t turn it off again until you click **Follow Again** |
 | Following, and the room gets darker or brighter | Both screens change |
-| Following, and you press a key with the pointer on the MacBook | Only the MacBook changes |
+| Following, and you press a key with the pointer on the MacBook | Both screens change, the iMac within a moment. Tuan decided this on December 29, 2026, after trying it. Before, only the MacBook changed |
 | Following, and you drag the MacBook’s brightness slider | The iMac follows, because macOS doesn’t tell the app whether you or the light sensor moved it |
 | MacBook with its lid closed | The iMac gets its automatic setting back until the lid opens, and the keys still work |
 | Mac mini | The setting is greyed out, because there is no level to follow. The keys still work |

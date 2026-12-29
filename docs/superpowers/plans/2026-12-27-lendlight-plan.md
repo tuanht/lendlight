@@ -732,7 +732,7 @@ The setting is on the sender, which simply sends no levels while it is off. What
 - `automatic(isOn: true)` while following means you turned it on yourself. It gives `forget`, and `following` becomes `paused`. The app does not switch it off again until a `noSource` and a new `source` arrive.
 - A `source` that arrives while switching, `failed` or `paused` is remembered and gives no command. `unknown` counts as off, because nothing could be put back.
 - Target = the MacBook's level + `offset`, kept between 1/16 and 1, with an ease of 1 second.
-- `source` with `byKey` true while already following changes `offset` instead of the target, so the iMac stays as it is.
+- `source` with `byKey` true while already following eases to the new target over 0.1 seconds instead of 1, and `offset` stays. (Changed on December 29, 2026. Before, the iMac stayed as it was.)
 - `step` while following moves the target by 1/16, or 1/64 when `fine`, over 0.1 seconds, and shows the indicator. `offset` is then worked out again from the new target, so a key works at once even at the top or bottom.
 - `step` while not following moves the iMac's current level the same way and leaves `offset` alone.
 - `changedOnIMac` while following becomes the new target and `offset`, with no command.
@@ -781,11 +781,11 @@ func testKeyStepStaysWhenTheRoomGetsDarker() {
     XCTAssertEqual(p.handle(.source(level: 0.25, byKey: false)), [.ease(to: 0.3125, over: 1)])
 }
 func testKeyDownWorksAtOnceAfterManyKeyUps()      // source 0.9, five steps up, one down: ease to 0.9375
-func testMacBookKeyLeavesTheIMacAlone() {
+func testKeyOnTheMacBookMovesTheIMacToo() {
     var p = BrightnessPolicy(automaticIsOn: false)
     _ = p.handle(.source(level: 0.5, byKey: false))
-    XCTAssertEqual(p.handle(.source(level: 0.75, byKey: true)), [])
-    XCTAssertEqual(p.handle(.source(level: 0.5, byKey: false)), [.ease(to: 0.25, over: 1)])
+    XCTAssertEqual(p.handle(.source(level: 0.75, byKey: true)), [.ease(to: 0.75, over: 0.1)])
+    XCTAssertEqual(p.handle(.source(level: 0.5, byKey: false)), [.ease(to: 0.5, over: 1)])
 }
 func testNeverBelowOneStep()                      // source 0: ease to 0.0625
 func testChangeOnTheIMacBecomesTheOffset()        // source 0.5, changedOnIMac 0.75, source 0.25: ease to 0.5
@@ -842,7 +842,7 @@ func testOtherModifiersPass()                     // macOS uses Option or Contro
   - While following, turn the iMac's automatic brightness on by hand: following pauses within 2 seconds, the window and menu say why, and the iMac's setting stays on. Click **Follow Again**: following starts again.
   - Following: shine a light on the MacBook's sensor, then cover it. The iMac follows within 2 seconds, with no jump or flicker.
   - Following: put both screens side by side at 25%, 50%, 75% and 100% with a white window. Record whether they look alike.
-  - Following, pointer on the MacBook, both keys: the iMac does not change.
+  - Following, pointer on the MacBook, both keys: both screens change, and the iMac within 0.2 seconds.
   - Following: set the iMac two steps brighter, cover the sensor, then disconnect and reconnect. The difference is still there.
   - Following: note the iMac's level and automatic setting before connecting, once with the setting on and once off. Both are back after **Disconnect display**, after pulling the cable for 15 seconds, after quitting the iMac app, and within 15 seconds of `kill -9` on it.
   - Following: close the MacBook's lid. The iMac does not go dark, and its automatic brightness is on again if it was on before.
