@@ -62,13 +62,13 @@ public struct LoginItem {
         settings.set(build, forKey: buildKey)
     }
 
-    /// Registers this build in place of the one before, until launchd has started a copy of it. Right after an update, macOS
-    /// still registers the old one, without an error. It ends a copy that launchd started, so call this only in another one.
-    /// `pause` gives macOS time for each step.
+    /// Registers this build in place of the one before, until launchd has started a copy of it. The first registration after
+    /// an update usually isn't enough: launchd still expects the old build, and notices the new one only when it tries again
+    /// after 10 seconds. It ends a copy that launchd started, so call this only in another one. `pause` waits 5 seconds.
     public func renew(pause: () async -> Void) async {
         // If the app ends in between, the next start goes on.
         settings.set(true, forKey: Self.renewingKey)
-        for attempt in 1 ... 20 {
+        for attempt in 1 ... 10 {
             do {
                 if service.status == .enabled { try service.unregister() }
                 await pause()
@@ -76,11 +76,15 @@ public struct LoginItem {
                 guard isRenewing else { return }
                 try service.register()
             } catch { log("cannot register Open at login again: \(error)") }
-            await pause()
-            guard isRenewing else { return }
-            if settings.string(forKey: Self.buildKey) == build {
-                settings.removeObject(forKey: Self.renewingKey)
-                return log("launchd starts this build now, after \(attempt) tries")
+            for _ in 0 ..< 5 {
+                await pause()
+                guard isRenewing else { return }
+                if settings.string(forKey: Self.buildKey) == build {
+                    settings.removeObject(forKey: Self.renewingKey)
+                    return log("launchd starts this build now, after registering it \(attempt) times")
+                }
+                // Nothing to wait for if macOS refused.
+                if service.status != .enabled { break }
             }
         }
         log("launchd doesn't start this build yet")

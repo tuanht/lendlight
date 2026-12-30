@@ -123,6 +123,24 @@ final class LoginItemTests: XCTestCase {
         XCTAssertFalse(item(build: "2").needsRenewal)
     }
 
+    /// Measured on the iMac: launchd tries again after 10 seconds, and notices the new build only then. The next registration
+    /// works. Taking one back every 5 seconds never did.
+    func testLeavesARegistrationAloneUntilLaunchdHasTriedAgain() async {
+        turnOn(build: "1")
+        var pauses = 0, registeredAt = 0, hasNoticed = false
+        service.startCopy = { [settings] in
+            registeredAt = pauses
+            if hasNoticed { LoginItem.wasStartedByLaunchd(build: "2", settings: settings) }
+        }
+        await item(build: "2").renew {
+            pauses += 1
+            if self.service.status == .enabled, pauses - registeredAt >= 5 { hasNoticed = true }
+        }
+        XCTAssertFalse(item(build: "2").needsRenewal)
+        XCTAssertEqual(service.registrations, 3)
+        XCTAssertLessThanOrEqual(pauses, 8, "about 40 seconds")
+    }
+
     /// Version 0.9.0 saved no build.
     func testRegistersAgainAfterAnOldVersion() {
         item.set(true)
