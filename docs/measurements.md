@@ -513,3 +513,14 @@ Debug builds of `501c74c`, on the MacBook with macOS 27.0.1 and the iMac with ma
 - For the login, the MacBook's app got the login event of macOS, and the iMac's app got the variable that its launchd agent sets.
 - `scripts/deploy-receiver.sh` copied the debug app to the iMac, and its signature was valid there.
 - **Not tested:** a real login, a restart after a crash, and an update with the window open.
+
+## A slow speed test, not explained, December 30, 2026
+
+Lendlight 0.10.0 showed 8.6 Gbit/s in place of 22, with the release apps from GitHub on both Macs.
+
+- **Which connections:** every one from 22:27 to 22:33, by the bytes that macOS logs for each connection (333 MB for a test, in place of about 800). The Mac's app was started three times in that time, and the cable was pulled once. The iMac's app was the same run throughout, its first after the download.
+- **The cable** gave 21.5 to 22 Gbit/s with `linktest` during that time.
+- **After the iMac's app was restarted,** 17 of 17 tests gave 21 to 22 Gbit/s: with the windows open or closed on either Mac, and with the iMac's app idle for 5, 25 and 70 seconds before.
+- **Not the cause:** the windows, the quarantine mark of the download, and App Nap, which macOS never turned on for that run.
+- **Since then,** both apps write each speed test into the log of macOS. Over loopback with debug builds, the iMac's side worked for 47 of 301 ms, with 45 ms of CPU time.
+- **Not known:** the cause, and whether the picture was slower too.

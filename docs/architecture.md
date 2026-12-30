@@ -111,6 +111,8 @@ allows the Mac and sends its features.
 - Features that come after 0.25 s start no test, and the row shows "–".
 - An older iMac app doesn't know the test and gets none. The row then says "Update Lendlight Display". It does so
   as soon as features without `speedTest` arrive, or after 2 s without any features.
+- Both apps write one line about each test into the log of macOS (`logToSystem`), also in a release. The iMac's line says how
+  long it worked on the data and how long it waited for more. [Development](development.md#speed-of-the-cable) says how to read it.
 
 **The other three rows** come from `StreamSender`, once a second. It takes them from the numbers that it also logs.
 They leave when the stream ends, and all rows leave with the connection.

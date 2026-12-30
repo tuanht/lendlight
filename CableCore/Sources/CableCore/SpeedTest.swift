@@ -32,6 +32,7 @@ public struct SpeedTest: Sendable {
     private var start: TimeInterval?
     private var unanswered = 0
     private var firstAnswer: TimeInterval = 0, lastAnswer: TimeInterval = 0
+    private var longestWait: TimeInterval = 0
 
     public init() {}
 
@@ -63,7 +64,7 @@ public struct SpeedTest: Sendable {
         unanswered -= 1
         // The limit ended the test, and this answer was still on its way.
         guard isHolding else { return 0 }
-        if answers == 0 { firstAnswer = time }
+        if answers == 0 { firstAnswer = time } else { longestWait = max(longestWait, time - lastAnswer) }
         lastAnswer = time
         answers += 1
         if time - start < Self.duration {
@@ -79,6 +80,20 @@ public struct SpeedTest: Sendable {
         finish()
     }
 
+    /// One line for the log, to find out later why a cable looked slow. Nil until the test is over.
+    public var report: String? {
+        guard !isHolding else { return nil }
+        guard let start else {
+            return "speed test: skipped, " + (speed == .outdated ? "the iMac's app is too old"
+                : "the iMac didn't say in time whether it knows the test")
+        }
+        var result = "no result"
+        if case .measured = speed { result = speed.text }
+        let times = " in \((lastAnswer - firstAnswer).inMilliseconds), first after \((firstAnswer - start).inMilliseconds), "
+            + "longest wait \(longestWait.inMilliseconds)"
+        return "speed test: \(result), \(answers) answers" + (answers > 0 ? times : "")
+    }
+
     private mutating func finish() {
         isHolding = false
         let time = lastAnswer - firstAnswer
@@ -91,4 +106,9 @@ public struct SpeedTest: Sendable {
         let bits = Double(bytes * 8)
         speed = .measured(bitsPerSecond: bits / time)
     }
+}
+
+extension TimeInterval {
+    /// For the log.
+    var inMilliseconds: String { String(format: "%.1f ms", self * 1000) }
 }

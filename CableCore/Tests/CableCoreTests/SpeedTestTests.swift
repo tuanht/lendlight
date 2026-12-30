@@ -192,4 +192,39 @@ final class SpeedTestTests: XCTestCase {
         try answerAll(&test, sent: sent, from: 0.4, every: 0.001)
         XCTAssertThrowsError(try test.answered(at: 0.5))
     }
+
+    func testReportOfANormalTest() throws {
+        var test = SpeedTest()
+        XCTAssertNil(test.report)
+        _ = test.heard(knowsTest: true, at: 10)
+        XCTAssertNil(test.report)
+        for time in [10.002, 10.102, 10.302] { _ = try test.answered(at: time) }
+        XCTAssertNil(test.report)
+        test.limitReached()
+        // 2 MiB in 0.3 s.
+        XCTAssertEqual(test.report, "speed test: 0.1 Gbit/s, 3 answers in 300.0 ms, first after 2.0 ms, longest wait 200.0 ms")
+    }
+
+    func testReportWithoutASpeed() throws {
+        var silent = SpeedTest()
+        _ = silent.heard(knowsTest: true, at: 0)
+        silent.limitReached()
+        XCTAssertEqual(silent.report, "speed test: no result, 0 answers")
+
+        var close = SpeedTest()
+        _ = close.heard(knowsTest: true, at: 0)
+        for time in [0.1, 0.101] { _ = try close.answered(at: time) }
+        close.limitReached()
+        XCTAssertEqual(close.report, "speed test: no result, 2 answers in 1.0 ms, first after 100.0 ms, longest wait 1.0 ms")
+    }
+
+    func testReportWithoutATest() {
+        var late = SpeedTest()
+        late.featuresAreLate()
+        XCTAssertEqual(late.report, "speed test: skipped, the iMac didn't say in time whether it knows the test")
+
+        var older = SpeedTest()
+        _ = older.heard(knowsTest: false, at: 0)
+        XCTAssertEqual(older.report, "speed test: skipped, the iMac's app is too old")
+    }
 }

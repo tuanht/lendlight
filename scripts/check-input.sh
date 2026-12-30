@@ -54,8 +54,8 @@ report "An event posted outside Receiver/InputPlayer.swift" "$(find $folders -ty
 ' {} +)"
 
 # No key is ever logged. These files see the keys. CaptureSystem.swift has the tap that InputCapture.swift uses.
-# `log` is CableCore's own function. A line that ends with "// input-test only" is let through.
-logging='(^|[^[:alnum:]_])(print|debugPrint|dump|log|NSLog|NSLogv|os_log|os_signpost|printf|fputs|puts|syslog)[[:space:]]*\('
+# `log` and `logToSystem` are CableCore's own functions. A line that ends with "// input-test only" is let through.
+logging='(^|[^[:alnum:]_])(print|debugPrint|dump|log|logToSystem|NSLog|NSLogv|os_log|os_signpost|printf|fputs|puts|syslog)[[:space:]]*\('
 logging="$logging|Logger|[Ll]og(ger)?\.[[:alpha:]]+\(|standardOutput|standardError"
 for file in CableCore/Sources/CableCore/InputEvent.swift CableCore/Sources/CableCore/KeyMap.swift \
     CableCore/Sources/CableCore/CapturedEvent.swift CableCore/Sources/CableCore/InputRouter.swift \

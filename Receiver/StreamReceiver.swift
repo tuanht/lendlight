@@ -478,6 +478,8 @@ private final class ReceiverSession {
 
     /// The clock for everything here that takes a time.
     static var seconds: TimeInterval { Double(DispatchTime.now().uptimeNanoseconds) / 1e9 }
+    /// How long this thread really ran.
+    private static var threadTime: TimeInterval { Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)) / 1e9 }
 
     func start() {
         picture.onShown = { [weak self] in self?.send(.ack($0)) }
@@ -514,6 +516,7 @@ private final class ReceiverSession {
     func end(_ reason: String, isOnPurpose: Bool = false) {
         guard !hasEnded else { return }
         hasEnded = true
+        speedTest.takeReport(hasEnded: true).map(logToSystem)
         log("connection closed: \(leaving ?? reason)")
         endInput()
         approval?.withdraw()
@@ -720,12 +723,15 @@ private final class ReceiverSession {
         silence.heard(at: Self.seconds)
         connection.receive(minimumIncompleteLength: 1, maximumLength: 4 << 20) { [weak self] data, _, isComplete, error in
             let time = DispatchTime.now().uptimeNanoseconds
+            let cpu = Self.threadTime
             guard let self else { return }
             self.isReading = false
             guard !self.hasEnded else { return }
             do {
                 if self.leaving == nil {
                     for message in try data.map({ try self.decoder.append($0) }) ?? [] { try self.pass(message, at: time) }
+                    self.speedTest.read(from: Double(time) / 1e9, to: Self.seconds, cpu: Self.threadTime - cpu)
+                    self.speedTest.takeReport().map(logToSystem)
                 }
             } catch {
                 return self.end("bad data: \(error)")

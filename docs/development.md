@@ -116,6 +116,15 @@ A release ignores `--loopback`, `--untrusted` and `--ask`. The other flags work 
 
 Run `linktest serve` on the iMac and `linktest run --seconds 30` on the Mac. `scripts/gpu-test.py` measures GPU use and power, and asks for your password.
 
+If an app shows a low **Cable speed**, look at what both apps wrote about their speed tests, also in a release. Run this on each Mac:
+
+```sh
+/usr/bin/log show --last 1d --info --predicate 'subsystem == "dev.lendlight" AND category == "speed"'
+```
+
+- **Much time working on the iMac:** Lendlight Display was slow. If the CPU time is much shorter than that, macOS didn't let it run.
+- **Much time waiting on the iMac:** the data came late, so look at the cable and the Mac.
+
 ## Release
 
 Only `scripts/release.sh` makes release builds. It needs the [two secrets](#the-two-secrets) in the login Keychain. It builds with the configuration Release and the flag `DISTRIBUTION`, which turns the updater on and the flags that skip an approval off. It signs with the certificate **Lendlight Releases** instead of Apple's. It stops if a signature, an entitlement, an architecture, a version or a feed isn't as it should be, or if a file contains the path of your home folder.
