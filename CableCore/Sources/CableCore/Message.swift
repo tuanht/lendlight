@@ -3,7 +3,7 @@ import Foundation
 /// The numbers are the wire format in docs/PROTOCOL.md, so never renumber them.
 public enum MessageType: UInt8, Sendable {
     case hello = 1, welcome, proof, decision, frame, ack, heartbeat
-    case requestKeyframe, status, goodbye, brightness, mode, input
+    case requestKeyframe, status, goodbye, brightness, mode, input, speedTest
 }
 
 public enum WireError: Error, Sendable {

@@ -9,15 +9,18 @@ public struct IMacFeatures: Codable, Equatable, Sendable {
     public let input: Bool
     /// It plays `gesture` events. An app with `input` alone ignores them.
     public let gestures: Bool
+    /// `speedTest` messages.
+    public let speedTest: Bool
 
     private static let kind: UInt32 = 3
     /// So that nobody can make the other side read a huge JSON text.
     private static let mostBytes = 4096
 
-    public init(brightness: Bool, input: Bool, gestures: Bool) {
+    public init(brightness: Bool, input: Bool, gestures: Bool, speedTest: Bool = false) {
         self.brightness = brightness
         self.input = input
         self.gestures = gestures
+        self.speedTest = speedTest
     }
 
     public init(from decoder: Decoder) throws {
@@ -25,6 +28,7 @@ public struct IMacFeatures: Codable, Equatable, Sendable {
         brightness = try values.decodeIfPresent(Bool.self, forKey: .brightness) ?? false
         input = try values.decodeIfPresent(Bool.self, forKey: .input) ?? false
         gestures = try values.decodeIfPresent(Bool.self, forKey: .gestures) ?? false
+        speedTest = try values.decodeIfPresent(Bool.self, forKey: .speedTest) ?? false
     }
 
     public func encoded() -> Data {

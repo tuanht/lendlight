@@ -62,9 +62,10 @@ It does not try to find the next message in the stream.
 | 11     | brightness      | Changes the brightness of the display          |
 | 12     | mode            | Changes the display mode                       |
 | 13     | input           | Carries an input event                         |
+| 14     | speedTest       | Measures the speed of the cable                |
 
 The layouts of the first four, and of `frame`, `ack`, `status`, `brightness`, `mode` and `input`, are below. `heartbeat` and
-`goodbye` have no payload. The payload of `requestKeyframe` is not defined yet.
+`goodbye` have no payload. [`speedTest`](#speed-test) has a section of its own. The payload of `requestKeyframe` is not defined yet.
 
 ## Staying connected
 
@@ -126,7 +127,7 @@ The receiver checks the sender's proof first, and then decides:
 | `version`      | `version` is not 1                         | Waits for a click                                     |
 
 After a refusal, both sides close the connection. After `allowed`, the sender sends a [`mode`](#mode-payload)
-as soon as it knows whether it has a picture.
+as soon as it knows whether it has a picture, or after the [speed test](#speed-test).
 
 - Anybody can announce the `id` of another receiver. So a refusal without the receiver's proof, or with a wrong proof, only
   counts as a failed try, and the sender tries again.
@@ -148,6 +149,21 @@ Both sides derive two 32-byte keys with HKDF-SHA256. The input is the X25519 sha
 keys, and the salt is the sender's nonce followed by the receiver's. The info is `lendlight-1 to receiver` for what the
 sender sends, and `lendlight-1 to sender` for the other direction. A shared secret of only zeros closes the
 connection. Only [`input`](#input-payload) messages are encrypted with these keys.
+
+## Speed test
+
+The sender measures how fast the cable carries bytes to the receiver. It does that only with a receiver that has reported the
+[feature](#kind-3-features-of-the-receiver) `speedTest`, because an older one closes the connection at this type.
+
+| From     | Payload                                 |
+|----------|-----------------------------------------|
+| sender   | 1 to 1048576 bytes (1 MiB), any content |
+| receiver | Empty                                   |
+
+- The sender sends it only after `allowed` and before its first `mode`.
+- The receiver throws the content away and answers each message with an empty one, as soon as it has read it.
+- The receiver closes the connection at a test message of another size, or after the sender's first `mode`.
+- The sender closes the connection at an answer that has no test message before it.
 
 ## Frame payload
 
@@ -303,8 +319,8 @@ A JSON object in UTF-8 with the key `kind`. Only `state` has another one. Reader
 | `hideDisplay` | receiver | Its user wants the receiver's own desktop. The sender does as if its own user had disconnected the display |
 
 - After `allowed`, the sender may need a few seconds to prepare its display. Until its first `mode`, which is `display` or
-  `idle`, it sends no `frame` and no `status`, but it already sends `heartbeat`. It sends `frame` only after `display` and
-  before the next `idle`.
+  `idle`, it sends no `frame` and no `status`, but it already sends `heartbeat`, and `speedTest` for the
+  [speed test](#speed-test). It sends `frame` only after `display` and before the next `idle`.
 - The receiver shows the picture once the first keyframe after `display` is complete, and hides it at `idle`.
 - After `hideDisplay`, the receiver hides the picture at once and drops the frames that still arrive, without an `ack`. The
   sender then sends `idle`, or closes the connection and doesn't connect again until its user clicks. A `display` that was
@@ -425,6 +441,7 @@ The receiver sends it right after `allowed`, and again when it changes. It says 
 - `input` is `true` when the receiver knows the [`mode`](#input-mode) `input`. It says nothing about whether this sender may use it.
 - `gestures` is `true` when the receiver plays the [`gesture`](#gestures) events of the input. One with `input` alone reads them, but
   does nothing with them, so the sender sends it none and keeps those gestures for itself.
+- `speedTest` is `true` when the receiver answers the [speed test](#speed-test). A missing key means `false`.
 - A receiver without this status is an older one. It closes the connection at a message whose payload it doesn't know, so the
   sender sends it none.
 - A sender that has none 2 seconds after `allowed` tells its user that the receiver needs an update.

@@ -339,7 +339,8 @@ extension StreamReceiver {
     /// Call it when a Mac is allowed. An older one ignores the message, and never asks for anything. It also tells whether this
     /// iMac understands input and gestures.
     fileprivate func offerBrightness(to session: ReceiverSession) {
-        session.tellFeatures(IMacFeatures(brightness: brightness != nil, input: takesInput, gestures: takesInput))
+        session.tellFeatures(IMacFeatures(brightness: brightness != nil, input: takesInput, gestures: takesInput,
+                                         speedTest: true))
         guard brightness != nil, let publicKey = session.publicKey else { return }
         perform(brightnessOwner.connected(publicKey))
     }
@@ -418,6 +419,7 @@ private final class ReceiverSession {
     private var decoder = MessageDecoder(limit: 4096)
     /// Nil once the Mac is allowed or refused.
     private var approval: ReceiverApproval?
+    private var speedTest = SpeedTestAnswer()
     /// The Mac, once it is allowed.
     private var peer: Peer?
     private var display = ConnectedMac.Display.unknown
@@ -742,6 +744,8 @@ private final class ReceiverSession {
             return receiver.update()
         }
         guard peer != nil else { throw WireError.malformed }
+        // Answered at once, because the Mac measures the cable with it.
+        if let answer = try speedTest.receive(message) { return send(answer) }
         // Not by way of `work`, because every step more takes time. The Mac sends none before it has the answer to its mode.
         if message.type == .input { return try take(message, at: time) }
         waiting += 1
