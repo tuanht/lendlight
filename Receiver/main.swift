@@ -7,6 +7,7 @@ setvbuf(stdout, nil, _IOLBF, 0)
 let arguments = launchArguments
 if !ReceiverApp.isTest(arguments) {
     HandOver.waitForOldCopy()
+    if HandOver.isNeeded { LoginItem.wasStartedByLaunchd(build: buildHash) }
     // launchd also starts a copy at once when "Open at login" is turned on, and no window may open then.
     yieldToFirstCopy(isTest: ReceiverApp.isTest, quietly: HandOver.isNeeded)
     ReceiverApp.main()

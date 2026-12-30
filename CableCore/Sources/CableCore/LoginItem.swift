@@ -13,7 +13,7 @@ extension SMAppService: LoginService {}
 /// "Open at login".
 @MainActor
 public struct LoginItem {
-    private static let turnedOnKey = "loginItemWasTurnedOn", buildKey = "loginItemBuild", renewingKey = "loginItemIsRenewing"
+    private nonisolated static let turnedOnKey = "loginItemWasTurnedOn", buildKey = "loginItemBuild", renewingKey = "loginItemIsRenewing"
 
     private let service: LoginService
     private let settings: UserDefaults
@@ -38,7 +38,6 @@ public struct LoginItem {
             if on {
                 try service.register()
                 settings.set(true, forKey: Self.turnedOnKey)
-                settings.set(build, forKey: Self.buildKey)
             } else if service.status != .notRegistered || !isRenewing {
                 try service.unregister()
             }
@@ -58,23 +57,33 @@ public struct LoginItem {
         return isRenewing || service.status == .enabled && settings.string(forKey: Self.buildKey) != build
     }
 
-    /// So it knows this build.
-    public func wasStartedByLaunchd() { settings.set(build, forKey: Self.buildKey) }
+    /// For the copy that launchd has started: it accepts this build.
+    public nonisolated static func wasStartedByLaunchd(build: String?, settings: UserDefaults = .standard) {
+        settings.set(build, forKey: buildKey)
+    }
 
-    /// Registers this build in place of the one before. macOS ends a copy that launchd started, so call it only in another
-    /// one. `pause` waits for a moment, because macOS refuses for a while after it was turned off.
+    /// Registers this build in place of the one before, until launchd has started a copy of it. Right after an update, macOS
+    /// still registers the old one, without an error. It ends a copy that launchd started, so call this only in another one.
+    /// `pause` gives macOS time for each step.
     public func renew(pause: () async -> Void) async {
         // If the app ends in between, the next start goes on.
         settings.set(true, forKey: Self.renewingKey)
-        do {
-            if service.status == .enabled { try service.unregister() }
-        } catch { log("cannot take back Open at login: \(error)") }
-        for _ in 0 ..< 20 {
+        for attempt in 1 ... 20 {
+            do {
+                if service.status == .enabled { try service.unregister() }
+                await pause()
+                // The user has turned it on or off meanwhile.
+                guard isRenewing else { return }
+                try service.register()
+            } catch { log("cannot register Open at login again: \(error)") }
             await pause()
-            // The user has turned it on or off meanwhile.
             guard isRenewing else { return }
-            if set(true) { return log("Open at login knows this build now") }
+            if settings.string(forKey: Self.buildKey) == build {
+                settings.removeObject(forKey: Self.renewingKey)
+                return log("launchd starts this build now, after \(attempt) tries")
+            }
         }
+        log("launchd doesn't start this build yet")
     }
 
     /// Does nothing once it was on. From then on, it stays as the user sets it.

@@ -10,6 +10,8 @@ final class LoginItemTests: XCTestCase {
         private(set) var registrations = 0
         /// How many tries macOS refuses, as right after `unregister`.
         var refusals = 0
+        /// What launchd does at once.
+        var startCopy: (() -> Void)?
 
         func register() throws {
             if refusals > 0 {
@@ -19,6 +21,7 @@ final class LoginItemTests: XCTestCase {
             if fails { throw CocoaError(.featureUnsupported) }
             registrations += 1
             status = .enabled
+            startCopy?()
         }
 
         func unregister() throws {
@@ -84,15 +87,39 @@ final class LoginItemTests: XCTestCase {
 
     private func item(build: String) -> LoginItem { LoginItem(service, settings: settings, build: build) }
 
+    /// launchd starts a copy with each registration, except the first `refused` times.
+    private func launchd(starts build: String, afterRefusing refused: Int = 0) {
+        let first = service.registrations + refused
+        service.startCopy = { [service, settings] in
+            if service.registrations > first { LoginItem.wasStartedByLaunchd(build: build, settings: settings) }
+        }
+    }
+
+    private func turnOn(build: String) {
+        launchd(starts: build)
+        item(build: build).set(true)
+    }
+
     /// launchd remembers the exact build, and refuses to start another one.
     func testRegistersANewBuildAgain() async {
-        item(build: "1").set(true)
+        turnOn(build: "1")
         XCTAssertFalse(item(build: "1").needsRenewal)
         let updated = item(build: "2")
         XCTAssertTrue(updated.needsRenewal)
+        launchd(starts: "2")
         await updated.renew {}
         XCTAssertTrue(updated.isOn)
         XCTAssertEqual(service.registrations, 2)
+        XCTAssertFalse(item(build: "2").needsRenewal)
+    }
+
+    /// Right after an update, macOS registers it without a word, but launchd still expects the old build.
+    func testRegistersUntilLaunchdStartsIt() async {
+        turnOn(build: "1")
+        launchd(starts: "2", afterRefusing: 3)
+        await item(build: "2").renew {}
+        XCTAssertEqual(service.registrations, 5)
+        XCTAssertEqual(service.status, .enabled)
         XCTAssertFalse(item(build: "2").needsRenewal)
     }
 
@@ -109,23 +136,19 @@ final class LoginItemTests: XCTestCase {
         XCTAssertFalse(item(build: "2").needsRenewal, "the user has turned it off in System Settings")
     }
 
-    /// launchd has just started this build, so it knows it.
-    func testAStartByLaunchdNeedsNoRenewal() {
-        item(build: "1").set(true)
-        item(build: "2").wasStartedByLaunchd()
-        XCTAssertFalse(item(build: "2").needsRenewal)
-    }
-
     func testTriesAgainWhileMacOSRefuses() async {
-        item(build: "1").set(true)
+        turnOn(build: "1")
+        launchd(starts: "2")
         service.refusals = 3
         await item(build: "2").renew {}
         XCTAssertEqual(service.status, .enabled)
+        XCTAssertFalse(item(build: "2").needsRenewal)
     }
 
     /// Also when the app ends in between.
     func testAFailedRenewalIsMadeUpForAtTheNextStart() async {
-        item(build: "1").set(true)
+        turnOn(build: "1")
+        launchd(starts: "2")
         service.refusals = 1000
         await item(build: "2").renew {}
         XCTAssertEqual(service.status, .notRegistered)
@@ -138,7 +161,7 @@ final class LoginItemTests: XCTestCase {
     }
 
     func testTurningItOffMeanwhileWins() async {
-        item(build: "1").set(true)
+        turnOn(build: "1")
         let updated = item(build: "2")
         await updated.renew { updated.set(false) }
         XCTAssertFalse(updated.isOn)

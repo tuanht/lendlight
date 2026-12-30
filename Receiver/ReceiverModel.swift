@@ -46,10 +46,9 @@ final class ReceiverModel: ObservableObject {
 
     /// After an update, launchd would refuse to start the app at the next login.
     private func renewLogin() {
-        if handOver != nil { return loginItem.wasStartedByLaunchd() }
-        guard loginItem.needsRenewal else { return }
+        guard handOver == nil, loginItem.needsRenewal else { return }
         Task { [weak self, loginItem] in
-            await loginItem.renew { try? await Task.sleep(for: .seconds(3)) }
+            await loginItem.renew { try? await Task.sleep(for: .seconds(5)) }
             self?.refresh()
         }
     }
