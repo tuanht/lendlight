@@ -388,6 +388,28 @@ December 30, 2026, version `9279dc8`, with **Keep this iMac unlocked while a Mac
 - **Cable pulled while dark:** the iMac's screen went to sleep at 12:16:11 and locked, as designed. After the cable was back, the MacBook connected by itself.
 - **Not tried:** the iMac showing its own desktop meanwhile, and the MacBook on battery.
 
+## Shorter delay, a throwaway test, December 30, 2026
+
+Changed copies of both apps, 2560 x 1440 at 5120 x 2880 pixels, 25 seconds per run. The installed apps don't have these changes.
+A small square changed between black and white at random times, about 100 times per run. The time counts from that change in the app until
+macOS on the iMac says that the picture is shown. The iMac's screen then still takes up to 16.7 ms to draw from top to bottom.
+
+| Setup | Still screen, median | Every pixel moves, median |
+|---|---|---|
+| As installed: 60 Hz, vsync on | 34, 36 and 36 ms | 45 and 44 ms |
+| Virtual display at 120 Hz | 29 ms | 46 ms |
+| Vsync off on the iMac | 28 ms | 32 ms |
+| Both | 20 and 21 ms | 25 and 28 ms |
+
+- **120 Hz works at this size on the M1 Pro.** macOS captured 117 frames a second, and delivers each about 7 ms before its display time instead of 15.
+- **Vsync off:** on a still screen, a draw is shown after a steady 4.9 ms, not after 4 to 20 ms. In full motion, 60 fps were shown.
+  **Not checked: how visible the tearing is,** and the delay with a camera.
+- **Drawing late, 2.5 to 7 ms before the refresh, didn't help.** On a still screen, a draw 4 ms before the refresh always missed it.
+  Drawing at every refresh to keep the iMac busy made it worse: each draw took more than a refresh.
+- **The virtual display can't be aligned with the iMac's refresh.** Near 60 and 120 Hz, macOS ties it to a clock with steps of 4.17 ms. Changing the
+  rate for a moment moves it only by such steps, and stops the picture for about 0.3 seconds.
+- **Not measured:** motion in a part of the screen with both changes, content drawn at 120 fps with vsync off, and battery use.
+
 ## Targets of the design
 
 As of December 29, 2026, on the MacBook Pro. **Nothing has been tried on the Mac mini.** The details are in the sections above.
