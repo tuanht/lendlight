@@ -30,6 +30,7 @@ Each release is signed ad hoc, so macOS takes it for a new app and asks for ever
 - Automatic updates are disabled in builds that people make themselves.
 - An update that finds no quiet moment for 7 days shows up in the menu. It never interrupts by itself.
 - Tuan's own builds are signed with the release certificate too.
+- The keys of the two Macs move from the Keychain into a file that only the user's account can read. Decided after the test on the MacBook, see "The keys of the two Macs".
 
 ## Approaches
 
@@ -111,6 +112,16 @@ They have the same bundle ID as the releases. With the same certificate, macOS s
 
 - A setting in `.env` names the certificate, for the Mac's app and for `deploy-receiver.sh`. Without it, a build uses an Apple Development certificate as today, so nothing changes for other people.
 - A build signed this way needs the same entitlement as a release. It has no `DISTRIBUTION` flag, and so no updater.
+
+## The keys of the two Macs
+
+The test on the MacBook showed that a self-signed certificate doesn't keep access to the Keychain. macOS saves the hash of the exact build with each item (`cdhash:…` in its partition list), because the app has no Team ID. So every update would ask for the password, on both Macs.
+
+- The identity and the list of trusted computers move into `~/Library/Application Support/<bundle ID>/`. The folder has the mode 700, each file 600, and the folder is left out of Time Machine backups.
+- **Price:** any program that runs under the same account can read the keys without a question, and then pretend to be this computer to the other one. The Keychain would ask first.
+- **Moving:** if a file is missing, the app reads the Keychain once, writes the file, and deletes the item from the Keychain. If macOS asks for the password then, it is the last time. If the user refuses, the app shows the alert as today and makes no new key by itself.
+- A file that is there but can't be read is an error, never a reason for a new key.
+- All builds do this, also those that people make themselves.
 
 ## Feed and release
 

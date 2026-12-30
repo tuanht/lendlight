@@ -462,3 +462,22 @@ Both apps from `d1af427`, then `Lendlight.app` from `ca59bb5`, over the Thunderb
 - **Disconnecting the display** kept the connection and started no new test, by the log. **After a cable pull,** the Mac connected again by itself and measured again.
 - **Over loopback on the MacBook:** a new app works with the one before it, on either side. Five times, `Lendlight` was quit soon after connecting, and the other side got the goodbye each time. The speed there was 3.9 to 12 Gbit/s, which says nothing about a cable.
 - **Not tested:** sleep and wake with the rows, VoiceOver, and whether full-screen motion stutters. Whether the lower three rows leave at a disconnect was not confirmed on the screen.
+
+## What an update keeps, a throwaway test, December 30, 2026
+
+A small test app with its own bundle ID, Sparkle 2.11.2, the hardened runtime, the entitlement `disable-library-validation` and a self-signed certificate. Sparkle replaced version 1 by version 2 from a local feed. After that, a build without Sparkle but with the same certificate replaced it by hand. One run on each Mac: the MacBook with macOS 27.0.1, and the iMac with macOS 15.8.3.
+
+| | MacBook | iMac |
+|---|---|---|
+| Screen Recording | kept | not tested, not needed there |
+| Accessibility | kept | kept |
+| Local Network | kept, no question | kept, no question |
+| Open at login | still on | still on |
+| A file with mode 600 in Application Support | not tested | readable, no question |
+| **Keychain item** | **macOS asks for the password** | **macOS asks for the password** |
+
+- The first five rows hold for both replacements. The Keychain question came after both on the MacBook. On the iMac, it was seen after Sparkle's update, and the item was deleted before the second replacement.
+- **Why the Keychain asks:** the access list of the item names the bundle ID and the certificate, and that fits. But its partition list holds `cdhash:` and the hash of the build that made the item, because the app has no Team ID. So the keys move into a file.
+- `codesign` accepts the self-signed certificate without a trust setting, and no password was needed to sign.
+- On both Macs, `launchd` had started version 1, and Sparkle opened version 2 itself. `launchd` doesn't watch that copy.
+- **Not tested:** a restart or a new login after the update, a second update, and other versions of macOS.

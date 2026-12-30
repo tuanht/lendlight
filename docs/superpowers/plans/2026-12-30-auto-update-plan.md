@@ -1,6 +1,6 @@
 # Automatic Updates Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Lendlight and Lendlight Display from GitHub Releases update themselves with Sparkle, at a quiet moment and without losing permissions.
 
@@ -32,14 +32,14 @@
 
 **Files:** a throwaway app in `build/update-test/`, ignored by Git. Results go to `docs/measurements.md`.
 
-- [ ] Ask Tuan before starting. It installs a test app on both Macs and needs clicks, and perhaps a password.
-- [ ] Make a self-signed test certificate with the code signing usage. Note whether `codesign` accepts it without a trust setting.
-- [ ] Build `dev.lendlight.updatetest`, versions 1 and 2: hardened runtime, the one entitlement, Sparkle, a login agent like the receiver's. It shows the state of Screen Recording, Accessibility, Local Network, a Keychain item and the agent.
-- [ ] On the MacBook: grant everything to version 1, let Sparkle install version 2 from a local feed, and write down what is left.
-- [ ] Replace it by hand with a build without Sparkle but with the same certificate, and look again.
-- [ ] Repeat on the iMac, without Screen Recording.
-- [ ] Remove the test app, its agent, its permissions and the test certificate from both Macs.
-- [ ] Commit the results. **Stop and ask Tuan** if the update loses a permission or Keychain access, or macOS asks again. If only the hand-made build loses something, drop the `.env` certificate from Task 5 and ask about own builds.
+- [x] Ask Tuan before starting. It installs a test app on both Macs and needs clicks, and perhaps a password.
+- [x] Make a self-signed test certificate with the code signing usage. Note whether `codesign` accepts it without a trust setting.
+- [x] Build `dev.lendlight.updatetest`, versions 1 and 2: hardened runtime, the one entitlement, Sparkle, a login agent like the receiver's. It shows the state of Screen Recording, Accessibility, Local Network, a Keychain item and the agent.
+- [x] On the MacBook: grant everything to version 1, let Sparkle install version 2 from a local feed, and write down what is left.
+- [x] Replace it by hand with a build without Sparkle but with the same certificate, and look again.
+- [x] Repeat on the iMac, without Screen Recording.
+- [x] Remove the test app, its agent, its permissions and the test certificate from both Macs.
+- [x] Commit the results. **Stop and ask Tuan** if the update loses a permission or Keychain access, or macOS asks again. If only the hand-made build loses something, drop the `.env` certificate from Task 5 and ask about own builds.
 
 ## Task 2: `UpdatePolicy` in CableCore
 
@@ -142,13 +142,34 @@ extension IMacOverview { public func isBusyForUpdate(keepsUnlocked: Bool) -> Boo
 - [ ] Offer test release B from a local feed, and check on both Macs:
   - It waits while the picture is shown and while controlling, and installs after 60 quiet seconds.
   - It installs on quit and stays closed. **Update Now** works with the picture on, and the picture comes back.
-  - Permissions, Keychain access and Open at login are still there.
+  - Permissions, the pairing and Open at login are still there, and macOS doesn't ask for the Keychain.
+  - Moving from the Keychain asks at most once, and the two Macs stay paired.
   - A zip with a changed byte is refused, and the old version keeps running.
   - An old Lendlight Display works with the new Lendlight, and the other way round.
 - [ ] Check with an own build: only the version is shown, and nothing goes to GitHub.
 - [ ] Write the results into `docs/measurements.md`.
 - [ ] Update `CLAUDE.md`, `docs/development.md`, `docs/architecture.md`, `README.md` and `THIRD_PARTY.md`: the exception for Sparkle, the release steps, the backup of the secrets, and that v0.9.0 users update by hand once and grant permissions again.
 - [ ] Commit "Describe automatic updates". Publishing 0.10.0 is a separate step that Tuan has to ask for.
+
+## Task 7: Key file instead of the Keychain (after Task 2)
+
+Added after Task 1 on the MacBook. The number is only the order of writing: it is done right after Task 2, and no release goes out without it.
+
+**Files:** modify `CableCore/Sources/CableCore/SecretStore.swift`, `Credentials.swift`, `Identity.swift`, `Shared/MissingKeyAlert.swift`, `docs/architecture.md`. Create `CableCore/Tests/CableCoreTests/SecretStoreTests.swift`.
+
+**Produces:**
+
+```swift
+public struct KeyFolder: SecretStore { public init(_ folder: URL) }          // one file per account
+public struct MovingStore: SecretStore { public init(from old: RemovableStore, to new: SecretStore) }
+public protocol RemovableStore: SecretStore { func remove(_ account: String) throws }   // Keychain, MemoryStore
+```
+
+- [ ] Failing tests for `KeyFolder`, in a temporary folder: a missing file reads as nil. Written data is read back. Folder 700 and file 600, also after a second write and when they were looser before. A file that can't be read throws. The folder is excluded from backups.
+- [ ] Failing tests for `MovingStore`: it reads the new store first and doesn't touch the old one then. Otherwise it copies the value and removes the old item. A failed read of the old store throws and writes nothing. A failed write keeps the old item. A failed removal still returns the value.
+- [ ] `Credentials.saved()` and `Identity.loadOrCreate(name:)` use both. Only the two bundle IDs get a folder, as with the Keychain.
+- [ ] Change the text of `MissingKeyAlert`, so that it fits the file and the last question of the Keychain.
+- [ ] Run the checks of `CLAUDE.md`. Commit "Keep the keys in a file instead of the Keychain".
 
 ## How to carry it out
 
