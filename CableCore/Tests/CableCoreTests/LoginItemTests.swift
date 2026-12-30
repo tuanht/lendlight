@@ -186,4 +186,35 @@ final class LoginItemTests: XCTestCase {
         XCTAssertEqual(service.status, .notRegistered)
         XCTAssertFalse(updated.needsRenewal)
     }
+
+    /// The user has just turned it on, and launchd may still expect the build before an update.
+    func testAFreshRegistrationIsNotTakenBackAtOnce() async {
+        launchd(starts: "2")
+        let fresh = item(build: "2")
+        service.startCopy = nil
+        fresh.set(true)
+        XCTAssertTrue(fresh.needsRenewal, "launchd hasn't started it yet")
+        await fresh.renew(isFresh: true) { LoginItem.wasStartedByLaunchd(build: "2", settings: self.settings) }
+        XCTAssertEqual(service.registrations, 1)
+        XCTAssertFalse(fresh.needsRenewal)
+    }
+
+    func testAFreshRegistrationThatLaunchdRefusesIsMadeAgain() async {
+        launchd(starts: "2", afterRefusing: 1)
+        let fresh = item(build: "2")
+        fresh.set(true)
+        await fresh.renew(isFresh: true) {}
+        XCTAssertEqual(service.registrations, 2)
+        XCTAssertFalse(fresh.needsRenewal)
+    }
+
+    /// Another renewal takes over when the user clicks again.
+    func testACancelledRenewalStops() async {
+        turnOn(build: "1")
+        let updated = item(build: "2")
+        let task = Task { await updated.renew { withUnsafeCurrentTask { $0?.cancel() } } }
+        await task.value
+        XCTAssertEqual(service.registrations, 1)
+        XCTAssertTrue(updated.needsRenewal, "the next one goes on")
+    }
 }

@@ -65,20 +65,23 @@ public struct LoginItem {
     /// Registers this build in place of the one before, until launchd has started a copy of it. The first registration after
     /// an update usually isn't enough: launchd still expects the old build, and notices the new one only when it tries again
     /// after 10 seconds. It ends a copy that launchd started, so call this only in another one. `pause` waits 5 seconds.
-    public func renew(pause: () async -> Void) async {
+    /// With `isFresh`, it was registered just now, so that launchd gets its time first.
+    public func renew(isFresh: Bool = false, pause: () async -> Void) async {
         // If the app ends in between, the next start goes on.
         settings.set(true, forKey: Self.renewingKey)
         for attempt in 1 ... 10 {
-            do {
-                if service.status == .enabled { try service.unregister() }
-                await pause()
-                // The user has turned it on or off meanwhile.
-                guard isRenewing else { return }
-                try service.register()
-            } catch { log("cannot register Open at login again: \(error)") }
+            if !isFresh || attempt > 1 {
+                do {
+                    if service.status == .enabled { try service.unregister() }
+                    await pause()
+                    // The user has turned it on or off meanwhile.
+                    guard isRenewing, !Task.isCancelled else { return }
+                    try service.register()
+                } catch { log("cannot register Open at login again: \(error)") }
+            }
             for _ in 0 ..< 5 {
                 await pause()
-                guard isRenewing else { return }
+                guard isRenewing, !Task.isCancelled else { return }
                 if settings.string(forKey: Self.buildKey) == build {
                     settings.removeObject(forKey: Self.renewingKey)
                     return log("launchd starts this build now, after registering it \(attempt) times")

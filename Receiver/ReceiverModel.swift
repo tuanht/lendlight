@@ -20,6 +20,7 @@ final class ReceiverModel: ObservableObject {
     /// Installs the update that waits, and opens the app again. Nil while none waits.
     var installUpdate: () -> (() -> Void)? = { nil }
     private var loginHandOver = LoginHandOver()
+    private var renewal: Task<Void, Never>?
 
     private let receiver: StreamReceiver
     private let loginItem: LoginItem
@@ -45,10 +46,11 @@ final class ReceiverModel: ObservableObject {
     }
 
     /// After an update, launchd would refuse to start the app at the next login.
-    private func renewLogin() {
+    private func renewLogin(isFresh: Bool = false) {
+        renewal?.cancel()
         guard handOver == nil, loginItem.needsRenewal else { return }
-        Task { [weak self, loginItem] in
-            await loginItem.renew { try? await Task.sleep(for: .seconds(5)) }
+        renewal = Task { [weak self, loginItem] in
+            await loginItem.renew(isFresh: isFresh) { try? await Task.sleep(for: .seconds(5)) }
             self?.refresh()
         }
     }
@@ -107,6 +109,7 @@ final class ReceiverModel: ObservableObject {
             }
         } else if !on || loginHandOver.turnOn() {
             loginItem.set(on)
+            renewLogin(isFresh: true)
         }
         refresh()
     }
@@ -149,6 +152,7 @@ final class ReceiverModel: ObservableObject {
         if next != overview { overview = next }
         if hasNewApproval {
             loginItem.turnOnOnce()
+            renewLogin(isFresh: true)
             refresh()
         }
     }

@@ -57,13 +57,20 @@ final class Updater: NSObject, ObservableObject {
         let sparkle = SPUUpdater(hostBundle: .main, applicationBundle: .main, userDriver: driver, delegate: self)
         do { try sparkle.start() } catch { return log("cannot look for updates: \(error)") }
         self.sparkle = sparkle
-        isAutomatic = sparkle.automaticallyChecksForUpdates && sparkle.automaticallyDownloadsUpdates
+        readAutomatic()
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(woke), name: NSWorkspace.didWakeNotification,
                                                           object: nil)
     }
 
     /// With Sparkle's own windows, also for errors.
     func check() { sparkle?.checkForUpdates() }
+
+    /// Sparkle's window has a checkbox that turns off only the downloads. The app would still ask GitHub every day then.
+    private func readAutomatic() {
+        guard let sparkle else { return }
+        isAutomatic = sparkle.automaticallyChecksForUpdates && sparkle.automaticallyDownloadsUpdates
+        applyAutomatic()
+    }
 
     private func applyAutomatic() {
         sparkle?.automaticallyChecksForUpdates = isAutomatic
@@ -123,6 +130,7 @@ extension Updater: SPUUpdaterDelegate {
 
     func updater(_ updater: SPUUpdater, didFinishUpdateCycleFor updateCheck: SPUUpdateCheck, error: (any Error)?) {
         defer { hasDownloadFailed = false }
+        readAutomatic()
         guard let error = error as NSError?, error.code != Int(SUError.noUpdateError.rawValue) else { return }
         log("looking for updates failed: \(error)")
         // The user has seen the others in Sparkle's window.
