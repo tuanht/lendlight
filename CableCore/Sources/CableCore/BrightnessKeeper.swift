@@ -196,13 +196,13 @@ public final class BrightnessKeeper {
                 levelCheckStart = now + Self.settling
             }
             handle(.noSource, at: now)
-        case .step(let count, let isFine):
+        case .step(let count, let isFine, let level):
             // From the middle of an ease, fast presses would move less than a step each.
             guard let current = restingLevel else {
                 if waiting.count < Self.mostWaiting { waiting.append(message) }
                 return
             }
-            handle(.step(count: count, fine: isFine, current: current), at: now)
+            handle(.step(count: count, fine: isFine, current: current, level: level), at: now)
         case .changed, .showSettings, .hideSettings, .state: break
         }
     }

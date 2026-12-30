@@ -2,8 +2,8 @@ import AppKit
 import CableCore
 
 /// The Mac's part of the iMac's brightness: sends the presses of the brightness keys while the pointer is on the iMac, and
-/// this Mac's own level if the user wants one brightness on both screens. The level of this Mac's screen is the shared one then,
-/// so what the user changes on the iMac is set here too, and the iMac follows it.
+/// the level that matches this Mac's screen if the user wants one brightness on both. This Mac's screen is the one that counts
+/// then, so what the user changes on the iMac is set here too, and the iMac follows it.
 @MainActor
 final class SenderBrightness {
     /// Whether the codes 144 and 145 count too, which some keyboards may send as ordinary keys. macOS then passes every typed
@@ -25,6 +25,9 @@ final class SenderBrightness {
     private let keys = BrightnessKeys(iMac: { VirtualDisplay.presentID }, withOrdinaryKeys: watchesOrdinaryKeys)
     private var news = SourceNews()
     private var setup = BrightnessSetup()
+    /// Nil until this Mac's screen was read, and if macOS doesn't tell its light. Both get the same level then.
+    private var scale: LightScale?
+    private var hasReadScale = false
     /// The connected one, if it takes `brightness` messages.
     private var iMac: Data?
     private var isDisplayOn = false
@@ -74,7 +77,7 @@ final class SenderBrightness {
         case .received(.state(let automatic, let following)):
             setup.received(automatic: automatic, following: following).forEach(send)
         case .received(.changed(let level)):
-            share { _ in level }
+            share { [scale] _ in scale?.macBookLevel(forIMac: level) ?? level }
         case .received(.hideSettings):
             setup.iMacShowsPicture()
         case .received:
@@ -167,13 +170,28 @@ final class SenderBrightness {
         onChange?()
     }
 
+    private func matching(_ level: Double) -> Double { scale?.iMacLevel(forMacBook: level) ?? level }
+
     private func read(_ level: Double?) {
+        if level == nil {
+            hasReadScale = false
+        } else if !hasReadScale {
+            hasReadScale = true
+            scale = PanelBrightness.nits().flatMap(LightScale.init)
+            if scale == nil { log("macOS doesn't tell how much light this Mac's screen gives, so the iMac gets the same level") }
+        }
         news.read(level: level, isLidClosed: BrightnessSource.isLidClosed ?? false, at: Self.now)
         sendNews()
     }
 
     private func sendNews() {
-        news.messages(at: Self.now).forEach(send)
+        for message in news.messages(at: Self.now) {
+            if case .source(let level, let byKey) = message {
+                send(.source(level: matching(level), byKey: byKey))
+            } else {
+                send(message)
+            }
+        }
         lookTimer?.invalidate()
         lookTimer = nil
         let now = Self.now
@@ -184,12 +202,16 @@ final class SenderBrightness {
     }
 
     /// Sets this Mac's own screen after the user changed the iMac's, but only while the iMac follows. `level` gets the present one.
-    private func share(_ level: (Double) -> Double) {
+    /// `isSet` gets the new one before the iMac hears of it, or nil.
+    private func share(_ level: (Double) -> Double, isSet: (Double?) -> Void = { _ in }) {
         guard news.isWatching, setup.following == .following, let display = PanelBrightness.builtInDisplay(),
-              let present = PanelBrightness.level(display) else { return }
-        guard PanelBrightness.setLevel(BrightnessPolicy.inRange(level(present)), display) else {
-            return log("macOS refused a level for this Mac's screen")
+              let present = PanelBrightness.level(display) else { return isSet(nil) }
+        let new = BrightnessPolicy.inRange(level(present))
+        guard PanelBrightness.setLevel(new, display) else {
+            log("macOS refused a level for this Mac's screen")
+            return isSet(nil)
         }
+        isSet(new)
         news.keyPressed(at: Self.now)
         source.look()
     }
@@ -199,8 +221,9 @@ final class SenderBrightness {
         case .step(let count, let fine):
             // The connection can have ended since the press.
             guard isDisplayOn || controlsIMac else { return }
-            send(.step(count: count, fine: fine))
-            share { BrightnessPolicy.stepped(by: count, isFine: fine, from: BrightnessPolicy.inRange($0)) }
+            share { BrightnessPolicy.stepped(by: count, isFine: fine, from: BrightnessPolicy.inRange($0)) } isSet: {
+                send(.step(count: count, fine: fine, level: $0.map(matching)))
+            }
         case .passFromMacBook where news.isWatching:
             news.keyPressed(at: Self.now)
             source.look()

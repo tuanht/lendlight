@@ -43,6 +43,17 @@ enum PanelBrightness {
         return set(id, on) == 0
     }
 
+    /// How much light the screen gives at evenly spaced levels, in nits. Nil on a Mac whose macOS doesn't say so.
+    static func nits() -> [Double]? {
+        let get = NSSelectorFromString("copyPropertyForKey:")
+        guard dlopen("/System/Library/PrivateFrameworks/CoreBrightness.framework/CoreBrightness", RTLD_LAZY) != nil,
+              let client = (NSClassFromString("BrightnessSystemClient") as? NSObject.Type)?.init(), client.responds(to: get),
+              let status = client.perform(get, with: "StatusInfo")?.takeRetainedValue() as? [String: Any],
+              let displays = status["CBDisplays"] as? [String: [String: Any]] else { return nil }
+        let builtIn = displays.values.first { ($0["Display"] as? [String: Any])?["DisplayServicesIsBuiltInDisplay"] as? Bool == true }
+        return (builtIn?["BrightnessControlCapabilities"] as? [String: Any])?["NitsToUserBrightnessTable"] as? [Double]
+    }
+
     // MARK: Changes
 
     private static let observers = OSAllocatedUnfairLock<[CGDirectDisplayID: @Sendable (Double) -> Void]>(initialState: [:])

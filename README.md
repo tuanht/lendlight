@@ -95,7 +95,7 @@ Move the iMac's own mouse quickly, or press Escape on its keyboard. A bar appear
 ## Brightness
 
 - **Keys:** with the pointer on the iMac, the brightness keys change the iMac. With the pointer on the MacBook, they change the MacBook. Shift and Option give quarter steps.
-- **Unify brightness:** a switch in Lendlight's window, off by default. While it is on, both screens have the same level, and the keys change both, wherever the pointer is. The MacBook's light sensor adapts both. While it is on, the iMac's automatic brightness is switched off, and put back afterwards. If that fails, Lendlight shows how to do it by hand. System Settings on the iMac can show an old value while it is open. Close and open it again to see the real one.
+- **Unify brightness:** a switch in Lendlight's window, off by default. While it is on, both screens give about the same light, and the keys change both, wherever the pointer is. The iMac's slider is usually lower than the MacBook's then, because the iMac is brighter at the same position. When the MacBook is at about 30% or less, the iMac stays at its lowest level. The MacBook's light sensor adapts both. While it is on, the iMac's automatic brightness is switched off, and put back afterwards. If that fails, Lendlight shows how to do it by hand. System Settings on the iMac can show an old value while it is open. Close and open it again to see the real one.
 - **MacBook:** both work. "Automatically adjust brightness" has to be on there, or neither screen adapts to the room. With the lid closed, the keys change only the iMac.
 - **Mac mini:** only the keys. It has no screen of its own.
 

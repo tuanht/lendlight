@@ -42,7 +42,7 @@ In the table, names without a folder are in `CableCore/Sources/CableCore`.
 | Capture | `CaptureOrder`, `FramePacer`; `Sender/ScreenCapture`, `StreamSender` |
 | Tiles, encoding, color | `TileGrid`, `TileCodec`, `NV12Tile`, `FramePacket`, `SentPicture`, `ColorPolicy`, `LinkEstimate`; `Sender/TileComparer` |
 | Drawing | `DrawSchedule`, `StreamSize`; `Receiver/ReceivedPicture`, `PictureStore`, `PictureView`, `PicturePainter`, `Picture.metal`, `PictureWindow` |
-| Brightness | `BrightnessPolicy`, `BrightnessKeeper`, `BrightnessNote`, `BrightnessOwner`; `Shared/PanelBrightness`; `Sender/SenderBrightness`, `BrightnessKeys`; `Receiver/BrightnessControl` |
+| Brightness | `BrightnessPolicy`, `BrightnessKeeper`, `LightScale`, `BrightnessNote`, `BrightnessOwner`; `Shared/PanelBrightness`; `Sender/SenderBrightness`, `BrightnessKeys`; `Receiver/BrightnessControl` |
 | Keyboard and trackpad | `SharingControl`, `InputControl`, `InputRouter`, `InputPlayback`, `InputEvent`; `Sender/SenderSharing`, `InputCapture`, `HangGuard`; `Receiver/InputPlayer`; `Shared/GestureEvent`, `LoopThread` |
 | Menu and windows | `IMacLink`, `MacOverview`; `Sender/SenderApp`, `SenderModel`, `SenderView`; `Receiver/ReceiverApp`, `ReceiverModel`, `ReceiverView`; `Shared/MainWindowController` |
 | Open at login | `LoginItem`, `LoginHandOver`; `Shared/LoginRow`; `Receiver/HandOver`, `dev.lendlight.receiver.agent.plist` |
@@ -101,6 +101,9 @@ Smaller sizes are sent as they are, and the iMac's GPU enlarges them.
 Each app may set only its own Mac's level. On the iMac, only `BrightnessControl` sets the level or switches automatic brightness.
 On the Mac, only `SenderBrightness` sets the level, and nothing switches automatic brightness. `scripts/check-brightness.sh` checks these rules.
 
+The iMac doesn't get the Mac's slider position but the level with the same light. `LightScale` works it out from the light that macOS lists for the MacBook's screen.
+It assumes an iMac 5K, whose light grows evenly up to 500 nits. Without the list, the iMac gets the same position.
+
 Before the iMac follows the Mac, its earlier level and automatic setting are written to disk as a `BrightnessNote`.
 They are given back when following ends. After a crash, the next start gives them back before a Mac is let in.
 The app starts again by itself only if **Open at login** is on. A lock file (`BrightnessLock`) stops two processes from changing the brightness.
@@ -147,6 +150,7 @@ Apple does not document these or promise to keep them. A macOS update can remove
 | --- | --- | --- |
 | `CGVirtualDisplay` classes | `Sender/VirtualDisplayAPI.h`, `VirtualDisplay.swift` | The virtual display. Nothing is shown without it |
 | `DisplayServices` framework | `Shared/PanelBrightness.swift` | Reading and setting brightness. A missing function turns that part off |
+| `CoreBrightness` framework, `BrightnessSystemClient` | `Shared/PanelBrightness.swift` | How much light the MacBook's screen gives. Without it, the iMac gets the same slider position |
 | `CGSSetConnectionProperty`, `CGSMainConnectionID` | `Sender/CaptureSystem.swift` | Hiding the pointer while another app is in front |
 | `SLEventCopyIOHIDEvent`, `IOHIDEventGet...` | `Shared/GestureEvent.swift` | Reading swipes |
 | Gesture event types and field numbers | `CableCore/.../GestureFields.swift`, `Shared/GestureEvent.swift` | Reading and creating gestures |

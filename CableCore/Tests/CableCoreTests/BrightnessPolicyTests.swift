@@ -198,6 +198,19 @@ final class BrightnessPolicyTests: XCTestCase {
         XCTAssertEqual(p.handle(.step(count: 1, fine: false, current: 0.0625)), [.ease(to: 0.125, over: 0.1), .show(0.125)])
     }
 
+    /// The Mac's step is another distance on the iMac, and at the lowest levels none at all.
+    func testAStepEndsWhereTheMacSaysWhileFollowing() {
+        var p = policy(automaticIsOn: false, after: .source(level: 0.328, byKey: false))
+        XCTAssertEqual(p.handle(.step(count: 1, fine: false, current: 0.328, level: 0.385)), [.ease(to: 0.385, over: 0.1), .show(0.385)])
+        XCTAssertEqual(p.handle(.step(count: -1, fine: false, current: 0.385, level: 0.01)), [.ease(to: 0.0625, over: 0.1), .show(0.0625)])
+        XCTAssertEqual(p.handle(.step(count: 1, fine: false, current: 0.0625)), [.ease(to: 0.125, over: 0.1), .show(0.125)])
+    }
+
+    func testAStepsLevelCountsOnlyWhileFollowing() {
+        var p = BrightnessPolicy(automaticIsOn: false)
+        XCTAssertEqual(p.handle(.step(count: 1, fine: false, current: 0.5, level: 0.1)), [.ease(to: 0.5625, over: 0.1), .show(0.5625)])
+    }
+
     /// During an ease, the present level is behind.
     func testStepWhileFollowingStartsFromTheTarget() {
         var p = policy(automaticIsOn: false, after: .source(level: 0.5, byKey: false))

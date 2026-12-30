@@ -13,12 +13,14 @@ public enum BrightnessMessage: Equatable, Sendable {
         case paused
     }
 
-    /// From the Mac: the level of its own screen, which must be from 0 to 1. `byKey` when a brightness key caused it.
+    /// From the Mac: the level that gives the iMac as much light as the Mac's own screen, from 0 to 1. `byKey` when a brightness
+    /// key caused it.
     case source(level: Double, byKey: Bool)
     /// From the Mac: there is no level to follow.
     case noSource
-    /// From the Mac: a brightness key for the iMac. `count` is 1 or -1.
-    case step(count: Int, fine: Bool)
+    /// From the Mac: a brightness key for the iMac. `count` is 1 or -1. `level` is where the step ends if the iMac follows,
+    /// because the Mac's own screen makes the step then.
+    case step(count: Int, fine: Bool, level: Double? = nil)
     /// From the iMac: its user set this level there while it follows. The Mac's own screen should get it too.
     case changed(level: Double)
     /// From the Mac: show the iMac's display settings.
@@ -50,7 +52,7 @@ public enum BrightnessMessage: Equatable, Sendable {
         let content = switch self {
         case .source(let level, let byKey): Content(kind: "source", level: level, byKey: byKey)
         case .noSource: Content(kind: "noSource")
-        case .step(let count, let fine): Content(kind: "step", count: count, fine: fine)
+        case .step(let count, let fine, let level): Content(kind: "step", level: level, count: count, fine: fine)
         case .changed(let level): Content(kind: "changed", level: level)
         case .showSettings: Content(kind: "showSettings")
         case .hideSettings: Content(kind: "hideSettings")
@@ -78,7 +80,8 @@ public enum BrightnessMessage: Equatable, Sendable {
             self = .noSource
         case "step":
             guard let count = content.count, count == 1 || count == -1, let fine = content.fine else { return nil }
-            self = .step(count: count, fine: fine)
+            if let level = content.level, !(0 ... 1).contains(level) { return nil }
+            self = .step(count: count, fine: fine, level: content.level)
         case "changed":
             guard let level = content.level, (0 ... 1).contains(level) else { return nil }
             self = .changed(level: level)

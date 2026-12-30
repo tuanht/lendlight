@@ -437,3 +437,11 @@ As of December 29, 2026, on the MacBook Pro. **Nothing has been tried on the Mac
 | Sizes in System Settings | All five are offered, and the MacBook's own size stayed | PASS |
 | Changing the size within 1 second, 20 times | Works by hand, not timed | OPEN |
 | Speed at other sizes | | OPEN |
+
+## Same light on both screens, December 30, 2026
+
+Tuan found the iMac too bright with **Unify brightness** on. Both sliders were at 0.5625, read with `corebrightnessdiag`.
+
+- **MacBook:** 164 nits, as macOS reports it. Its light rises slowly at first: 0.25 gives 18 nits, 0.5 gives 140 and 1 gives 500.
+- **iMac:** macOS reports no nits. Its linear brightness is the same number as its slider, so 0.5625 should be about 281 of 500 nits. This is worked out, not measured with a light meter.
+- **Same light:** the iMac's slider at about 0.33. Tuan tried 5 of 16 steps (0.3125) by hand beside the MacBook, and it looked right.

@@ -4,7 +4,7 @@ import Foundation
 /// A level is the position of macOS's own brightness slider, from 0 to 1.
 public struct BrightnessPolicy: Sendable {
     public enum Event: Equatable, Sendable {
-        /// The MacBook's level. `byKey` when a brightness key on the MacBook caused it.
+        /// The level that matches the MacBook's screen. `byKey` when a brightness key on the MacBook caused it.
         case source(level: Double, byKey: Bool)
         /// There is no level to follow: following is off, or the MacBook's lid is closed.
         case noSource
@@ -12,8 +12,8 @@ public struct BrightnessPolicy: Sendable {
         case automatic(isOn: Bool)
         /// `setAutomatic(false)` didn't work.
         case switchFailed
-        /// A brightness key for the iMac, whose present level is `current`.
-        case step(count: Int, fine: Bool, current: Double)
+        /// A brightness key for the iMac, whose present level is `current`. While following, it goes to `level` if there is one.
+        case step(count: Int, fine: Bool, current: Double, level: Double? = nil)
         /// The user changed the level on the iMac itself.
         case changedOnIMac(level: Double)
         /// The connection is over for good, not only interrupted.
@@ -91,8 +91,8 @@ public struct BrightnessPolicy: Sendable {
             phase = .failed
             owesAutomatic = false
             return forget() + [.askUser]
-        case .step(let count, let isFine, let current):
-            return step(by: count, isFine: isFine, from: current)
+        case .step(let count, let isFine, let current, let level):
+            return step(by: count, isFine: isFine, from: current, to: level)
         case .changedOnIMac(let level):
             guard phase == .following else { return phase == .idle ? forget() : [] }
             target = level
@@ -130,10 +130,12 @@ public struct BrightnessPolicy: Sendable {
         return .ease(to: target, over: time)
     }
 
-    private mutating func step(by count: Int, isFine: Bool, from current: Double) -> [Command] {
-        let level = Self.stepped(by: count, isFine: isFine, from: phase == .following ? target : current)
-        // The Mac moves its own screen by the same step, and its next `source` says so.
-        if phase == .following { target = level }
+    private mutating func step(by count: Int, isFine: Bool, from current: Double, to given: Double?) -> [Command] {
+        let isFollowing = phase == .following
+        let level = isFollowing ? given.map(Self.inRange) ?? Self.stepped(by: count, isFine: isFine, from: target)
+            : Self.stepped(by: count, isFine: isFine, from: current)
+        // The Mac moves its own screen too, and its next `source` says so.
+        if isFollowing { target = level }
         // After following, a chosen level stays.
         return (phase == .idle ? forget() : []) + [.ease(to: level, over: Self.keyTime), .show(level)]
     }
