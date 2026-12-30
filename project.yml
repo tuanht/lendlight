@@ -15,10 +15,10 @@ settings:
     # Otherwise a Debug build holds only one architecture.
     ONLY_ACTIVE_ARCH: NO
     # An app without changes keeps both numbers. The others get the version of the release, and Sparkle compares the builds.
-    LENDLIGHT_VERSION: "0.9.0"
-    LENDLIGHT_BUILD: "1"
-    DISPLAY_VERSION: "0.9.0"
-    DISPLAY_BUILD: "1"
+    LENDLIGHT_VERSION: "0.10.0"
+    LENDLIGHT_BUILD: "2"
+    DISPLAY_VERSION: "0.10.0"
+    DISPLAY_BUILD: "2"
     # The public half of the key that signs the updates. It isn't secret.
     UPDATE_KEY: "y/i+J5Wy5Q+joWzaA1emUoP7ghvpQ6SnAShPm+BgDJI="
 
