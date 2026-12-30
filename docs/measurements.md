@@ -401,6 +401,7 @@ macOS on the iMac says that the picture is shown. The iMac's screen then still t
 | Vsync off on the iMac | 28 ms | 32 ms |
 | Both | 20 and 21 ms | 25 and 28 ms |
 
+- **Decision, December 30, 2026: neither change is used.** Vsync stays on, because tearing would hurt the picture. The virtual display stays at 60 Hz.
 - **120 Hz works at this size on the M1 Pro.** macOS captured 117 frames a second, and delivers each about 7 ms before its display time instead of 15.
 - **Vsync off:** on a still screen, a draw is shown after a steady 4.9 ms, not after 4 to 20 ms. In full motion, 60 fps were shown.
   **Not checked: how visible the tearing is,** and the delay with a camera.
