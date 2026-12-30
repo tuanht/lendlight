@@ -20,6 +20,8 @@ final class MainWindowController: NSObject, NSWindowDelegate {
                           styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: true)
         super.init()
         window.title = title
+        // Apple advises against the app's name as a visible title. Mission Control, the Window menu and VoiceOver still use it.
+        window.titleVisibility = .hidden
         window.isReleasedWhenClosed = false
         window.delegate = self
         window.center()
