@@ -20,10 +20,14 @@ public struct Credentials: Sendable {
         self.store = store
     }
 
-    /// What the app saved in the login Keychain.
+    /// Neither of the two apps asked for its keys.
+    private struct NoKeys: Error {}
+
+    /// What the app saved. Only the two apps can call this.
     public static func saved() throws -> Credentials {
-        guard let keychain = Keychain(bundleIdentifier: Bundle.main.bundleIdentifier) else { throw NoKeychain() }
-        return try Credentials(name: computerName, store: keychain)
+        let app = Bundle.main.bundleIdentifier
+        guard let keychain = Keychain(bundleIdentifier: app), let folder = KeyFolder(bundleIdentifier: app) else { throw NoKeys() }
+        return try Credentials(name: computerName, store: MovingStore(from: keychain, to: folder))
     }
 
     /// For tests on one Mac. With `isTrusted`, both sides use keys that everybody can read here, and trust
@@ -55,7 +59,7 @@ public struct Credentials: Sendable {
 
     /// The user's answer whether this computer may use its keyboard and trackpad here. Does nothing for a stranger.
     /// It counts at once, and until the app ends. Call `saveTrusted` too, but only after the answer had its effect, because
-    /// the Keychain can take a while.
+    /// writing can take a while.
     public mutating func setMayControl(_ allowed: Bool, _ publicKey: Data) {
         trusted.setMayControl(allowed, publicKey)
     }

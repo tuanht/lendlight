@@ -9,9 +9,9 @@ enum MissingKeyAlert {
         let alert = NSAlert()
         alert.alertStyle = .critical
         alert.messageText = "\(app) can't open"
-        alert.informativeText = "macOS didn't let it read its key in your login keychain. With this key, \(here) proves to \(there) who "
-            + "it is.\n\nOpen Keychain Access and unlock the login keychain, then open \(app) again. If macOS asks whether "
-            + "\(app) may use the keychain, allow it."
+        alert.informativeText = "It couldn't read its key. With this key, \(here) proves to \(there) who it is.\n\nOpen \(app) again. If macOS "
+            + "asks whether \(app) may use the keychain, allow it: the key moves from there into a file, once. If macOS doesn't "
+            + "ask, check that you can open the folder \(Bundle.main.bundleIdentifier ?? "") in Library/Application Support."
         alert.addButton(withTitle: "Quit")
         // An app without a Dock icon doesn't come to the front by itself.
         NSApplication.shared.activate(ignoringOtherApps: true)

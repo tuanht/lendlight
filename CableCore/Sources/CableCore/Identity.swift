@@ -24,12 +24,6 @@ public struct Identity: Sendable {
         try key.signature(for: data)
     }
 
-    /// Keeps the key in the login Keychain. Only the two apps can call this.
-    public static func loadOrCreate(name: String) throws -> Identity {
-        guard let keychain = Keychain(bundleIdentifier: Bundle.main.bundleIdentifier) else { throw NoKeychain() }
-        return try loadOrCreate(name: name, in: keychain)
-    }
-
     /// Throws when a saved key can't be read, because a new one would make the other side ask again.
     public static func loadOrCreate(name: String, in store: SecretStore) throws -> Identity {
         if let saved = try store.read(account) {
@@ -44,10 +38,6 @@ public struct Identity: Sendable {
     public static func id(of publicKey: Data) -> String {
         SHA256.hash(data: publicKey).prefix(8).map { String(format: "%02x", $0) }.joined()
     }
-}
-
-public struct NoKeychain: Error {
-    public init() {}
 }
 
 /// The other side of a connection, once it proved that the key is its own.

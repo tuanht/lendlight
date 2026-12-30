@@ -89,12 +89,17 @@ final class IdentityTests: XCTestCase {
         XCTAssertNotEqual(untrusted.identity.publicKey, receiver.identity.publicKey)
     }
 
-    /// Tests have another bundle identifier, so they can't reach the login Keychain.
-    func testOnlyTheAppsReachTheKeychain() {
-        XCTAssertNil(Keychain(bundleIdentifier: Bundle.main.bundleIdentifier))
-        XCTAssertNil(Keychain(bundleIdentifier: nil))
-        XCTAssertNotNil(Keychain(bundleIdentifier: "dev.lendlight.sender"))
-        XCTAssertNotNil(Keychain(bundleIdentifier: "dev.lendlight.receiver"))
+    /// Tests have another bundle identifier, so they can't reach the keys of the apps.
+    func testOnlyTheAppsReachTheirKeys() {
+        for bundleIdentifier in [Bundle.main.bundleIdentifier, nil] {
+            XCTAssertNil(Keychain(bundleIdentifier: bundleIdentifier))
+            XCTAssertNil(KeyFolder(bundleIdentifier: bundleIdentifier))
+        }
+        for bundleIdentifier in ["dev.lendlight.sender", "dev.lendlight.receiver"] {
+            XCTAssertNotNil(Keychain(bundleIdentifier: bundleIdentifier))
+            XCTAssertNotNil(KeyFolder(bundleIdentifier: bundleIdentifier))
+        }
+        XCTAssertThrowsError(try Credentials.saved())
     }
 }
 

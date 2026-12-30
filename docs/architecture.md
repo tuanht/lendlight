@@ -120,7 +120,8 @@ only `PerformanceRows` observes.
 
 - The iMac announces itself with Bonjour (Apple's local network discovery) on direct cables only, never on Wi-Fi.
   A direct cable is one whose addresses are all link-local, meaning that no router handed them out. Wi-Fi is also excluded by type and name.
-- Both sides have a long-term key in the Keychain and prove it in a handshake. A new Mac is let in only after **Allow** on the iMac.
+- Both sides have a long-term key and prove it in a handshake. It is in a file that only the user can read, in `~/Library/Application Support/`.
+  The Keychain would ask for the password after every update, because the releases have no Team ID. Versions up to 0.9.0 used it, and `MovingStore` takes the key over once. A new Mac is let in only after **Allow** on the iMac.
 - Controlling the iMac's keyboard and trackpad needs a second approval.
 - **Only `input` messages are encrypted and authenticated** (ChaCha20-Poly1305, with fresh keys for each connection).
   The picture and all other messages after the handshake are neither. This is why the cable must go straight from one Mac to the other.
