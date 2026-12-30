@@ -378,6 +378,15 @@ The installed apps were started and ended by a script, and both screens were rea
 
 The MacBook's level never changed. Rounds with the iMac's automatic brightness off before connecting were not made.
 
+## Keeping the iMac unlocked
+
+December 30, 2026, version `9279dc8`, with **Keep this iMac unlocked while a Mac is connected** on, and the MacBook on its charger.
+
+- **Before:** the MacBook's screen went to sleep at 10:25, and the iMac locked in the same second.
+- **Now:** the MacBook's screen was off for 4 minutes (12:07:43 to 12:11:41). The iMac's screen never went to sleep, and the iMac didn't lock, although it locks after 1 minute.
+- **By eye:** Tuan saw the iMac go dark. A key on the iMac's own keyboard brought the brightness back. After the MacBook woke, the picture came back by itself, without the desktop in between.
+- **Not tried:** the iMac showing its own desktop meanwhile, pulling the cable while dark, and the MacBook on battery.
+
 ## Targets of the design
 
 As of December 29, 2026, on the MacBook Pro. **Nothing has been tried on the Mac mini.** The details are in the sections above.
