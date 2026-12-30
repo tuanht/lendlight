@@ -60,7 +60,7 @@ Both apps from Releases look for a new version on GitHub once a day, download it
 - **Update Now** in the app's window doesn't wait. The picture goes away for a moment and comes back.
 - After a week without a quiet moment, the menu offers the update as well.
 - To decide yourself, turn off **Update automatically** in each app's window, and click **Check for Updates…** there.
-- The iMac needs internet for its own updates. The two apps may have different versions meanwhile.
+- The iMac needs internet for its own updates. The two apps can have different versions, also in the same release.
 - If the window says that this copy can't update itself, move the app to a folder that you may change, such as Applications, and open it from there.
 - After an update, macOS doesn't open Lendlight Display again if it crashes, until your next login on the iMac. For about a minute after an update, macOS may also say that Lendlight Display was added to the login items.
 

@@ -118,17 +118,48 @@ Run `linktest serve` on the iMac and `linktest run --seconds 30` on the Mac. `sc
 
 ## Release
 
-1. In `project.yml`, set `MARKETING_VERSION` and raise `CURRENT_PROJECT_VERSION` by one. Sparkle compares only the second number. Commit.
-2. Run `scripts/release.sh`. It builds and signs both apps, checks them and puts two zips, two feeds (`appcast-….xml`) and `SHA256SUMS` into `build/release/out`. It publishes nothing.
+Only `scripts/release.sh` makes release builds. It needs the [two secrets](#the-two-secrets) in the login Keychain. It builds with the configuration Release and the flag `DISTRIBUTION`, which turns the updater on and the flags that skip an approval off. It signs with the certificate **Lendlight Releases** instead of Apple's. It stops if a signature, an entitlement, an architecture, a version or a feed isn't as it should be, or if a file contains the path of your home folder.
+
+`build/release/out` is emptied at the start, so move files that you still need out of it.
+
+### Make a release
+
+1. In `project.yml`, raise the build number of each app that has changed by one (`LENDLIGHT_BUILD`, `DISPLAY_BUILD`), and give it the version of the release (`LENDLIGHT_VERSION`, `DISPLAY_VERSION`). Sparkle compares only the build numbers. Leave both numbers of an app without changes. Commit.
+2. Run `scripts/release.sh`. It builds and signs the apps with a new build number, and takes the zip and the feed of the other one from the last release. It checks them and puts two zips, two feeds (`appcast-….xml`) and `SHA256SUMS` into `build/release/out`. It publishes nothing.
 3. Try the zips on both Macs, downloaded with a browser, so that macOS treats them as it does for others.
 4. Tag the commit and make the release:
 
    ```sh
    git tag vVERSION && git push origin vVERSION
-   gh release create vVERSION build/release/out/* --verify-tag --title "Lendlight VERSION" --generate-notes
+   gh release create vVERSION build/release/out/* --verify-tag --title "Lendlight VERSION" --generate-notes \
+       --notes "Lendlight VERSION, Lendlight Display VERSION"
    ```
 
-All files have to be in the release, because the apps look for the feeds in the latest one. A release that is marked as a pre-release reaches nobody.
+### Versions
+
+The two apps can have different versions. A release has one version, which is also its tag, and the apps that are new in it get that one. An app without changes keeps its version and its build number:
+
+| Release | New | Lendlight | Lendlight Display |
+|---|---|---|---|
+| 0.10.0 | Both | 0.10.0 (2) | 0.10.0 (2) |
+| 0.11.0 | Lendlight | 0.11.0 (3) | 0.10.0 (2) |
+| 0.12.0 | Lendlight Display | 0.11.0 (3) | 0.12.0 (3) |
+
+If the code of an app has changed but its build number hasn't, `release.sh` warns you and leaves the app as it is. 0.10.0 needs both apps, because 0.9.0 has no feeds to take over.
+
+### What is on the release page
+
+Every release has these five files, also when only one app is new, because the apps look for their feeds in the latest release. This is 0.11.0:
+
+| File | Content |
+|---|---|
+| `Lendlight-0.11.0.zip` | New |
+| `appcast-lendlight.xml` | New, names the zip of 0.11.0 |
+| `Lendlight-Display-0.10.0.zip` | The same file as in 0.10.0, so that both apps are on one page |
+| `appcast-lendlight-display.xml` | The same file as in 0.10.0, and still names the zip there |
+| `SHA256SUMS` | The hashes of both zips |
+
+Write the version of each app into the notes. Don't delete an old release, because a later feed can still name its zip. A release that is marked as a pre-release reaches nobody.
 
 **Every release must work with all earlier ones since 0.10.0,** because the two apps update at different times. A new `version` of the protocol needs its own plan.
 
