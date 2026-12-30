@@ -481,3 +481,15 @@ A small test app with its own bundle ID, Sparkle 2.11.2, the hardened runtime, t
 - `codesign` accepts the self-signed certificate without a trust setting, and no password was needed to sign.
 - On both Macs, `launchd` had started version 1, and Sparkle opened version 2 itself. `launchd` doesn't watch that copy.
 - **Not tested:** a restart or a new login after the update, a second update, and other versions of macOS.
+
+## Updates of the two apps, December 30, 2026
+
+Test releases with the certificate "Lendlight Releases", from a feed on each Mac itself (`scripts/release.sh --test-feed`). MacBook with macOS 27.0.1, iMac with macOS 15.8.3.
+
+- **Moving from an older build:** the keys went from the Keychain into files with mode 600, the Keychain items were gone, and the picture came back without a new question on the iMac. The folder is left out of Time Machine backups.
+- **A zip with one changed byte** was refused on both Macs. Both windows said "The update couldn't be installed.", and the old version kept running.
+- **With the picture on,** both had the update ready within a second of connecting, and hadn't installed it 80 seconds later.
+- **At a quiet moment:** the iMac installed it 62 seconds after the Mac was gone, and 60 seconds after a later goodbye. The MacBook waited while its window was open, and installed it by itself later. Both opened again without a window, and Tuan saw no question about permissions.
+- **When the MacBook's app quit,** the update was installed within 8 seconds, and the app stayed closed.
+- **launchd and the iMac's app:** after an update with the same certificate, launchd refused to start the new build (`EX_CONFIG`, "needs LWCR update"), and didn't recover in several minutes. Registering again works only once launchd has tried again after 10 seconds. Taking the registration back every 5 seconds failed 8 times in a row. With 25 seconds in between, the second registration worked, 36 seconds after the update.
+- **Not tested:** **Update Now** with the picture on, turning off **Open at login** while an update waits, the menu line after 7 days, a login on the iMac after an update, and the real feed on GitHub.

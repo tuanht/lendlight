@@ -27,6 +27,8 @@ This is early software. Its author uses it on one pair of Macs: a MacBook Pro (M
 
 Download both apps from [Releases](https://github.com/tuanht/lendlight/releases). The notes there say how to open them, because macOS blocks them at first.
 
+From version 0.10.0 on, both apps update themselves, see [Updates](#updates). To move there from 0.9.0, install both by hand once. macOS then asks for the permissions again, and perhaps one last time for the password of your login keychain. Allow it, so that the two Macs stay connected to each other.
+
 Or build both apps yourself on the sending Mac. [Development](docs/development.md) has more on building.
 
 1. On the iMac, turn on **Remote Login** in **System Settings > General > Sharing**.
@@ -48,7 +50,21 @@ Or build both apps yourself on the sending Mac. [Development](docs/development.m
 
 Keep signing with the same certificate. Otherwise macOS asks for the permissions again.
 
-To update, quit both apps and run the same steps. Update the iMac first.
+To update your own build, quit both apps and run the same steps. Update the iMac first. An own build never updates itself.
+
+## Updates
+
+Both apps from Releases look for a new version on GitHub once a day, download it and install it at a quiet moment. The permissions stay.
+
+- **A quiet moment** is a minute without a picture, without control of the iMac and with the app's window closed. The iMac's app also waits while it keeps the iMac unlocked for a connected Mac. Quitting the app installs the update too.
+- **Update Now** in the app's window doesn't wait. The picture goes away for a moment and comes back.
+- After a week without a quiet moment, the menu offers the update as well.
+- To decide yourself, turn off **Update automatically** in each app's window, and click **Check for Updates…** there.
+- The iMac needs internet for its own updates. The two apps may have different versions meanwhile.
+- If the window says that this copy can't update itself, move the app to a folder that you may change, such as Applications, and open it from there.
+- After an update, macOS doesn't open Lendlight Display again if it crashes, until your next login on the iMac. For about a minute after an update, macOS may also say that Lendlight Display was added to the login items.
+
+An update has to be signed with the author's key, or it isn't installed. GitHub sees your IP address, as with any download. Nothing else is sent.
 
 ## First connection
 

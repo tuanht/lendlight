@@ -12,6 +12,7 @@ Copy `.env.example` to `.env` and fill it in. Git ignores the file. Never commit
 |---|---|
 | `DEVELOPMENT_TEAM` | Your Apple Development team ID |
 | `IMAC_HOST` | `user@host` of the iMac, which needs **Remote Login** turned on |
+| `SIGNING_IDENTITY` | Optional: the name of a certificate in your Keychain that signs in place of Apple's |
 
 `project.yml` describes the Xcode project. `Lendlight.xcodeproj` is generated from it and not in Git. Run `scripts/generate.sh` after a fresh clone and whenever a source file is added, moved or removed.
 
@@ -37,6 +38,12 @@ xcodebuild -scheme Sender -configuration Release -destination 'generic/platform=
 
 ```sh
 ditto build/Build/Products/Release/Lendlight.app /Applications/Lendlight.app
+```
+
+With `SIGNING_IDENTITY`, sign the build before that. `scripts/deploy-receiver.sh` does it by itself for the iMac:
+
+```sh
+scripts/sign.sh build/Build/Products/Release/Lendlight.app "Lendlight Releases"
 ```
 
 ## Install on the iMac
@@ -100,8 +107,8 @@ Run `linktest serve` on the iMac and `linktest run --seconds 30` on the Mac. `sc
 
 ## Release
 
-1. Set `MARKETING_VERSION` in `project.yml`, and commit.
-2. Run `scripts/release.sh`. It builds both apps, checks them and puts two zips and `SHA256SUMS` into `build/release/out`. It publishes nothing.
+1. In `project.yml`, set `MARKETING_VERSION` and raise `CURRENT_PROJECT_VERSION` by one. Sparkle compares only the second number. Commit.
+2. Run `scripts/release.sh`. It builds and signs both apps, checks them and puts two zips, two feeds (`appcast-….xml`) and `SHA256SUMS` into `build/release/out`. It publishes nothing.
 3. Try the zips on both Macs, downloaded with a browser, so that macOS treats them as it does for others.
 4. Tag the commit and make the release:
 
@@ -110,13 +117,38 @@ Run `linktest serve` on the iMac and `linktest run --seconds 30` on the Mac. `sc
    gh release create vVERSION build/release/out/* --verify-tag --title "Lendlight VERSION" --generate-notes
    ```
 
-Releases are signed ad hoc, which means without a certificate. They don't contain the team ID. But macOS blocks them until the user allows them, and takes each version for a new app. So permissions and access to the Keychain are asked for again. A **Developer ID** certificate and Apple's notarization would end both.
+All files have to be in the release, because the apps look for the feeds in the latest one. A release that is marked as a pre-release reaches nobody.
 
-An ad-hoc build and one with your own certificate have the same bundle ID, so macOS mixes up their permissions. Don't switch between them on a Mac that you use every day.
+**Every release must work with all earlier ones since 0.10.0,** because the two apps update at different times. A new `version` of the protocol needs its own plan.
+
+### The two secrets
+
+| Secret | Where | If it is lost |
+|---|---|---|
+| Certificate **Lendlight Releases**, self-signed, valid until December 2046 | Login Keychain of the Mac that builds releases | Everybody has to grant the permissions again |
+| Sparkle's EdDSA key, account `lendlight` | The same Keychain | Updates still install if the certificate is the same |
+
+If both are lost, everybody has to install by hand again. So both need a backup in a password manager. Never put them into Git, `.env` or CI. Leave `SURequireSignedFeed` and `SUVerifyUpdateBeforeExtraction` off, because with them, a lost EdDSA key couldn't be replaced any more.
+
+A self-signed certificate has no Team ID. So macOS blocks a downloaded app until the user allows it, and an app would lose its items in the Keychain with each update. That is why the keys of the two Macs are in files. A **Developer ID** certificate and Apple's notarization would end both.
+
+### Try an update
+
+`scripts/release.sh --test-feed http://localhost:8765 1` builds a release that looks for updates on the same Mac, and puts it into `build/release/test/1`. Install that one, then build number 2 and serve its folder:
+
+```sh
+python3 -m http.server 8765 --bind localhost --directory build/release/test/2
+```
+
+Never publish a test release.
+
+### Signatures and permissions
+
+A build with another certificate than the one before has the same bundle ID, so macOS mixes up their permissions. Don't switch between them on a Mac that you use every day. With `SIGNING_IDENTITY="Lendlight Releases"`, own builds and releases have the same one.
 
 ## Rules of the code
 
-- **Frameworks:** only Apple's in the apps. XcodeGen is a build tool.
+- **Frameworks:** only Apple's in the apps, except Sparkle, which only `Shared/Updater.swift` uses. XcodeGen is a build tool.
 - **Decisions** go into CableCore with a test. The apps report events and carry out commands.
 - **Brightness:** `Shared/PanelBrightness.swift` alone loads the private functions. Never set a level that is written in the code. The one exception is `BrightnessKeeper.darkest`, while the Mac's screen sleeps. Save the iMac's level and automatic setting before changing them, and always give them back.
 - **Input:** catch and play it only in the files that `scripts/check-input.sh` names. Never log a key. Control works only while the picture is off.

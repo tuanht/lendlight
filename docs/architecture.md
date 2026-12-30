@@ -47,6 +47,7 @@ In the table, names without a folder are in `CableCore/Sources/CableCore`.
 | Keyboard and trackpad | `SharingControl`, `InputControl`, `InputRouter`, `InputPlayback`, `InputEvent`; `Sender/SenderSharing`, `InputCapture`, `HangGuard`; `Receiver/InputPlayer`; `Shared/GestureEvent`, `LoopThread` |
 | Menu and windows | `IMacLink`, `MacOverview`; `Sender/SenderApp`, `SenderModel`, `SenderView`; `Receiver/ReceiverApp`, `ReceiverModel`, `ReceiverView`; `Shared/MainWindowController` |
 | Open at login | `LoginItem`, `LoginHandOver`; `Shared/LoginRow`; `Receiver/HandOver`, `dev.lendlight.receiver.agent.plist` |
+| Updates of the releases | `UpdatePolicy`; `Shared/Updater`, `UpdateRows`; `scripts/release.sh`, `sign.sh` |
 | Test modes | `Sender/main`, `TestModes`, `InputTest`, `GestureTest`, `BrightnessTest`; `Receiver/main`, `InputTest`, `BrightnessTest` |
 
 A `--` flag such as `--loopback` (both apps on one Mac) or `--input-test` starts a test instead of the normal app.
@@ -60,6 +61,7 @@ The apps report **events** to them and carry out the **commands** that come back
 - `BrightnessPolicy` decides what the iMac's brightness does. `BrightnessKeeper` carries that out through a small `BrightnessPanel` protocol.
 - `InputControl` decides what the Mac does while it controls the iMac. `InputCapture` feeds it, and `InputPlayback` is its partner on the iMac.
 - `DrawSchedule` decides when the iMac draws a frame. `PictureView` asks it.
+- `UpdatePolicy` decides when a downloaded update may replace the app. `Updater` feeds it, and is the only file that uses Sparkle.
 - `SpeedTest` decides how the Mac measures the cable. `SenderChannel` feeds it, and `SpeedTestAnswer` is its partner on the iMac.
 
 Put a new decision in CableCore with a test, and keep the calls to macOS in the apps.
@@ -125,6 +127,15 @@ only `PerformanceRows` observes.
 - Controlling the iMac's keyboard and trackpad needs a second approval.
 - **Only `input` messages are encrypted and authenticated** (ChaCha20-Poly1305, with fresh keys for each connection).
   The picture and all other messages after the handshake are neither. This is why the cable must go straight from one Mac to the other.
+
+## Updates
+
+- [Sparkle](https://sparkle-project.org) downloads, checks and installs. It is the only framework that isn't Apple's. `Updater` creates it only with the flag `DISTRIBUTION`, which `scripts/release.sh` sets. Any other build asks nobody.
+- Each app reads its own feed from the latest GitHub release. The feed isn't signed, but each zip is, with an EdDSA key whose public half is in the app.
+- Sparkle hands over a block that installs the update. `Updater` keeps it, asks once a second whether the app is busy, and calls it after 60 quiet seconds. Sparkle also installs when the app quits.
+- The releases have a self-signed certificate, so that macOS keeps the permissions. Without a Team ID, the hardened runtime needs the entitlement `com.apple.security.cs.disable-library-validation` to load Sparkle.
+- launchd remembers the exact build of the iMac's app, because it has no Team ID, and refuses to start another one (`EX_CONFIG`, "needs LWCR update"). So the app registers **Open at login** again when its build has changed (`LoginItem.renew`). That takes about 40 seconds, because launchd notices the new build only when it tries again. The copy that launchd starts writes down its build, and that is the proof.
+- While an update waits, turning off **Open at login** on the iMac installs it first. Otherwise Sparkle would replace the app under the copy that takes over.
 
 ## Brightness
 
