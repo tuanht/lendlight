@@ -20,6 +20,9 @@ public protocol BrightnessPanel: AnyObject {
 public final class BrightnessKeeper {
     private static let frame: TimeInterval = 1.0 / 60
     private static let restoreTime: TimeInterval = 0.5
+    private static let dimTime: TimeInterval = 1
+    /// As dark as macOS allows. The only level that the app chooses, and only while the Mac's screen sleeps.
+    private static let darkest = 0.0
     /// How long a switch may take, and how often the settings are read.
     private static let second: TimeInterval = 1
     /// More than this was the user, not rounding.
@@ -79,6 +82,15 @@ public final class BrightnessKeeper {
     private var nextPoll: TimeInterval = 0
     private var reported: BrightnessMessage?
 
+    private struct Dim {
+        /// The level before.
+        let level: Double
+        /// `note` holds what was before only because of this.
+        let hasOwnNote: Bool
+    }
+    /// The Mac's screen sleeps, so this one is as dark as possible. What the Mac asks for waits.
+    private var dim: Dim?
+
     /// `note` is what the last run left on disk. `write` has to have it on disk when it returns.
     public init(panel: BrightnessPanel, note: BrightnessNote, write: @escaping (BrightnessNote) -> Void) {
         self.panel = panel
@@ -128,12 +140,49 @@ public final class BrightnessKeeper {
     public func end(at now: TimeInterval) {
         waiting = []
         waitingEase = nil
+        let dim = dim
+        self.dim = nil
         handle(.disconnected, at: now)
+        if dim?.hasOwnNote == true { restore(at: now) }
         policy = nil
+    }
+
+    /// Makes the screen as dark as possible while a Mac is connected, or brings back the level from before. Call it again about
+    /// once a second, because it does nothing while something else is under way.
+    public func setDim(_ on: Bool, at now: TimeInterval) {
+        on ? startDim(at: now) : endDim(at: now)
+        report()
+    }
+
+    private func startDim(at now: TimeInterval) {
+        guard dim == nil, policy != nil, canSet, !isGivingBack, !note.owesAutomatic, offCheck == nil,
+              let level = restingLevel else { return }
+        let hasOwnNote = note.saved == nil
+        if hasOwnNote { save() }
+        dim = Dim(level: level, hasOwnNote: hasOwnNote)
+        // It would brighten the screen again.
+        if panel.isAutomatic != false { _ = panel.setAutomatic(false) }
+        expectedAutomatic = false
+        startEase(to: Self.darkest, over: Self.dimTime, at: now)
+    }
+
+    private func endDim(at now: TimeInterval) {
+        guard let dim else { return }
+        self.dim = nil
+        nextPoll = now
+        if dim.hasOwnNote {
+            restore(at: now)
+        } else if canSet {
+            startEase(to: dim.level, over: Self.restoreTime, at: now)
+        } else {
+            ease = nil
+            waitingEase = (dim.level, Self.restoreTime)
+        }
     }
 
     /// Takes `source`, `noSource` and `step`. The others aren't about the level.
     public func receive(_ message: BrightnessMessage, at now: TimeInterval) {
+        if dim != nil { return waitForLight(message) }
         switch message {
         case .source(let level, let byKey):
             dropWaitingSource()
@@ -158,6 +207,17 @@ public final class BrightnessKeeper {
         }
     }
 
+    private func waitForLight(_ message: BrightnessMessage) {
+        switch message {
+        case .source, .noSource:
+            dropWaitingSource()
+            waiting.append(message)
+        case .step:
+            if waiting.count < Self.mostWaiting { waiting.append(message) }
+        case .changed, .showSettings, .hideSettings, .state: break
+        }
+    }
+
     private func dropWaitingSource() {
         waiting.removeAll { if case .source = $0 { true } else { false } }
     }
@@ -166,6 +226,7 @@ public final class BrightnessKeeper {
     /// of them stays on disk for the next start.
     public func giveBackNow(pause: () -> Void) {
         policy = nil
+        dim = nil
         offCheck = nil
         onCheck = nil
         if note.saved == nil, let ease { set(ease.target) }
@@ -250,6 +311,13 @@ public final class BrightnessKeeper {
         if !isRestoring, !tryLevelAgain(at: now) { giveAutomaticBack(at: now) }
         // The policy can answer with `save`.
         guard canSet else { return }
+        guard dim == nil else {
+            // It slept meanwhile, or macOS set another level.
+            if ease == nil, !wasLastLevelRefused, let level = awakeLevel, !Self.isNear(level, Self.darkest) {
+                startEase(to: Self.darkest, over: Self.dimTime, at: now)
+            }
+            return
+        }
         if !isAppsDoing, offCheck == nil, !isRestoring, let isOn = automaticReading, isOn != expectedAutomatic {
             expectedAutomatic = isOn
             // macOS decides about the level then.
@@ -297,7 +365,7 @@ public final class BrightnessKeeper {
     }
 
     private func report() {
-        guard policy != nil, state != reported else { return }
+        guard policy != nil, dim == nil, state != reported else { return }
         reported = state
         onState?(state)
     }

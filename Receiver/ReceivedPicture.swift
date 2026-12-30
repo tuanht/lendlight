@@ -36,7 +36,7 @@ final class ReceivedPicture: @unchecked Sendable {
     func change(to mode: ModeMessage) throws {
         switch mode {
         case .display, .idle, .input:
-            drop()
+            drop(staysInPlace: mode == .display)
             visibility.macUses(isOn: mode == .display)
         // Only the iMac sends these.
         case .showDisplay, .hideDisplay, .state:
@@ -55,11 +55,18 @@ final class ReceivedPicture: @unchecked Sendable {
         visibility.userShows()
     }
 
-    /// Takes the picture off the screen and forgets it. The next frame has to be a keyframe again.
-    func drop() {
+    /// Shows black in place of the picture, which keeps its space until `drop`.
+    func blacken() {
+        guard let picture else { return }
+        DispatchQueue.main.async { PictureStage.shared.blacken(picture) }
+    }
+
+    /// Takes the picture off the screen and forgets it. The next frame has to be a keyframe again. With `staysInPlace`, black
+    /// waits a moment for the next picture.
+    func drop(staysInPlace: Bool = false) {
         if let picture {
             picture.finish()
-            DispatchQueue.main.async { PictureStage.shared.remove(picture) }
+            DispatchQueue.main.async { PictureStage.shared.remove(picture, staysInPlace: staysInPlace) }
         }
         picture = nil
         order = FrameOrder(panel: PictureView.panel)

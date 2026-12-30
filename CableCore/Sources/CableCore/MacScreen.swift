@@ -56,9 +56,9 @@ public struct MacScreen: Sendable {
         }
     }
 
-    /// While the user has disconnected the display, the iMac belongs to its own user, so it hears nothing of this screen.
+    /// While the user has disconnected the display, the iMac belongs to its own user, so it hears only whether this screen sleeps.
     public var status: ScreenStatus {
-        if isPaused { return .active }
+        if isPaused { return isAsleep ? .asleep : .active }
         if picture != .on { return .noPicture }
         if isAsleep { return .asleep }
         return isLocked ? .locked : .active

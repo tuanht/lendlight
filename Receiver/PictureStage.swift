@@ -8,6 +8,8 @@ final class PictureStage {
     static let shared = PictureStage()
 
     private static let tickInterval: TimeInterval = 0.5
+    /// How long black waits for the next picture.
+    private static let blackTime: TimeInterval = 5
 
     /// The picture's window is gone, and no other picture waits. The app with a main window needs its own rule.
     var onEnd: () -> Void = { NSApp.setActivationPolicy(.accessory) }
@@ -23,6 +25,8 @@ final class PictureStage {
     private var isSmall = false
     /// The user looks at the iMac's desktop for a moment, and the picture comes back.
     private var isAside = false
+    /// Black is in place of the picture.
+    private var isBlack = false
     private var whenAway: (() -> Void)?
     private var order = FullScreenOrder()
     /// Stays after closing, because macOS still reports the end of full screen to it.
@@ -35,6 +39,7 @@ final class PictureStage {
     /// `onLeave` is called when the user wants the iMac's own desktop back.
     func show(_ picture: PictureView, _ size: PixelSize, of macName: String, isSmall: Bool, onLeave: @escaping () -> Void) {
         self.picture = picture
+        isBlack = false
         self.size = size
         self.macName = macName
         self.onLeave = onLeave
@@ -53,13 +58,31 @@ final class PictureStage {
         window?.show(picture, size, of: macName)
     }
 
-    /// Ends it, unless another picture took its place.
-    func remove(_ picture: PictureView) {
+    /// Shows black until the picture is removed.
+    func blacken(_ picture: PictureView) {
+        guard picture === self.picture else { return }
+        isBlack = true
+        window?.removePicture()
+        NSCursor.setHiddenUntilMouseMoves(true)
+    }
+
+    /// Ends it, unless another picture took its place. With `staysInPlace`, black stays a moment for the next one, so that the
+    /// desktop doesn't show in between.
+    func remove(_ picture: PictureView, staysInPlace: Bool = false) {
         guard picture === self.picture else { return }
         self.picture = nil
-        onLeave = {}
         // Nobody should see an old picture until the window is gone.
         window?.removePicture()
+        guard staysInPlace, isBlack, isInUse else { return leave() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.blackTime) { [weak self] in
+            guard let self, self.isBlack, self.picture == nil else { return }
+            self.leave()
+        }
+    }
+
+    private func leave() {
+        isBlack = false
+        onLeave = {}
         isInUse ? handle(.hide) : window?.close()
     }
 
@@ -129,7 +152,7 @@ final class PictureStage {
             self.handle(event)
         }
         window.isAsking = isAsking
-        if let picture { window.show(picture, size, of: macName) }
+        if let picture, !isBlack { window.show(picture, size, of: macName) }
         self.window = window
         return window
     }

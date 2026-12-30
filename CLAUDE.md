@@ -20,6 +20,6 @@ Use the scheme `Receiver` for the iMac's app.
 - Commit on `master`. Ask before pushing.
 - Ask before installing, closing or restarting an app on either Mac, and before anything that needs a password or a click.
 - Apple frameworks only. New decisions go into CableCore with a test.
-- Never log keys. Never set a brightness level that is written in the code.
+- Never log keys. Never set a brightness level that is written in the code, except `BrightnessKeeper.darkest`.
 - Update `docs/PROTOCOL.md` when the wire format changes, and `docs/measurements.md` with results from the real Macs.
 - Never print or commit `.env`.

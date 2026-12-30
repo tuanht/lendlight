@@ -7,6 +7,9 @@ final class ReceiverModel: ObservableObject {
     @Published private(set) var overview = IMacOverview()
     @Published private(set) var opensAtLogin = false
     @Published private(set) var loginNeedsApproval = false
+    @Published private(set) var keepsUnlocked = UserDefaults.standard.bool(forKey: ReceiverModel.unlockedKey)
+
+    private static let unlockedKey = "keepsUnlocked"
 
     /// One for each approved Mac.
     var macs: [MacLink] { overview.macs }
@@ -32,7 +35,15 @@ final class ReceiverModel: ObservableObject {
             // Not a task for each, because they have to arrive in order.
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.update(status) } }
         }
+        receiver.keepUnlocked(keepsUnlocked)
         receiver.start()
+    }
+
+    /// While a Mac is connected, this iMac doesn't lock by itself.
+    func keepUnlocked(_ on: Bool) {
+        keepsUnlocked = on
+        UserDefaults.standard.set(on, forKey: Self.unlockedKey)
+        receiver.keepUnlocked(on)
     }
 
     /// The Mac knows, and the name is off the network, within about 0.3 seconds.

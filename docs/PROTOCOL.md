@@ -397,7 +397,9 @@ After the 4 bytes, a JSON object in UTF-8 with one key, `screen`. Readers ignore
 
 - All of it holds only between `display` and `idle`, except for `noPicture`. While the receiver shows its own desktop, its screen
   belongs to its own user.
-- After its user disconnected the display, the sender reports `active`, whatever its screen does.
+- After its user disconnected the display, the sender reports only `active` and `asleep`. Older senders report only `active`.
+- The receiver's user can choose that it stays unlocked while a sender is connected. Then `active` and `locked` keep its screen
+  awake in every mode. At `asleep`, it stays on, black in place of the picture and as dark as possible.
 - At `asleep`, the connection and the mode stay. The receiver drops the picture 1 second later. After waking, the sender sends `active` or `locked`, then `display` again, and
   the picture starts with a keyframe.
 - Only a change from `active` or `locked` to `asleep` sends the receiver's screen to sleep. A connection that starts with

@@ -130,12 +130,12 @@ final class MacScreenTests: XCTestCase {
         XCTAssertEqual(screen.status, .asleep)
     }
 
-    func testNothingIsToldWhileTheUserDisconnectedTheDisplay() {
+    func testOnlySleepIsToldWhileTheUserDisconnectedTheDisplay() {
         for picture in [IMacLink.Picture.on, .failed, .notAllowed] {
             var screen = screen(after: (.connection(isOpen: true, isPaused: true, picture: picture), 1))
             for event in [Event.locked(for: 600), .slept, .woke, .unlocked] {
                 screen.handle(event, at: 2)
-                XCTAssertEqual(screen.status, .active)
+                XCTAssertEqual(screen.status, event == .slept ? .asleep : .active)
             }
         }
     }

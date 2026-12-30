@@ -164,7 +164,7 @@ A brightness key press with the pointer on the iMac moves both screens by the sa
 
 - **The iMac’s automatic setting:** the app changes it only while the iMac follows the MacBook. With following off, or with the mini, it never touches it.
 - **The MacBook’s level:** the app sets it only while the iMac follows, and only after you changed the iMac. It never touches the MacBook’s automatic setting.
-- **No fixed level:** the apps never send a level that you or macOS didn’t choose. TargetBridge starts at 100% and sends that on each connection, so the iMac jumps to full brightness. That was read in TargetBridge’s source code. DisplayBridge, which Tuan uses, isn’t open source, so whether it does the same is unknown.
+- **No fixed level:** the apps never send a level that you or macOS didn’t choose, except [while the Mac’s screen sleeps](2026-12-30-keep-unlocked-design.md). TargetBridge starts at 100% and sends that on each connection, so the iMac jumps to full brightness. That was read in TargetBridge’s source code. DisplayBridge, which Tuan uses, isn’t open source, so whether it does the same is unknown.
 - **Same level, same look:** Apple rates the iMac and every M1 MacBook Pro at 500 nits, so both use the same slider position. If they don’t look alike, you can’t correct it while they are unified.
 - **Never black:** Lendlight keeps the iMac at least one step above its lowest level, and never sets the MacBook lower than that.
 - **On the MacBook:** “Automatically adjust brightness” has to be on there, or there are no automatic changes to follow.

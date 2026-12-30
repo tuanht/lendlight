@@ -84,6 +84,12 @@ final class BrightnessControl {
         update()
     }
 
+    /// While the Mac's screen sleeps. Call it again about once a second.
+    func setDim(_ on: Bool) {
+        keeper.setDim(on, at: Self.now)
+        update()
+    }
+
     /// The Mac is gone for good.
     func end() {
         keeper.end(at: Self.now)

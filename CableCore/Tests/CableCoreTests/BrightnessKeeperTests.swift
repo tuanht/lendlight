@@ -126,6 +126,111 @@ final class BrightnessKeeperTests: XCTestCase {
 
     private func source(_ level: Double) -> BrightnessMessage { .source(level: level, byKey: false) }
 
+    // MARK: While the Mac's screen sleeps
+
+    func testDimsAndBringsBackLevelAndAutomatic() {
+        for isAutomatic in [true, false] {
+            let keeper = keeper(isAutomatic: isAutomatic)
+            begin(keeper)
+            keeper.setDim(true, at: now)
+            XCTAssertEqual(panel.calls.first, .note(.init(saved: .init(level: 0.5, isAutomatic: isAutomatic))))
+            run(keeper, for: 3)
+            XCTAssertEqual(panel.level, 0)
+            XCTAssertEqual(panel.isAutomatic, false)
+            keeper.setDim(true, at: now)
+            keeper.setDim(false, at: now)
+            run(keeper, for: 3)
+            XCTAssertEqual(panel.level, 0.5)
+            XCTAssertEqual(panel.isAutomatic, isAutomatic)
+            XCTAssertEqual(disk, .init())
+            XCTAssertEqual(told, [])
+        }
+    }
+
+    func testDimWhileFollowingComesBackToTheFollowedLevel() {
+        let keeper = keeper(isAutomatic: true)
+        begin(keeper)
+        keeper.receive(source(0.8), at: now)
+        run(keeper, for: 3)
+        let saved = disk
+        keeper.setDim(true, at: now)
+        run(keeper, for: 3)
+        XCTAssertEqual(panel.level, 0)
+        XCTAssertEqual(disk, saved)
+        keeper.setDim(false, at: now)
+        run(keeper, for: 3)
+        XCTAssertEqual(panel.level, 0.8)
+        XCTAssertEqual(told, [])
+        XCTAssertEqual(states.last, .state(automatic: .off, following: .following))
+        keeper.end(at: now)
+        run(keeper, for: 3)
+        XCTAssertEqual(panel.level, 0.5)
+        XCTAssertEqual(panel.isAutomatic, true)
+    }
+
+    func testALevelFromTheMacWaitsForTheLight() {
+        let keeper = keeper(isAutomatic: true)
+        begin(keeper)
+        keeper.receive(source(0.8), at: now)
+        run(keeper, for: 3)
+        keeper.setDim(true, at: now)
+        run(keeper, for: 2)
+        keeper.receive(source(0.6), at: now)
+        run(keeper, for: 2)
+        XCTAssertEqual(panel.level, 0)
+        keeper.setDim(false, at: now)
+        run(keeper, for: 3)
+        XCTAssertEqual(panel.level, 0.6)
+    }
+
+    /// Disconnected, quit, or crashed and started again.
+    func testEveryEndOfDimmingBringsBackBoth() {
+        for follows in [false, true] {
+            for end in ["disconnect", "quit", "crash"] {
+                var keeper = keeper(isAutomatic: true)
+                begin(keeper)
+                if follows { keeper.receive(source(0.8), at: now) }
+                run(keeper, for: 3)
+                keeper.setDim(true, at: now)
+                run(keeper, for: 3)
+                XCTAssertEqual(panel.level, 0)
+                switch end {
+                case "disconnect": keeper.end(at: now)
+                case "quit": keeper.giveBackNow {}
+                default:
+                    keeper = restarted(with: disk)
+                    keeper.start(at: now)
+                }
+                run(keeper, for: 3)
+                XCTAssertEqual(panel.level, 0.5, "\(end), follows: \(follows)")
+                XCTAssertEqual(panel.isAutomatic, true, "\(end), follows: \(follows)")
+                XCTAssertEqual(disk, .init(), "\(end), follows: \(follows)")
+            }
+        }
+    }
+
+    /// As when the connection ends while dim.
+    func testEndingDimOnASleepingScreenWaitsForIt() {
+        for follows in [false, true] {
+            let keeper = keeper(isAutomatic: true)
+            begin(keeper)
+            if follows { keeper.receive(source(0.8), at: now) }
+            run(keeper, for: 3)
+            keeper.setDim(true, at: now)
+            run(keeper, for: 3)
+            panel.isAsleep = true
+            keeper.setDim(false, at: now)
+            run(keeper, for: 8)
+            keeper.end(at: now)
+            run(keeper, for: 60)
+            panel.isAsleep = false
+            run(keeper, for: 5)
+            XCTAssertEqual(panel.level, 0.5, "follows: \(follows)")
+            XCTAssertEqual(panel.isAutomatic, true, "follows: \(follows)")
+            XCTAssertEqual(disk, .init(), "follows: \(follows)")
+        }
+    }
+
     // MARK: Following
 
     func testNothingHappensWithoutAMac() {

@@ -3,6 +3,9 @@ import SwiftUI
 
 /// The content of the main window.
 struct ReceiverView: View {
+    private static let unlockedTitle = "Keep this iMac unlocked while a Mac is connected"
+    private static let unlockedLine = "Anyone here can then use it, also while the Mac is locked."
+
     @ObservedObject var model: ReceiverModel
 
     var body: some View {
@@ -21,6 +24,7 @@ struct ReceiverView: View {
             }
             Section {
                 LoginRow(isOn: Binding { model.opensAtLogin } set: { model.openAtLogin($0) }, needsApproval: model.loginNeedsApproval)
+                unlockedRow
                 if model.overview.showsAccessibility { accessibilityRow }
             }
         }
@@ -33,6 +37,14 @@ struct ReceiverView: View {
                 model.refresh()
                 try? await Task.sleep(for: .seconds(1))
             }
+        }
+    }
+
+    private var unlockedRow: some View {
+        VStack(alignment: .leading) {
+            Toggle(Self.unlockedTitle, isOn: Binding { model.keepsUnlocked } set: { model.keepUnlocked($0) })
+                .accessibilityLabel("\(Self.unlockedTitle). \(Self.unlockedLine)")
+            DetailText(Self.unlockedLine).accessibilityHidden(true)
         }
     }
 

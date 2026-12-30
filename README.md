@@ -126,6 +126,7 @@ An allowed Mac can type and click in every app on the iMac. Keys and movements a
 ## Lock screen, login and lid
 
 - **Lock screen:** it is meant to show on the iMac. This has not been checked.
+- **When the Mac's screen sleeps,** the iMac's goes to sleep too, and macOS may then lock the iMac. To avoid that, turn on **Keep this iMac unlocked while a Mac is connected** in Lendlight Display's window. The iMac then turns black and as dark as possible instead, and comes back with the Mac. Anyone at the iMac can use it meanwhile, even while the Mac is locked. When the connection ends, macOS can lock the iMac as usual.
 - **Login screen after a restart:** it does not show on the iMac. On a MacBook, log in on its own screen. On a mini, type your password without seeing it, or plug in a monitor. FileVault's unlock screen is the same. The iMac has to be logged in too.
 - **MacBook with the lid closed:** not tested and not promised. Use it with the lid open.
 

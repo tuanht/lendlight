@@ -149,4 +149,71 @@ final class IMacScreenTests: XCTestCase {
         _ = screen.handle(.display(isOn: true), at: 7)
         XCTAssertEqual(screen.handle(.status(.locked), at: 7), .wake)
     }
+
+    // MARK: Keeping the iMac unlocked
+
+    /// Nobody has used the iMac for a long time.
+    private func unlocked(isOn: Bool = true) -> IMacScreen {
+        var screen = IMacScreen()
+        _ = screen.handle(.keepUnlocked(true), at: 0)
+        _ = screen.handle(.display(isOn: isOn), at: 0)
+        _ = screen.handle(.status(.active), at: 0)
+        return screen
+    }
+
+    func testStandsByInsteadOfSleeping() {
+        for isOn in [true, false] {
+            var screen = unlocked(isOn: isOn)
+            XCTAssertTrue(screen.staysAwake)
+            XCTAssertFalse(screen.standsBy)
+            XCTAssertNil(screen.handle(.status(.asleep), at: 100))
+            XCTAssertTrue(screen.standsBy && screen.isDim && screen.staysAwake)
+            XCTAssertNotEqual(screen.handle(.status(.locked), at: 200), .sleep)
+            XCTAssertFalse(screen.standsBy || screen.isDim)
+            XCTAssertTrue(screen.staysAwake)
+        }
+    }
+
+    func testWithoutAPictureNothingWakesTheScreen() {
+        var screen = IMacScreen()
+        XCTAssertNil(screen.handle(.keepUnlocked(true), at: 0))
+        XCTAssertNil(screen.handle(.display(isOn: false), at: 0))
+        XCTAssertNil(screen.handle(.status(.active), at: 0))
+        XCTAssertTrue(screen.staysAwake)
+    }
+
+    func testIsNotDimWhileSomebodyUsesTheIMac() {
+        var screen = unlocked()
+        _ = screen.handle(.unused(for: 5), at: 100)
+        XCTAssertNil(screen.handle(.status(.asleep), at: 100))
+        XCTAssertTrue(screen.standsBy)
+        XCTAssertFalse(screen.isDim)
+        XCTAssertNil(screen.handle(.unused(for: 60), at: 155))
+        XCTAssertTrue(screen.isDim)
+        XCTAssertNil(screen.handle(.unused(for: 0), at: 300))
+        XCTAssertFalse(screen.isDim)
+        XCTAssertTrue(screen.staysAwake)
+    }
+
+    func testTheEndWhileDimPutsTheScreenToSleep() {
+        for event in [Event.ended, .keepUnlocked(false)] {
+            var screen = unlocked()
+            _ = screen.handle(.status(.asleep), at: 100)
+            XCTAssertEqual(screen.handle(event, at: 200), .sleep)
+            XCTAssertFalse(screen.standsBy || screen.isDim || screen.staysAwake)
+        }
+        var used = unlocked()
+        _ = used.handle(.status(.asleep), at: 100)
+        _ = used.handle(.unused(for: 0), at: 199)
+        XCTAssertNil(used.handle(.ended, at: 200))
+        XCTAssertFalse(used.staysAwake)
+    }
+
+    func testAMacThatConnectsAsleepIsLeftAlone() {
+        var screen = IMacScreen()
+        _ = screen.handle(.keepUnlocked(true), at: 0)
+        _ = screen.handle(.display(isOn: true), at: 0)
+        XCTAssertNil(screen.handle(.status(.asleep), at: 0))
+        XCTAssertFalse(screen.standsBy || screen.isDim || screen.staysAwake)
+    }
 }

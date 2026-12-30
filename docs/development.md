@@ -118,7 +118,7 @@ An ad-hoc build and one with your own certificate have the same bundle ID, so ma
 
 - **Frameworks:** only Apple's in the apps. XcodeGen is a build tool.
 - **Decisions** go into CableCore with a test. The apps report events and carry out commands.
-- **Brightness:** `Shared/PanelBrightness.swift` alone loads the private functions. Never set a level that is written in the code. Save the iMac's level and automatic setting before changing them, and always give them back.
+- **Brightness:** `Shared/PanelBrightness.swift` alone loads the private functions. Never set a level that is written in the code. The one exception is `BrightnessKeeper.darkest`, while the Mac's screen sleeps. Save the iMac's level and automatic setting before changing them, and always give them back.
 - **Input:** catch and play it only in the files that `scripts/check-input.sh` names. Never log a key. Control works only while the picture is off.
 - **Network:** direct cables only, never Wi-Fi. Judge a message by its header before reserving memory for it.
 - **Wire format:** little-endian, with nothing that only Apple can read. Update [Protocol](PROTOCOL.md) with every change.

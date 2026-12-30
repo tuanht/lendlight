@@ -88,7 +88,7 @@ final class StreamReceiver {
             listener.onLook = { [weak self] in
                 self?.status.hasCable = $0
                 self?.power.keepSystemAwake($0)
-                self?.follow(.tick)
+                self?.follow(.unused(for: Self.unusedTime))
                 self?.checkInputPermission()
                 self?.update()
             }
@@ -172,11 +172,35 @@ final class StreamReceiver {
         onChange?(status)
     }
 
-    /// Only for the Mac that is approved and connected.
+    /// Keeps the iMac unlocked while a Mac is connected, or lets macOS lock it as usual.
+    func keepUnlocked(_ on: Bool) {
+        queue.async { self.follow(.keepUnlocked(on)) }
+    }
+
+    fileprivate var standsBy: Bool { screen.standsBy }
+
+    /// Events of a Mac only from the one that is approved and connected.
     fileprivate func follow(_ event: IMacScreen.Event) {
         let action = screen.handle(event, at: ReceiverSession.seconds)
         power.keepScreenAwake(screen.staysAwake)
         if let action { power.perform(action) }
+        guard action != .sleep else {
+            // The level comes back only when the screen is off, so that it doesn't light up first.
+            queue.asyncAfter(deadline: .now() + 2) { [weak self] in self?.adjustDim() }
+            return
+        }
+        // After the end, the call above does it.
+        if status.connected != nil || screen.isDim { adjustDim() }
+    }
+
+    private func adjustDim() {
+        guard !isStopping else { return }
+        brightness?.setDim(screen.isDim)
+    }
+
+    /// Seconds since the last key, click or movement, also of a Mac that controls this iMac.
+    private static var unusedTime: TimeInterval {
+        CGEventType(rawValue: ~0).map { CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: $0) } ?? 0
     }
 
     fileprivate func allowed(_ peer: Peer) {
@@ -424,6 +448,8 @@ private final class ReceiverSession {
     private let picture: ReceivedPicture
     private var isOver = false
     private var macSleeps = false
+    /// Black stays in place of the picture until the Mac wakes.
+    private var staysBlack = false
 
     init(_ connection: NWConnection, cable: Cable, queue: DispatchQueue, smallWindow: Bool, receiver: StreamReceiver) {
         self.connection = connection
@@ -781,10 +807,11 @@ private final class ReceiverSession {
     /// On `work`.
     private func show(_ screen: ScreenStatus) {
         macSleeps = screen == .asleep
+        staysBlack = false
         // Whoever wakes the iMac meanwhile should find its own desktop, not an old picture. This screen goes dark first.
         if macSleeps {
             work.asyncAfter(deadline: .now() + 1) { [weak self] in
-                guard let self, !self.isOver, self.macSleeps else { return }
+                guard let self, !self.isOver, self.macSleeps, !self.staysBlack else { return }
                 self.picture.drop()
             }
         }
@@ -794,6 +821,13 @@ private final class ReceiverSession {
             log("the Mac's screen: \(screen)")
             self.screen = screen
             receiver?.follow(.status(screen))
+            if receiver?.standsBy == true {
+                work.async {
+                    guard !self.isOver, self.macSleeps else { return }
+                    self.staysBlack = true
+                    self.picture.blacken()
+                }
+            }
             receiver?.update()
         }
     }
