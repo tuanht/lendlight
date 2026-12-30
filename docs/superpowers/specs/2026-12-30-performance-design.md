@@ -74,7 +74,7 @@ It runs over the existing connection, at every connection and not only the first
 
 **Limit:** after 1 second in total, the Mac sends no more test data and releases what it held back, with the result so far. Answers that still arrive are ignored. The usual 3 seconds of silence still decide whether the connection is lost.
 
-**The picture starts only after the test.** Until then, the Mac neither creates the virtual display nor starts the capture. A virtual display that is still there from the connection before stays. Changed on December 30, 2026: at first, the Mac created the display during the test, to save time. On the real Macs, the test then gave only 9.2 to 15 Gbit/s in six connections, but 22 with the display off, and `linktest` gave 22.15. Very likely, creating the display slowed the test down. The price is that the test now delays the picture by its whole length.
+**The picture starts only after the test.** Until then, the Mac neither creates the virtual display nor starts the capture. A virtual display that is still there from the connection before stays. Changed on December 30, 2026: at first, the Mac created the display during the test, to save time. On the real Macs, the test then gave only 9.2 to 15 Gbit/s in six connections, but 22 with the display off, and `linktest` gave 22.15. With this order it gave 21 to 22 in six connections with the display on. The price: the display is ready about 0.3 seconds later than before.
 
 **The number** can be below the 22 Gbit/s of `linktest`, because it includes the work of the app's own connection. That is intended: it is what the picture can use.
 

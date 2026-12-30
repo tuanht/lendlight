@@ -445,3 +445,20 @@ Tuan found the iMac too bright with **Unify brightness** on. Both sliders were a
 - **MacBook:** 164 nits, as macOS reports it. Its light rises slowly at first: 0.25 gives 18 nits, 0.5 gives 140 and 1 gives 500.
 - **iMac:** macOS reports no nits. Its linear brightness is the same number as its slider, so 0.5625 should be about 281 of 500 nits. This is worked out, not measured with a light meter.
 - **Same light:** the iMac's slider at about 0.33. Tuan tried 5 of 16 steps (0.3125) by hand beside the MacBook, and it looked right.
+
+## Cable speed and performance rows, December 30, 2026
+
+Both apps from `d1af427`, then `Lendlight.app` from `ca59bb5`, over the Thunderbolt cable, with the MacBook on its charger. `linktest run --seconds 8` gave 22.15 Gbit/s to the iMac and 18.77 back.
+
+| Virtual display | Cable speed in the app | From "connected" until the display is ready |
+|---|---|---|
+| Off | 22 Gbit/s, one connection | |
+| Created during the test (`d1af427`) | 9.2, 12, 13, 13, 14 and 15 Gbit/s | Median 0.52 s, 0.46 to 0.65 s |
+| Created after the test (`ca59bb5`) | 22, 22, 22, 22, 21 and 21 Gbit/s | Median 0.78 s, 0.73 to 0.87 s |
+
+- **Cause of the low numbers:** creating the virtual display disturbs the test. So the picture now starts only after it.
+- **Time:** the test takes 0.3 s in each connection, and the display is ready about 0.3 s later than with the first order. The time until the first frame was not measured without any test.
+- **Rows:** Tuan saw all four, changing once a second.
+- **Disconnecting the display** kept the connection and started no new test, by the log. **After a cable pull,** the Mac connected again by itself and measured again.
+- **Over loopback on the MacBook:** a new app works with the one before it, on either side. Five times, `Lendlight` was quit soon after connecting, and the other side got the goodbye each time. The speed there was 3.9 to 12 Gbit/s, which says nothing about a cable.
+- **Not tested:** sleep and wake with the rows, VoiceOver, and whether full-screen motion stutters. Whether the lower three rows leave at a disconnect was not confirmed on the screen.
