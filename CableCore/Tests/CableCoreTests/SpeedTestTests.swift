@@ -2,17 +2,14 @@ import CableCore
 import XCTest
 
 final class SpeedTestTests: XCTestCase {
-    /// Answers every message, the first at `start` and then one every `step`. Returns the sum of what was still to send.
-    @discardableResult
-    private func answerAll(_ test: inout SpeedTest, sent: Int, from start: TimeInterval, every step: TimeInterval) throws -> Int {
-        var waiting = sent, time = start, more = 0
+    /// Answers every message, the first at `start` and then one every `step`.
+    private func answerAll(_ test: inout SpeedTest, sent: Int, from start: TimeInterval, every step: TimeInterval) throws {
+        var waiting = sent, time = start
         while waiting > 0 {
             let next = try test.answered(at: time)
             waiting += next - 1
-            more += next
             time += step
         }
-        return more
     }
 
     func testNormalTest() throws {
@@ -56,6 +53,27 @@ final class SpeedTestTests: XCTestCase {
         XCTAssertFalse(test.isHolding)
     }
 
+    func testAnswersTooCloseTogetherAreUnknown() throws {
+        var test = SpeedTest()
+        _ = test.heard(knowsTest: true, at: 0)
+        _ = try test.answered(at: 0.1)
+        _ = try test.answered(at: 0.10002)
+        test.limitReached()
+        XCTAssertEqual(test.speed, .unknown)
+        XCTAssertEqual(test.answers, 2)
+        XCTAssertFalse(test.isHolding)
+    }
+
+    func testShortestTimeStillGivesASpeed() throws {
+        var test = SpeedTest()
+        _ = test.heard(knowsTest: true, at: 0)
+        _ = try test.answered(at: 0)
+        _ = try test.answered(at: 0.05)
+        test.limitReached()
+        guard case .measured(let bitsPerSecond) = test.speed else { return XCTFail("\(test.speed)") }
+        XCTAssertEqual(bitsPerSecond, 167_772_160, accuracy: 1)
+    }
+
     func testOlderApp() {
         var test = SpeedTest()
         XCTAssertEqual(test.heard(knowsTest: false, at: 0), 0)
@@ -92,7 +110,7 @@ final class SpeedTestTests: XCTestCase {
         XCTAssertTrue(test.isHolding)
         // The time still counts from the first call.
         XCTAssertEqual(try test.answered(at: 0.35), 0)
-        try answerAll(&test, sent: sent - 1, from: 0.36, every: 0.001)
+        try answerAll(&test, sent: sent - 1, from: 0.36, every: 0.01)
         let speed = test.speed
         XCTAssertEqual(test.heard(knowsTest: true, at: 1), 0)
         XCTAssertEqual(test.speed, speed)
@@ -105,7 +123,7 @@ final class SpeedTestTests: XCTestCase {
         XCTAssertEqual(test.heard(knowsTest: false, at: 0.1), 0)
         XCTAssertEqual(test.speed, .measuring)
         XCTAssertTrue(test.isHolding)
-        try answerAll(&test, sent: sent, from: 0.4, every: 0.001)
+        try answerAll(&test, sent: sent, from: 0.4, every: 0.01)
         let speed = test.speed
         XCTAssertEqual(test.heard(knowsTest: false, at: 1), 0)
         XCTAssertEqual(test.speed, speed)
@@ -136,7 +154,10 @@ final class SpeedTestTests: XCTestCase {
         test.limitReached()
         XCTAssertFalse(test.isHolding)
         guard case .measured(let bitsPerSecond) = test.speed else { return XCTFail("\(test.speed)") }
-        XCTAssertEqual(bitsPerSecond, 2 * 1_048_576 * 8 / 0.4, accuracy: 1)
+        let bytes: Int = 2 * 1_048_576
+        let bits = Double(bytes * 8)
+        let expected: Double = bits / 0.4
+        XCTAssertEqual(bitsPerSecond, expected, accuracy: 1)
 
         let speed = test.speed
         // The first answer refilled, so 9 messages were asked for and 6 are still unanswered.
@@ -152,7 +173,7 @@ final class SpeedTestTests: XCTestCase {
         XCTAssertTrue(test.isHolding)
 
         let sent = test.heard(knowsTest: true, at: 0)
-        try answerAll(&test, sent: sent, from: 0.4, every: 0.001)
+        try answerAll(&test, sent: sent, from: 0.4, every: 0.01)
         let speed = test.speed
         test.limitReached()
         XCTAssertEqual(test.speed, speed)

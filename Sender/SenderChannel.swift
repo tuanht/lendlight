@@ -121,7 +121,11 @@ final class SenderChannel: @unchecked Sendable {
             read()
             network.asyncAfter(deadline: .now() + SpeedTest.featuresPatience) { [weak self] in
                 guard let self, !self.hasEnded else { return }
+                let wasHolding = self.speedTest.isHolding
                 self.speedTest.featuresAreLate()
+                if wasHolding, !self.speedTest.isHolding {
+                    log("speed test: skipped, no features within \(SpeedTest.featuresPatience) s")
+                }
                 self.followTest()
             }
             network.asyncAfter(deadline: .now() + Self.featuresPatience) { [weak self] in
@@ -308,7 +312,12 @@ final class SenderChannel: @unchecked Sendable {
             heardFeatures(knowsTest: features.speedTest)
         case .speedTest:
             guard message.payload.isEmpty else { throw WireError.malformed }
+            let wasHolding = speedTest.isHolding
             let count = try speedTest.answered(at: Double(time) / 1e9)
+            // It ended by itself, and there still is no result.
+            if wasHolding, !speedTest.isHolding, speedTest.speed == .unknown {
+                log("speed test: no result, the \(speedTest.answers) answers came too close together")
+            }
             followTest(sending: count)
         case .brightness:
             let brightness = try BrightnessMessage(decoding: message.payload)
@@ -340,6 +349,7 @@ final class SenderChannel: @unchecked Sendable {
         // A heartbeat can go with the test messages, because the next one is at most a second away.
         dropUnsentMessages()
         speedTest.limitReached()
+        if speedTest.speed == .unknown { log("speed test: no result at its limit, \(speedTest.answers) answers") }
         followTest()
     }
 

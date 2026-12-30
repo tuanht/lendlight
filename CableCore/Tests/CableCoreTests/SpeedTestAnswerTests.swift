@@ -28,7 +28,9 @@ final class SpeedTestAnswerTests: XCTestCase {
     func testRefusesATestAfterTheFirstMode() throws {
         var answer = SpeedTestAnswer()
         XCTAssertNil(try answer.receive(Message(type: .mode, payload: Data())))
-        XCTAssertThrowsError(try answer.receive(test(1)))
+        XCTAssertThrowsError(try answer.receive(test(1))) {
+            guard case WireError.malformed = $0 else { return XCTFail("\($0)") }
+        }
     }
 
     func testOthersAreNotForIt() throws {

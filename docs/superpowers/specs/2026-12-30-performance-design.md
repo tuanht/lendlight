@@ -70,7 +70,7 @@ It runs over the existing connection, at every connection and not only the first
 4. The iMac throws the content away and answers each with an empty `speedTest` message, as soon as it has read it.
 5. The Mac waits for the remaining answers, and then sends what it held back.
 
-**Result:** the bytes of all messages after the first, divided by the time from the first answer to the last. This leaves out the start, while TCP speeds up. It needs at least two answers.
+**Result:** the bytes of all messages after the first, divided by the time from the first answer to the last. This leaves out the start, while TCP speeds up. It needs at least two answers. Added during the final review: there is no result either when less than 0.05 s lie between the first answer and the last, because such answers would give a speed far above the cable's.
 
 **Limit:** after 1 second in total, the Mac sends no more test data and releases what it held back, with the result so far. Answers that still arrive are ignored. The usual 3 seconds of silence still decide whether the connection is lost.
 

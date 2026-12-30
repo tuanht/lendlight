@@ -127,7 +127,7 @@ The receiver checks the sender's proof first, and then decides:
 | `version`      | `version` is not 1                         | Waits for a click                                     |
 
 After a refusal, both sides close the connection. After `allowed`, the sender sends a [`mode`](#mode-payload)
-as soon as it knows whether it has a picture, or after the [speed test](#speed-test).
+as soon as it knows whether it has a picture and the [speed test](#speed-test), if there is one, is over.
 
 - Anybody can announce the `id` of another receiver. So a refusal without the receiver's proof, or with a wrong proof, only
   counts as a failed try, and the sender tries again.
@@ -163,7 +163,7 @@ The sender measures how fast the cable carries bytes to the receiver. It does th
 - The sender sends it only after `allowed` and before its first `mode`.
 - The receiver throws the content away and answers each message with an empty one, as soon as it has read it.
 - The receiver closes the connection at a test message of another size, or after the sender's first `mode`.
-- The sender closes the connection at an answer that has no test message before it.
+- The sender closes the connection at an answer that has no test message before it, or that has a payload.
 
 ## Frame payload
 

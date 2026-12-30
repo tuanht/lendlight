@@ -20,14 +20,17 @@ public struct SpeedTest: Sendable {
     public static let duration: TimeInterval = 0.3
     /// How long the whole test may take.
     public static let limit: TimeInterval = 1.0
+    /// Answers that come closer together than this were waiting somewhere, and would give a speed far above the cable's.
+    public static let shortestMeasurement: TimeInterval = 0.05
 
     public private(set) var speed = CableSpeed.measuring
     /// What comes after the test has to wait while this is true.
     public private(set) var isHolding = true
 
+    public private(set) var answers = 0
+
     private var start: TimeInterval?
     private var unanswered = 0
-    private var answers = 0
     private var firstAnswer: TimeInterval = 0, lastAnswer: TimeInterval = 0
 
     public init() {}
@@ -79,7 +82,7 @@ public struct SpeedTest: Sendable {
     private mutating func finish() {
         isHolding = false
         let time = lastAnswer - firstAnswer
-        guard answers >= 2, time > 0 else {
+        guard answers >= 2, time >= Self.shortestMeasurement else {
             speed = .unknown
             return
         }
