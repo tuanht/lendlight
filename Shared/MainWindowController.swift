@@ -19,9 +19,10 @@ final class MainWindowController: NSObject, NSWindowDelegate {
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: Self.width, height: 300),
                           styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: true)
         super.init()
-        window.title = title
+        window.title = isDebugBuild ? "\(title) (DEBUG)" : title
         // Apple advises against the app's name as a visible title. Mission Control, the Window menu and VoiceOver still use it.
-        window.titleVisibility = .hidden
+        // A debug build shows it, so that nobody takes it for the release.
+        window.titleVisibility = isDebugBuild ? .visible : .hidden
         window.isReleasedWhenClosed = false
         window.delegate = self
         window.center()

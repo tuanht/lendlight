@@ -34,6 +34,7 @@ xcodebuild -scheme Sender -configuration Debug -destination 'generic/platform=ma
   | | Release | Debug |
   |---|---|---|
   | Names | `Lendlight`, `Lendlight Display` | `Lendlight Debug`, `Lendlight Display Debug` |
+  | Looks | Normal | Red icon in the menu bar, `(DEBUG)` in the window's title |
   | Bundle IDs | `dev.lendlight.sender`, `dev.lendlight.receiver` | The same with `.debug` at the end |
   | Made by | `scripts/release.sh` | `xcodebuild`, `scripts/deploy-receiver.sh` |
   | Certificate | Lendlight Releases | Your Apple Development certificate |

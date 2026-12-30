@@ -13,7 +13,7 @@ struct ProblemLine: View {
     }
 }
 
-/// The app's symbol in the menu bar.
+/// The app's symbol in the menu bar, in red for a debug build.
 struct MenuBarIcon: View {
     let isPictureStopped: Bool
     /// Another Mac's keyboard and trackpad control this one.
@@ -22,7 +22,16 @@ struct MenuBarIcon: View {
 
     var body: some View {
         // The menu bar ignores `accessibilityLabel`, and takes only the description of the image.
-        Image(nsImage: NSImage(systemSymbolName: symbol, accessibilityDescription: description) ?? NSImage())
+        Image(nsImage: image)
+    }
+
+    private var image: NSImage {
+        let image = NSImage(systemSymbolName: symbol, accessibilityDescription: description) ?? NSImage()
+        guard isDebugBuild, let red = image.withSymbolConfiguration(.init(paletteColors: [.systemRed])) else { return image }
+        // The menu bar would otherwise draw it in its own color.
+        red.isTemplate = false
+        red.accessibilityDescription = description
+        return red
     }
 
     private var symbol: String {
