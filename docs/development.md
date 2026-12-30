@@ -136,12 +136,13 @@ Only `scripts/release.sh` makes release builds. It needs the [two secrets](#the-
 1. In `project.yml`, raise the build number of each app that has changed by one (`LENDLIGHT_BUILD`, `DISPLAY_BUILD`), and give it the version of the release (`LENDLIGHT_VERSION`, `DISPLAY_VERSION`). Sparkle compares only the build numbers. Leave both numbers of an app without changes. Commit.
 2. Run `scripts/release.sh`. It builds and signs the apps with a new build number, and takes the zip and the feed of the other one from the last release. It checks them and puts two zips, two feeds (`appcast-….xml`) and `SHA256SUMS` into `build/release/out`. It publishes nothing.
 3. Try the zips on both Macs, downloaded with a browser, so that macOS treats them as it does for others.
-4. Tag the commit and make the release:
+4. Write the notes into `build/release/notes-VERSION.md`: a summary, and the changes from the commits since the last release. [CLAUDE.md](../CLAUDE.md#publish-a-release) says what belongs in them.
+5. Push the commit, tag it and make the release:
 
    ```sh
    git tag vVERSION && git push origin vVERSION
-   gh release create vVERSION build/release/out/* --verify-tag --title "Lendlight VERSION" --generate-notes \
-       --notes "Lendlight VERSION, Lendlight Display VERSION"
+   gh release create vVERSION build/release/out/* --verify-tag --title "Lendlight VERSION" \
+       --notes-file build/release/notes-VERSION.md
    ```
 
 ### Versions
