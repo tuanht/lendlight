@@ -135,8 +135,13 @@ final class SenderRun: @unchecked Sendable {
                 }
             }
         }
-        // Without a connection there is no `performance`, and a late second is dropped.
-        picture.onSecond = { [weak self] second in self?.onQueue { $0.performance?.second = second } }
+        picture.onSecond = { [weak self] channel, second in
+            self?.onQueue {
+                // It may be about a connection that has ended meanwhile.
+                guard $0.channel === channel else { return }
+                $0.performance?.second = second
+            }
+        }
         wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didWakeNotification, object: nil, queue: nil) { [weak self] _ in self?.onQueue { $0.macWoke() } }
         power.onEvent = { [weak self] in self?.screenChanged($0) }

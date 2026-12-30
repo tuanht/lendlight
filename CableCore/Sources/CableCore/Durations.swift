@@ -21,8 +21,7 @@ public struct Durations: Sendable {
 
     /// Median and highest in milliseconds, such as "4.2 / 9.0 ms", or "-" without any time.
     public var text: String {
-        guard let highest = nanos.max() else { return "-" }
-        let median = nanos.sorted()[nanos.count / 2]
-        return String(format: "%.1f / %.1f ms", Double(median) / 1e6, Double(highest) / 1e6)
+        guard let highest = nanos.max(), let median = seconds(share: 0.5) else { return "-" }
+        return String(format: "%.1f / %.1f ms", median * 1e3, Double(highest) / 1e6)
     }
 }
