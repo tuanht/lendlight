@@ -74,7 +74,7 @@ An update has to be signed with the author's key, or it isn't installed. GitHub 
 4. On the iMac, click **Allow**.
 5. Allow the permissions that macOS asks for.
 
-After that, the two connect by themselves over the cable. They never use Wi-Fi. **Open at login** is turned on in both apps with the first approval.
+After that, the two connect by themselves over the cable. They never use Wi-Fi. **Open at login** is turned on in both apps with the first approval. After a login, only the icon in the menu bar shows. To open the window, use the menu of that icon, or open the app again, for example in the Dock.
 
 With **Open at login** on, macOS opens Lendlight Display again if it crashes, but only from your next login on the iMac. Until then, open it by hand after a crash.
 

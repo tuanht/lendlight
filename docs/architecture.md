@@ -47,6 +47,7 @@ In the table, names without a folder are in `CableCore/Sources/CableCore`.
 | Keyboard and trackpad | `SharingControl`, `InputControl`, `InputRouter`, `InputPlayback`, `InputEvent`; `Sender/SenderSharing`, `InputCapture`, `HangGuard`; `Receiver/InputPlayer`; `Shared/GestureEvent`, `LoopThread` |
 | Menu and windows | `IMacLink`, `MacOverview`; `Sender/SenderApp`, `SenderModel`, `SenderView`; `Receiver/ReceiverApp`, `ReceiverModel`, `ReceiverView`; `Shared/MainWindowController` |
 | Open at login | `LoginItem`, `LoginHandOver`; `Shared/LoginRow`; `Receiver/HandOver`, `dev.lendlight.receiver.agent.plist` |
+| Window at the start | `AppStart`: open for the user, closed at login and after a crash, unchanged after an update |
 | Updates of the releases | `UpdatePolicy`; `Shared/Updater`, `UpdateRows`; `scripts/release.sh`, `sign.sh` |
 | Test modes | `Sender/main`, `TestModes`, `InputTest`, `GestureTest`, `BrightnessTest`; `Receiver/main`, `InputTest`, `BrightnessTest` |
 

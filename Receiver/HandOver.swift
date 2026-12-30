@@ -10,8 +10,8 @@ enum HandOver {
     /// and a new copy gets the variables of the old one as well.
     static var isNeeded: Bool { environment["LENDLIGHT_AGENT"] != nil && environment[oldCopyKey] == nil }
 
-    /// The copy before this one had its window open.
-    static var opensWindow: Bool { environment[windowKey] != nil }
+    /// Whether the copy before this one had its window open. Nil if there was none.
+    static var windowBefore: Bool? { environment[oldCopyKey].map { _ in environment[windowKey] != nil } }
 
     private static var environment: [String: String] { ProcessInfo.processInfo.environment }
 

@@ -140,11 +140,6 @@ final class IMacOverviewTests: XCTestCase {
         XCTAssertFalse(overview(approved: [renamed]).hasNewApproval(since: overview(approved: [book])))
     }
 
-    func testWindowOpensAtLaunchOnlyWithoutApproval() {
-        XCTAssertTrue(overview().opensWindowAtLaunch)
-        XCTAssertFalse(overview(approved: [book]).opensWindowAtLaunch)
-    }
-
     func testAnnouncements() {
         let before = overview(approved: [book, mini])
         XCTAssertEqual(before.announcements(since: before), [])

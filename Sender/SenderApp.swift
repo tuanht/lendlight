@@ -28,7 +28,6 @@ final class SenderDelegate: NSObject, NSApplicationDelegate {
     let updater = Updater()
     private(set) lazy var mainWindow = MainWindowController(title: "Lendlight", content: SenderView(model: model, updater: updater))
 
-    private let hasApproval: Bool
     private var signals: [DispatchSourceSignal] = []
 
     override convenience init() {
@@ -42,7 +41,6 @@ final class SenderDelegate: NSObject, NSApplicationDelegate {
     }
 
     private init(_ credentials: Credentials) {
-        hasApproval = !credentials.trusted.all.isEmpty
         var options = SenderRun.Options()
         options.sharesInput = SenderSharing.isOn(in: .standard)
         model = SenderModel(SenderRun(options, credentials: credentials, settings: .standard),
@@ -51,6 +49,7 @@ final class SenderDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        let isAtLogin = isAtLogin
         // "Reopen windows when logging back in" would open the window at login. Only "Open at login" starts the app.
         NSApp.disableRelaunchOnLogin()
         // `terminate` waits in a run loop of its own, where nothing else on the main queue would run if it came from there.
@@ -60,8 +59,16 @@ final class SenderDelegate: NSObject, NSApplicationDelegate {
         model.onHidingPicture = { [weak self] in self?.mainWindow.leave($0) }
         model.start()
         updater.isBusy = { [model, mainWindow] in model.overview.isBusyForUpdate || mainWindow.isOpen }
+        updater.isWindowOpen = { [mainWindow] in mainWindow.isOpen }
         updater.start()
-        if !hasApproval { mainWindow.show() }
+        if AppStart(isAtLogin: isAtLogin).opensWindow { mainWindow.show() }
+    }
+
+    /// macOS says so only in the event that it opens the app with, so ask while the app starts.
+    private var isAtLogin: Bool {
+        let event = NSAppleEventManager.shared().currentAppleEvent
+        return event?.eventID == kAEOpenApplication
+            && event?.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
     }
 
     /// The app was opened again, in Finder for example.

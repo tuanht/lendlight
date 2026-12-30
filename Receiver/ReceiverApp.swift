@@ -68,8 +68,10 @@ final class ReceiverDelegate: NSObject, NSApplicationDelegate {
             model.overview.isBusyForUpdate(keepsUnlocked: model.keepsUnlocked) || PictureStage.shared.isInUse
                 || PictureStage.shared.isAsking || keeper.isMainWindowOpen
         }
+        updater.isWindowOpen = { [keeper] in keeper.isMainWindowOpen }
         updater.start()
-        if model.overview.opensWindowAtLaunch || HandOver.opensWindow { mainWindow.show() }
+        // launchd opens it at login and after a crash.
+        if AppStart(isAtLogin: HandOver.isNeeded, windowBeforeHandOver: HandOver.windowBefore).opensWindow { mainWindow.show() }
     }
 
     /// The app was opened again, in Finder or with its Dock icon, which also shows for the picture.

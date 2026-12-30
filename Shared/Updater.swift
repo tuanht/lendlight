@@ -24,6 +24,9 @@ final class Updater: NSObject, ObservableObject {
     /// Asked once a second while an update waits.
     var isBusy: () -> Bool = { true }
 
+    /// Asked before an update opens the app again.
+    var isWindowOpen: () -> Bool = { false }
+
     var isWaiting: Bool { if case .waiting = policy.state { true } else { false } }
     var version: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "" }
 
@@ -122,6 +125,10 @@ extension Updater: SPUUpdaterDelegate {
                  immediateInstallationBlock: @escaping () -> Void) -> Bool {
         ready(item.displayVersionString, immediateInstallationBlock)
         return true
+    }
+
+    func updaterWillRelaunchApplication(_ updater: SPUUpdater) {
+        AppStart.updateRestarts(windowIsOpen: isWindowOpen())
     }
 
     func updater(_ updater: SPUUpdater, failedToDownloadUpdate item: SUAppcastItem, error: any Error) {

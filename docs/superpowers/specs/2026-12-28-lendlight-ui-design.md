@@ -255,7 +255,7 @@ Quit Lendlight Display
 └───────────────────────────────────────────────┘
 ```
 
-It behaves like the window on the Mac: same width, same Dock rule, and it opens at launch only while no Mac has been approved. The Dock icon also shows while the picture does, and a click on it then goes to the picture.
+It behaves like the window on the Mac: same width, same Dock rule. In both apps, it opens when the user opens the app, but not at login. The Dock icon also shows while the picture does, and a click on it then goes to the picture.
 
 - **One group per approved Mac.** Status is one of "Connected", "Connected · display off", "Controlling this iMac" or "Not connected". The button is **Show its screen** with the display off, and **Disconnect display** with it on.
 - **No Mac approved yet:** the group says "Open Lendlight on your Mac and click Connect display." With no direct cable, it says "Connect the Thunderbolt cable." On the Mac, "Open Lendlight Display on the iMac." is followed by "If it's open, check its window there."

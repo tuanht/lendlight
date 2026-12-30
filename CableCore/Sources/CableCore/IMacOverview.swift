@@ -113,8 +113,6 @@ public struct IMacOverview: Equatable, Sendable {
         return connected.display == .off ? "Lendlight, display off" : "Lendlight, connected"
     }
 
-    public var opensWindowAtLaunch: Bool { approved.isEmpty }
-
     public func hasNewApproval(since before: IMacOverview) -> Bool {
         approved.contains { peer in !before.approved.contains { $0.publicKey == peer.publicKey } }
     }
