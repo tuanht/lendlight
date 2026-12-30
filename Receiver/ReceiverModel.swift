@@ -41,6 +41,17 @@ final class ReceiverModel: ObservableObject {
         receiver.start()
         // This copy was usually opened by the updater, and not by launchd. So it stays when "Open at login" is turned off.
         if turnsOffLoginAfterUpdate { openAtLogin(false) }
+        renewLogin()
+    }
+
+    /// After an update, launchd would refuse to start the app at the next login.
+    private func renewLogin() {
+        if handOver != nil { return loginItem.wasStartedByLaunchd() }
+        guard loginItem.needsRenewal else { return }
+        Task { [weak self, loginItem] in
+            await loginItem.renew { try? await Task.sleep(for: .seconds(3)) }
+            self?.refresh()
+        }
     }
 
     /// While a Mac is connected, this iMac doesn't lock by itself.
