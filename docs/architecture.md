@@ -42,6 +42,7 @@ In the table, names without a folder are in `CableCore/Sources/CableCore`.
 | Capture | `CaptureOrder`, `FramePacer`; `Sender/ScreenCapture`, `StreamSender` |
 | Tiles, encoding, color | `TileGrid`, `TileCodec`, `NV12Tile`, `FramePacket`, `SentPicture`, `ColorPolicy`, `LinkEstimate`; `Sender/TileComparer` |
 | Drawing | `DrawSchedule`, `StreamSize`; `Receiver/ReceivedPicture`, `PictureStore`, `PictureView`, `PicturePainter`, `Picture.metal`, `PictureWindow` |
+| Speed test and performance rows | `SpeedTest`, `SpeedTestAnswer`, `IMacFeatures`, `Performance`; `Sender/SenderChannel`, `StreamSender`, `PerformanceRows`; `Receiver/StreamReceiver` |
 | Brightness | `BrightnessPolicy`, `BrightnessKeeper`, `LightScale`, `BrightnessNote`, `BrightnessOwner`; `Shared/PanelBrightness`; `Sender/SenderBrightness`, `BrightnessKeys`; `Receiver/BrightnessControl` |
 | Keyboard and trackpad | `SharingControl`, `InputControl`, `InputRouter`, `InputPlayback`, `InputEvent`; `Sender/SenderSharing`, `InputCapture`, `HangGuard`; `Receiver/InputPlayer`; `Shared/GestureEvent`, `LoopThread` |
 | Menu and windows | `IMacLink`, `MacOverview`; `Sender/SenderApp`, `SenderModel`, `SenderView`; `Receiver/ReceiverApp`, `ReceiverModel`, `ReceiverView`; `Shared/MainWindowController` |
@@ -59,6 +60,7 @@ The apps report **events** to them and carry out the **commands** that come back
 - `BrightnessPolicy` decides what the iMac's brightness does. `BrightnessKeeper` carries that out through a small `BrightnessPanel` protocol.
 - `InputControl` decides what the Mac does while it controls the iMac. `InputCapture` feeds it, and `InputPlayback` is its partner on the iMac.
 - `DrawSchedule` decides when the iMac draws a frame. `PictureView` asks it.
+- `SpeedTest` decides how the Mac measures the cable. `SenderChannel` feeds it, and `SpeedTestAnswer` is its partner on the iMac.
 
 Put a new decision in CableCore with a test, and keep the calls to macOS in the apps.
 
@@ -86,6 +88,30 @@ After a short quiet time it switches back, and the tiles last sent in reduced co
 macOS draws each size with two pixels per point. The default, 2560 x 1440, is 5120 x 2880 pixels, which is exactly the iMac's panel.
 Each pixel then lands on one pixel of the panel. The Mac never sends more pixels than the panel has: larger sizes are shrunk during capture.
 Smaller sizes are sent as they are, and the iMac's GPU enlarges them.
+
+## Speed test and performance rows
+
+The main window of `Lendlight.app` shows four rows for the connected iMac: cable speed, picture delay, frame rate and
+data sent. The [design](superpowers/specs/2026-12-30-performance-design.md) says what each one means.
+
+**The speed test** measures the cable speed, towards the iMac. It runs once in every connection, right after the iMac
+allows the Mac and sends its features.
+
+- The Mac sends messages of 1 MiB, and the iMac answers each on `receiver.network` with an empty one.
+- Meanwhile the Mac holds back every other message except `heartbeat`, because the iMac takes no test after a `mode`.
+  So the picture starts after the test. The virtual display is still created during the test.
+- The Mac waits at most 0.25 s for the features. It sends test messages for 0.3 s, at most 8 unanswered.
+- After 1 s the test ends in any case, with the result so far. The connection goes on.
+- Features that come after 0.25 s start no test, and the row shows "–".
+- An older iMac app doesn't know the test and gets none. The row then says "Update Lendlight Display". It does so
+  as soon as features without `speedTest` arrive, or after 2 s without any features.
+
+**The other three rows** come from `StreamSender`, once a second. It takes them from the numbers that it also logs.
+They leave when the stream ends, and all rows leave with the connection.
+
+**The way to the window** is apart from `SenderRun.Status`, because a new `Status` rebuilds the menu and is checked for
+VoiceOver. That must not happen every second. `SenderRun.onPerformance` hands the numbers to `PerformanceModel`, which
+only `PerformanceRows` observes.
 
 ## Connection, approval and encryption
 

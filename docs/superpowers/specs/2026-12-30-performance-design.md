@@ -1,6 +1,6 @@
 # Performance in the main window
 
-Written on December 30, 2026. Waiting for Tuan's approval.
+Written on December 30, 2026. Tuan approved it the same day.
 
 ## Why
 

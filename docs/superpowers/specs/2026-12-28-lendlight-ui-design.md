@@ -22,7 +22,7 @@ Everything else here is a proposal. The ones most worth checking are under "Call
 - First setup needs no README: open both apps, connect, click **Allow**, and allow Screen Recording when asked.
 - After setup, a normal day needs no window and no click.
 
-**Not goals:** themes, custom colors or controls, a size picker (sizes are chosen in System Settings), statistics such as fps, notifications, translations, and an onboarding tour.
+**Not goals:** themes, custom colors or controls, a size picker (sizes are chosen in System Settings), notifications, translations, and an onboarding tour. Statistics were on this list until December 30, 2026: [the performance design](2026-12-30-performance-design.md) puts a few in the main window.
 
 **It has failed if** a window appears by itself during normal work, the picture is missing with no reason shown, or you get stuck behind the picture on the iMac.
 
