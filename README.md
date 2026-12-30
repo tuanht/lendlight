@@ -13,6 +13,7 @@ Lendlight is two small apps. **Lendlight** runs on the Mac that sends the pictur
 - **Connects by itself:** plug in the cable and the picture appears, once you have allowed the Mac on the iMac.
 - **Brightness keys work on the iMac.** If you like, both screens share one brightness.
 - **Keyboard and trackpad:** when the picture is off, the Mac can control the iMac, with gestures.
+- **Updates itself:** both apps install new versions from GitHub at a quiet moment.
 
 This is early software. Its author uses it on one pair of Macs: a MacBook Pro (M1 Pro) with macOS 27 and an iMac 5K (2019, Intel) with macOS 15.8.3. Other Macs and macOS versions are untried.
 
@@ -103,6 +104,13 @@ On the iMac itself, leave the display at **Default**. Otherwise the picture is s
 2048 × 1152 looks about 98% as sharp as the iMac's own setting, by eye. In full motion the picture has less color detail for a moment. It returns to full color when the motion stops.
 
 Speed was measured at 2560 × 1440 only. A full-screen clip kept the MacBook's GPU about half busy, and extra battery use is not measured. Keep a MacBook on its charger.
+
+## Performance
+
+While the iMac is connected, Lendlight's window shows:
+
+- **Cable speed:** measured once at each connection, for about 0.3 seconds before the picture starts. About 22 Gbit/s is normal on the author's Macs. If it is much lower, quit Lendlight Display on the iMac and open it again.
+- **Picture delay, Frame rate and Data sent:** updated every second while the picture is on. With little motion, a low frame rate is normal, because only changes are sent.
 
 ## Leaving the picture on the iMac
 
