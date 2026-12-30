@@ -61,7 +61,7 @@ scripts/check-input.sh
 
 - **The tests** cover CableCore, which holds the decisions and the protocol. They need no iMac and no permission. `--parallel` runs each test in a process of its own at the same time as others, so two tests must not share a settings name or a file.
 - **The check scripts** fail if brightness, event taps or posted events are used outside the files meant for them, or if a file that sees keys writes a log.
-- **CI** (`.github/workflows/test.yml`) runs the tests, builds both apps unsigned and runs both scripts on each push.
+- **CI** (`.github/workflows/ci.yml`) runs both scripts and the tests, and builds both apps unsigned. It runs for each push to `master` and each pull request, but skips these steps when only docs changed. Tags don't start it.
 - **On the real Macs:** the apps have no test targets. Capture, drawing, brightness, permissions and input have to be tried on both Macs. Write the results into [measurements](measurements.md).
 
 ### Test flags

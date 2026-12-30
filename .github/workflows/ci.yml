@@ -1,0 +1,60 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  # Every commit on master keeps its result. A newer push to a pull request replaces the older run.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    # paths-filter lists a pull request's files through the API, which needs pull-requests: read.
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        id: filter
+        with:
+          # Pushes with only docs skip the tests, because macOS runners are scarce. Any other file runs them.
+          predicate-quantifier: every
+          filters: |
+            code:
+              - '**'
+              - '!docs/**'
+              - '!**/*.md'
+
+  test:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check where brightness and input are touched
+        run: |
+          scripts/check-brightness.sh
+          scripts/check-input.sh
+      - name: Test CableCore
+        run: swift test --package-path CableCore
+      - name: Generate the Xcode project
+        run: |
+          brew install xcodegen
+          scripts/generate.sh
+      - name: Build both apps, unsigned
+        run: |
+          for scheme in Sender Receiver; do
+            xcodebuild -scheme "$scheme" -destination 'generic/platform=macOS' \
+              -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
+          done
