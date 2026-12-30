@@ -21,6 +21,18 @@ Use the scheme `Receiver` for the iMac's app.
 - The debug apps are `Lendlight Debug` and `Lendlight Display Debug`, with their own bundle IDs, permissions and keys. Only one of debug and release can run, so quit the release app first. Run the Mac's from its build folder, and copy the iMac's with `scripts/deploy-receiver.sh`.
 - Never replace an installed release app by hand, except to install 0.10.0 once, the first version with an updater. The only way to upgrade it is to publish a new version on GitHub and let the app update itself.
 
+## Commit messages
+
+Follow the commitlint convention (`@commitlint/config-conventional`): `type(scope): subject`. No tool checks it, so check it yourself before each commit.
+
+- **Type:** `feat`, `fix`, `perf`, `refactor`, `docs`, `test`, `build`, `ci`, `style`, `chore` or `revert`.
+- **Scope:** optional, for a change to one part: `sender`, `receiver`, `cablecore`, `linktest`, `scripts` or `release`.
+- **Subject:** imperative, starts in lower case, no full stop. The whole first line has at most 100 characters.
+- **Body and footer:** a blank line before each, and lines of at most 100 characters. The body says what changes for the user and why.
+- **Breaking change:** `!` before the colon and a `BREAKING CHANGE:` footer, for example when old and new versions of the apps can't work together.
+
+Example: `feat(sender): show the cable speed in the menu`. Commits up to `851f707` are older than this rule. Don't rewrite them.
+
 ## Publish a release
 
 Only when the user asks for it. Follow "Make a release" in `docs/development.md`, and write the notes from the commit history:
