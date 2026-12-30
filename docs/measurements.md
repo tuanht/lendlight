@@ -385,7 +385,8 @@ December 30, 2026, version `9279dc8`, with **Keep this iMac unlocked while a Mac
 - **Before:** the MacBook's screen went to sleep at 10:25, and the iMac locked in the same second.
 - **Now:** the MacBook's screen was off for 4 minutes (12:07:43 to 12:11:41). The iMac's screen never went to sleep, and the iMac didn't lock, although it locks after 1 minute.
 - **By eye:** Tuan saw the iMac go dark. A key on the iMac's own keyboard brought the brightness back. After the MacBook woke, the picture came back by itself, without the desktop in between.
-- **Not tried:** the iMac showing its own desktop meanwhile, pulling the cable while dark, and the MacBook on battery.
+- **Cable pulled while dark:** the iMac's screen went to sleep at 12:16:11 and locked, as designed. After the cable was back, the MacBook connected by itself.
+- **Not tried:** the iMac showing its own desktop meanwhile, and the MacBook on battery.
 
 ## Targets of the design
 
