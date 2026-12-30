@@ -502,6 +502,12 @@ final class SenderRun: @unchecked Sendable {
                 $0.onInput?(.outdated)
             }
         }
+        channel.onCableSpeed = { [weak self, weak channel] speed in
+            self?.onQueue {
+                guard let channel, $0.channel === channel else { return }
+                log("cable speed: \(Self.text(of: speed))")
+            }
+        }
         channel.onEnd = { [weak self, weak channel] reason in
             self?.onQueue {
                 guard let channel, $0.channel === channel else { return }
@@ -514,6 +520,15 @@ final class SenderRun: @unchecked Sendable {
             }
         }
         channel.start()
+    }
+
+    private static func text(of speed: CableSpeed) -> String {
+        switch speed {
+        case .measuring: "measuring"
+        case .measured(let bitsPerSecond): String(format: "%.1f Gbit/s", bitsPerSecond / 1e9)
+        case .unknown: "unknown"
+        case .outdated: "outdated"
+        }
     }
 
     private func lost() {

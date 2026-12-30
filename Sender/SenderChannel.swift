@@ -12,6 +12,8 @@ final class SenderChannel: @unchecked Sendable {
     private static let mostParts = 2
     /// The iMac says what it knows right after `allowed`.
     private static let featuresPatience = DispatchTimeInterval.seconds(2)
+    /// The same bytes for every message of the speed test.
+    private static let testMessage = Message(type: .speedTest, payload: Data(count: SpeedTest.messageBytes))
 
     // Set these before `start`. Called on `network`.
     /// The user of the iMac wants to see the picture, or not any more.
@@ -26,6 +28,8 @@ final class SenderChannel: @unchecked Sendable {
     var onReadiness: ((InputReadiness) -> Void)?
     /// After `wantsInput`: the iMac's app is too old for that.
     var onInputOutdated: (() -> Void)?
+    /// The speed of the cable is `measuring` at first. Called when that changes.
+    var onCableSpeed: ((CableSpeed) -> Void)?
     /// The connection ended, and why. Never after `close`.
     var onEnd: ((String) -> Void)?
 
@@ -53,6 +57,11 @@ final class SenderChannel: @unchecked Sendable {
     private var partsUnderWay = 0
     /// The rest of a message is still in `unsent`.
     private var isInMessage = false
+    private var speedTest = SpeedTest()
+    /// What `onCableSpeed` heard last.
+    private var cableSpeed = CableSpeed.measuring
+    /// Messages that wait for the end of the speed test, because the iMac takes no test after a `mode`.
+    private var heldBack: [(message: Message, header: Data, onSent: ((UInt64) -> Void)?)] = []
     private var features: IMacFeatures?
     private var isOutdated = false
     /// What the iMac was told last. Before the first one, it takes no `brightness` messages.
@@ -110,11 +119,17 @@ final class SenderChannel: @unchecked Sendable {
             timer.resume()
             self.timer = timer
             read()
+            network.asyncAfter(deadline: .now() + SpeedTest.featuresPatience) { [weak self] in
+                guard let self, !self.hasEnded else { return }
+                self.speedTest.featuresAreLate()
+                self.followTest()
+            }
             network.asyncAfter(deadline: .now() + Self.featuresPatience) { [weak self] in
                 guard let self, !self.hasEnded, self.features == nil else { return }
                 self.isOutdated = true
                 self.onOutdated?(true)
                 self.useInputMode()
+                self.heardFeatures(knowsTest: false)
             }
         }
     }
@@ -147,20 +162,25 @@ final class SenderChannel: @unchecked Sendable {
             timer = nil
             activity.map(ProcessInfo.processInfo.endActivity)
             activity = nil
+            heldBack = []
             guard isLeaving else {
                 unsent = []
                 return connection.cancel()
             }
-            // The iMac would take a goodbye in the middle of a message for a part of it.
-            let rest = isInMessage ? (unsent.firstIndex(where: \.endsMessage) ?? -1) + 1 : 0
-            unsent.removeSubrange(rest...)
+            dropUnsentMessages()
             unsent.append((Message(type: .goodbye, payload: Data()).encoded(), true, nil))
             sendParts()
         }
         return true
     }
 
-    /// The clock of `silence`.
+    /// Keeps the rest of a message that has begun, because the iMac would take whatever comes next for a part of it.
+    private func dropUnsentMessages() {
+        let rest = isInMessage ? (unsent.firstIndex(where: \.endsMessage) ?? -1) + 1 : 0
+        unsent.removeSubrange(rest...)
+    }
+
+    /// The clock of `silence` and `speedTest`.
     private static var seconds: TimeInterval { Double(DispatchTime.now().uptimeNanoseconds) / 1e9 }
 
     private func beat() {
@@ -184,6 +204,9 @@ final class SenderChannel: @unchecked Sendable {
         let payload = message.payload
         // It was meant for the connection before this one. The iMac would close this one.
         if message.type == .brightness, !takesBrightness { return }
+        if speedTest.isHolding, message.type != .heartbeat, message.type != .speedTest {
+            return heldBack.append((message, header, onSent))
+        }
         unsent.append((header, false, nil))
         for start in Swift.stride(from: payload.startIndex, to: payload.endIndex, by: Self.partSize) {
             unsent.append((payload[start ..< min(start + Self.partSize, payload.endIndex)], false, nil))
@@ -282,6 +305,11 @@ final class SenderChannel: @unchecked Sendable {
             }
             tellBrightnessReady()
             useInputMode()
+            heardFeatures(knowsTest: features.speedTest)
+        case .speedTest:
+            guard message.payload.isEmpty else { throw WireError.malformed }
+            let count = try speedTest.answered(at: Double(time) / 1e9)
+            followTest(sending: count)
         case .brightness:
             let brightness = try BrightnessMessage(decoding: message.payload)
             switch brightness {
@@ -294,6 +322,39 @@ final class SenderChannel: @unchecked Sendable {
         default:
             throw WireError.malformed
         }
+    }
+
+    // MARK: Speed test, on `network`
+
+    private func heardFeatures(knowsTest: Bool) {
+        let count = speedTest.heard(knowsTest: knowsTest, at: Self.seconds)
+        followTest(sending: count)
+        // Only the beginning of the test asks for messages here.
+        guard count > 0 else { return }
+        network.asyncAfter(deadline: .now() + SpeedTest.limit) { [weak self] in self?.testLimitReached() }
+    }
+
+    private func testLimitReached() {
+        // After the test, `unsent` holds what must not get lost.
+        guard !hasEnded, speedTest.isHolding else { return }
+        // A heartbeat can go with the test messages, because the next one is at most a second away.
+        dropUnsentMessages()
+        speedTest.limitReached()
+        followTest()
+    }
+
+    /// Does what `speedTest` decided. Call it after each change.
+    private func followTest(sending count: Int = 0) {
+        for _ in 0 ..< count { queue(Self.testMessage, Self.testMessage.encodedHeader) }
+        if speedTest.speed != cableSpeed, !hasEnded {
+            cableSpeed = speedTest.speed
+            onCableSpeed?(cableSpeed)
+        }
+        guard !speedTest.isHolding else { return }
+        // `queue` can put a mode of its own between two of them, just as without a test.
+        let messages = heldBack
+        heldBack = []
+        for (message, header, onSent) in messages { queue(message, header, onSent) }
     }
 
     // MARK: Input
