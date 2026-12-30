@@ -1,6 +1,6 @@
 # Automatic updates outside the App Store
 
-Draft of December 30, 2026. Not approved yet.
+Approved by Tuan on December 30, 2026.
 
 ## Why
 
