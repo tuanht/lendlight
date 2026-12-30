@@ -13,7 +13,7 @@ struct ReceiverApp: App {
 
     var body: some Scene {
         MenuBarExtra {
-            ReceiverMenu(model: delegate.model) { delegate.mainWindow.show() }
+            ReceiverMenu(model: delegate.model, updater: delegate.updater) { delegate.mainWindow.show() }
         } label: {
             ReceiverIcon(model: delegate.model)
         }
@@ -25,7 +25,9 @@ struct ReceiverApp: App {
 @MainActor
 final class ReceiverDelegate: NSObject, NSApplicationDelegate {
     let model: ReceiverModel
-    private(set) lazy var mainWindow = MainWindowController(title: "Lendlight Display", content: ReceiverView(model: model))
+    let updater = Updater()
+    private(set) lazy var mainWindow = MainWindowController(title: "Lendlight Display",
+                                                            content: ReceiverView(model: model, updater: updater))
 
     private lazy var keeper = MainWindowKeeper(mainWindow)
     private var signals: [DispatchSourceSignal] = []
@@ -60,7 +62,13 @@ final class ReceiverDelegate: NSObject, NSApplicationDelegate {
         if HandOver.isNeeded {
             model.handOver = { [weak self] in HandOver.start(opensWindow: self?.keeper.isMainWindowOpen == true, isReady: $0) }
         }
+        model.installUpdate = { [updater] in updater.isWaiting ? { updater.installNow() } : nil }
         model.start()
+        updater.isBusy = { [model, keeper] in
+            model.overview.isBusyForUpdate(keepsUnlocked: model.keepsUnlocked) || PictureStage.shared.isInUse
+                || PictureStage.shared.isAsking || keeper.isMainWindowOpen
+        }
+        updater.start()
         if model.overview.opensWindowAtLaunch || HandOver.opensWindow { mainWindow.show() }
     }
 
@@ -83,6 +91,7 @@ final class ReceiverDelegate: NSObject, NSApplicationDelegate {
 
 struct ReceiverMenu: View {
     @ObservedObject var model: ReceiverModel
+    let updater: Updater
     let open: () -> Void
 
     var body: some View {
@@ -100,6 +109,7 @@ struct ReceiverMenu: View {
             }
         }
         Divider()
+        UpdateMenuLine(updater: updater)
         Button("Open Lendlight Display…", action: open)
         Button("Quit Lendlight Display") { NSApp.terminate(nil) }
     }

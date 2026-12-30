@@ -7,6 +7,7 @@ struct ReceiverView: View {
     private static let unlockedLine = "Anyone here can then use it, also while the Mac is locked."
 
     @ObservedObject var model: ReceiverModel
+    let updater: Updater
 
     var body: some View {
         Form {
@@ -27,6 +28,7 @@ struct ReceiverView: View {
                 unlockedRow
                 if model.overview.showsAccessibility { accessibilityRow }
             }
+            UpdateRows(updater: updater)
         }
         .formStyle(.grouped)
         .onChange(of: model.overview) { [before = model.overview] now in

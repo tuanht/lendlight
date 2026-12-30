@@ -9,7 +9,7 @@ final class ReceiverModel: ObservableObject {
     @Published private(set) var loginNeedsApproval = false
     @Published private(set) var keepsUnlocked = UserDefaults.standard.bool(forKey: ReceiverModel.unlockedKey)
 
-    private static let unlockedKey = "keepsUnlocked"
+    private static let unlockedKey = "keepsUnlocked", offAfterUpdateKey = "turnsOffLoginAfterUpdate"
 
     /// One for each approved Mac.
     var macs: [MacLink] { overview.macs }
@@ -17,6 +17,8 @@ final class ReceiverModel: ObservableObject {
 
     /// Starts a copy that takes over, when turning off "Open at login" ends this one. Nil otherwise.
     var handOver: ((@escaping @MainActor (Bool) -> Void) -> Void)?
+    /// Installs the update that waits, and opens the app again. Nil while none waits.
+    var installUpdate: () -> (() -> Void)? = { nil }
     private var loginHandOver = LoginHandOver()
 
     private let receiver: StreamReceiver
@@ -37,6 +39,8 @@ final class ReceiverModel: ObservableObject {
         }
         receiver.keepUnlocked(keepsUnlocked)
         receiver.start()
+        // This copy was usually opened by the updater, and not by launchd. So it stays when "Open at login" is turned off.
+        if turnsOffLoginAfterUpdate { openAtLogin(false) }
     }
 
     /// While a Mac is connected, this iMac doesn't lock by itself.
@@ -81,12 +85,26 @@ final class ReceiverModel: ObservableObject {
     }
 
     func openAtLogin(_ on: Bool) {
+        turnsOffLoginAfterUpdate = false
         if !on, let handOver {
-            if loginHandOver.turnOff() { handOver { [weak self] in self?.finishHandOver(hasNewCopy: $0) } }
+            let install = installUpdate()
+            switch loginHandOver.turnOff(updateWaits: install != nil) {
+            case .startCopy: handOver { [weak self] in self?.finishHandOver(hasNewCopy: $0) }
+            case .wait: break
+            case .updateFirst:
+                turnsOffLoginAfterUpdate = true
+                install?()
+            }
         } else if !on || loginHandOver.turnOn() {
             loginItem.set(on)
         }
         refresh()
+    }
+
+    /// For the next copy, after an update.
+    private var turnsOffLoginAfterUpdate: Bool {
+        get { UserDefaults.standard.bool(forKey: Self.offAfterUpdateKey) }
+        set { UserDefaults.standard.set(newValue ? true : nil, forKey: Self.offAfterUpdateKey) }
     }
 
     private func finishHandOver(hasNewCopy: Bool) {
@@ -103,7 +121,7 @@ final class ReceiverModel: ObservableObject {
         let size = NSScreen.screens.first(where: \.isBuiltIn)?.frame.size
         let screenSize = size.map { DisplaySize(width: Int($0.width), height: Int($0.height)) }
         if overview.screenSize != screenSize { overview.screenSize = screenSize }
-        let isOn = loginItem.isOn && !loginHandOver.isTurningOff
+        let isOn = loginItem.isOn && !loginHandOver.isTurningOff && !turnsOffLoginAfterUpdate
         if opensAtLogin != isOn { opensAtLogin = isOn }
         if loginNeedsApproval != loginItem.needsApproval { loginNeedsApproval = loginItem.needsApproval }
     }

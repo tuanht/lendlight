@@ -1,6 +1,14 @@
 /// Turning off "Open at login" on the iMac, which first needs a new copy of the app. That takes a while, and the user can
 /// click again meanwhile. The last click wins.
 public struct LoginHandOver: Equatable, Sendable {
+    public enum Step: Equatable, Sendable {
+        case startCopy
+        /// A new copy is already on its way.
+        case wait
+        /// Install the update that waits, and turn it off after that.
+        case updateFirst
+    }
+
     private var isRunning = false
     private var isWanted = false
 
@@ -9,11 +17,12 @@ public struct LoginHandOver: Equatable, Sendable {
     /// Show the switch as off then, although macOS doesn't know yet.
     public var isTurningOff: Bool { isRunning && isWanted }
 
-    /// Returns whether to start a new copy. Otherwise one is already on its way.
-    public mutating func turnOff() -> Bool {
+    /// `updateWaits` means that Sparkle replaces the app when this copy quits. The new copy would run already then.
+    public mutating func turnOff(updateWaits: Bool) -> Step {
+        if updateWaits, !isRunning { return .updateFirst }
         defer { isRunning = true }
         isWanted = true
-        return !isRunning
+        return isRunning ? .wait : .startCopy
     }
 
     /// Returns whether to turn it on. Otherwise it was never off.

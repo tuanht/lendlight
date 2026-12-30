@@ -4,6 +4,7 @@ import SwiftUI
 /// The content of the main window.
 struct SenderView: View {
     @ObservedObject var model: SenderModel
+    let updater: Updater
     @State private var explainsAccessibility = false
 
     var body: some View {
@@ -27,6 +28,7 @@ struct SenderView: View {
                 screenRecordingRow
                 accessibilityRow
             }
+            UpdateRows(updater: updater)
         }
         .formStyle(.grouped)
         .sheet(isPresented: Binding { model.isSetupOpen } set: { if !$0 { model.dismissSetupSheet() } }) {

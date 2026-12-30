@@ -13,7 +13,7 @@ struct SenderApp: App {
 
     var body: some Scene {
         MenuBarExtra {
-            SenderMenu(model: delegate.model) { delegate.mainWindow.show() }
+            SenderMenu(model: delegate.model, updater: delegate.updater) { delegate.mainWindow.show() }
         } label: {
             SenderIcon(model: delegate.model)
         }
@@ -25,7 +25,8 @@ struct SenderApp: App {
 @MainActor
 final class SenderDelegate: NSObject, NSApplicationDelegate {
     let model: SenderModel
-    private(set) lazy var mainWindow = MainWindowController(title: "Lendlight", content: SenderView(model: model))
+    let updater = Updater()
+    private(set) lazy var mainWindow = MainWindowController(title: "Lendlight", content: SenderView(model: model, updater: updater))
 
     private let hasApproval: Bool
     private var signals: [DispatchSourceSignal] = []
@@ -58,6 +59,8 @@ final class SenderDelegate: NSObject, NSApplicationDelegate {
         mainWindow.onClose = { [model] in model.windowClosed() }
         model.onHidingPicture = { [weak self] in self?.mainWindow.leave($0) }
         model.start()
+        updater.isBusy = { [model, mainWindow] in model.overview.isBusyForUpdate || mainWindow.isOpen }
+        updater.start()
         if !hasApproval { mainWindow.show() }
     }
 
@@ -80,6 +83,7 @@ final class SenderDelegate: NSObject, NSApplicationDelegate {
 
 struct SenderMenu: View {
     @ObservedObject var model: SenderModel
+    let updater: Updater
     let open: () -> Void
 
     var body: some View {
@@ -98,6 +102,7 @@ struct SenderMenu: View {
             }
         }
         Divider()
+        UpdateMenuLine(updater: updater)
         Button("Open Lendlight…", action: open)
         Button("Quit Lendlight") { NSApp.terminate(nil) }
     }
