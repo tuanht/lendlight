@@ -75,6 +75,22 @@ public struct UpdatePolicy: Equatable, Sendable {
         }
     }
 
+    /// Whether the user may replace this app without an administrator's password. Otherwise Sparkle would open a window.
+    public static func canReplace(_ app: URL) -> Bool {
+        let files = FileManager.default, folder = app.deletingLastPathComponent()
+        guard !app.pathComponents.contains("AppTranslocation"),
+              files.isWritableFile(atPath: app.path), files.isWritableFile(atPath: folder.path) else { return false }
+        let owner = try? files.attributesOfItem(atPath: app.path)[.ownerAccountID] as? NSNumber
+        return owner?.uint32Value == getuid()
+    }
+
+    /// Whether a check ended because an update couldn't be unpacked, verified or installed. A feed that can't be loaded
+    /// has the same code as a failed download, so it isn't one of them.
+    public static func isFailure(sparkleCode code: Int) -> Bool {
+        let cancelled = 4007, putOff = 4008
+        return (3000 ..< 5000).contains(code) && code != cancelled && code != putOff
+    }
+
     private mutating func beginQuiet(_ uptime: Double) {
         quietSince = uptime
         hasInstalled = false

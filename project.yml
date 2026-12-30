@@ -3,6 +3,10 @@ name: Lendlight
 packages:
   CableCore:
     path: CableCore
+  # The only framework that isn't Apple's. It updates the releases.
+  Sparkle:
+    url: https://github.com/sparkle-project/Sparkle
+    exactVersion: 2.11.2
 
 settings:
   base:
@@ -12,6 +16,8 @@ settings:
     ONLY_ACTIVE_ARCH: NO
     MARKETING_VERSION: "0.9.0"
     CURRENT_PROJECT_VERSION: "1"
+    # The public half of the key that signs the updates. It isn't secret.
+    UPDATE_KEY: ""
 
 targets:
   Sender:
@@ -23,10 +29,12 @@ targets:
       - path: Shared
     dependencies:
       - package: CableCore
+      - package: Sparkle
     settings:
       base:
         ARCHS: arm64
         PRODUCT_BUNDLE_IDENTIFIER: dev.lendlight.sender
+        UPDATE_FEED: https://github.com/tuanht/lendlight/releases/latest/download/appcast-lendlight.xml
         PRODUCT_NAME: Lendlight
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         PRODUCT_MODULE_NAME: Sender
@@ -41,6 +49,13 @@ targets:
         LSUIElement: true
         NSLocalNetworkUsageDescription: Lendlight finds your iMac over the cable and sends it the picture.
         NSBonjourServices: ["_lendlight._tcp"]
+        # Read by Sparkle, which runs only in releases.
+        SUFeedURL: $(UPDATE_FEED)
+        SUPublicEDKey: $(UPDATE_KEY)
+        SUEnableAutomaticChecks: true
+        SUAutomaticallyUpdate: true
+        SUScheduledCheckInterval: 86400
+        SUEnableSystemProfiling: false
 
   Receiver:
     type: application
@@ -57,10 +72,12 @@ targets:
       - path: Shared
     dependencies:
       - package: CableCore
+      - package: Sparkle
     settings:
       base:
         ARCHS: "arm64 x86_64"
         PRODUCT_BUNDLE_IDENTIFIER: dev.lendlight.receiver
+        UPDATE_FEED: https://github.com/tuanht/lendlight/releases/latest/download/appcast-lendlight-display.xml
         PRODUCT_NAME: Lendlight Display
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         PRODUCT_MODULE_NAME: Receiver
@@ -74,6 +91,13 @@ targets:
         LSUIElement: true
         NSLocalNetworkUsageDescription: Lendlight Display waits for your Mac on the cable and shows its picture.
         NSBonjourServices: ["_lendlight._tcp"]
+        # Read by Sparkle, which runs only in releases.
+        SUFeedURL: $(UPDATE_FEED)
+        SUPublicEDKey: $(UPDATE_KEY)
+        SUEnableAutomaticChecks: true
+        SUAutomaticallyUpdate: true
+        SUScheduledCheckInterval: 86400
+        SUEnableSystemProfiling: false
 
   linktest:
     type: tool

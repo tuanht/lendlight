@@ -28,5 +28,17 @@
 	</array>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Lendlight finds your iMac over the cable and sends it the picture.</string>
+	<key>SUAutomaticallyUpdate</key>
+	<true/>
+	<key>SUEnableAutomaticChecks</key>
+	<true/>
+	<key>SUEnableSystemProfiling</key>
+	<false/>
+	<key>SUFeedURL</key>
+	<string>$(UPDATE_FEED)</string>
+	<key>SUPublicEDKey</key>
+	<string>$(UPDATE_KEY)</string>
+	<key>SUScheduledCheckInterval</key>
+	<integer>86400</integer>
 </dict>
 </plist>

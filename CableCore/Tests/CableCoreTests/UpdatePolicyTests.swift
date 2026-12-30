@@ -115,4 +115,41 @@ final class UpdatePolicyTests: XCTestCase {
         XCTAssertFalse(policy.shouldInstall(uptime: 100))
         XCTAssertNil(policy.menuTitle(date: start.addingTimeInterval(8 * day)))
     }
+
+    // MARK: Facts about the copy and Sparkle
+
+    func testWhichCopyCanBeReplaced() throws {
+        let files = FileManager.default
+        let folder = files.temporaryDirectory.appending(path: "UpdatePolicyTests-\(UUID().uuidString)")
+        let app = folder.appending(path: "Test.app")
+        try files.createDirectory(at: app, withIntermediateDirectories: true)
+        defer {
+            for url in [folder, app] { try? files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path) }
+            try? files.removeItem(at: folder)
+        }
+        XCTAssertTrue(UpdatePolicy.canReplace(app))
+        try files.setAttributes([.posixPermissions: 0o555], ofItemAtPath: app.path)
+        XCTAssertFalse(UpdatePolicy.canReplace(app))
+        try files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: app.path)
+        try files.setAttributes([.posixPermissions: 0o555], ofItemAtPath: folder.path)
+        XCTAssertFalse(UpdatePolicy.canReplace(app), "Sparkle puts the new one beside it")
+        XCTAssertFalse(UpdatePolicy.canReplace(URL(fileURLWithPath: "/System/Applications/Calculator.app")))
+    }
+
+    /// macOS runs an app from there when it was opened where the browser put it.
+    func testHiddenCopyCannotBeReplaced() throws {
+        let files = FileManager.default
+        let folder = files.temporaryDirectory.appending(path: "UpdatePolicyTests-\(UUID().uuidString)")
+        let app = folder.appending(path: "AppTranslocation/1/d/Test.app")
+        try files.createDirectory(at: app, withIntermediateDirectories: true)
+        defer { try? files.removeItem(at: folder) }
+        XCTAssertFalse(UpdatePolicy.canReplace(app))
+    }
+
+    /// Codes from Sparkle's `SUErrors.h`.
+    func testWhichErrorsMeanThatAnUpdateFailed() {
+        for code in [3000, 3001, 3002, 4000, 4005, 4012] { XCTAssertTrue(UpdatePolicy.isFailure(sparkleCode: code), "\(code)") }
+        // No update, a feed that can't be loaded, cancelled by the user, put off by the user.
+        for code in [1001, 1002, 2001, 4007, 4008] { XCTAssertFalse(UpdatePolicy.isFailure(sparkleCode: code), "\(code)") }
+    }
 }
