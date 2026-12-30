@@ -497,3 +497,19 @@ Test releases with the certificate "Lendlight Releases", from a feed on each Mac
 - **Own builds on both Macs,** signed with the same certificate: they connected without a new question, control was ready, and Sparkle's last check stayed empty. The only TCP connection of each app was the one between the Macs.
 - **What makes the iMac wait:** a connected Mac while **Keep this iMac unlocked while a Mac is connected** is on, and an open window. Both held the update back for as long as they lasted.
 - **Not tested:** **Update Now** with the picture on, turning **Open at login** off while an update waits or on after an update, the menu line after 7 days, an old version on one Mac with a new one on the other, and the real feed on GitHub.
+
+## The window at the start, December 30, 2026
+
+Debug builds of `501c74c`, on the MacBook with macOS 27.0.1 and the iMac with macOS 15.8.3. The list of windows from macOS showed whether the app's window was open, 4 seconds after each start on the iMac.
+
+| Start | Window on the MacBook | Window on the iMac |
+|---|---|---|
+| Opened by the user | open | open |
+| Login, simulated | closed | closed |
+| Opened again while it runs in the menu bar | open | open |
+| After an update without a window, simulated | closed | closed |
+| The next start by the user | open | open |
+
+- For the login, the MacBook's app got the login event of macOS, and the iMac's app got the variable that its launchd agent sets.
+- `scripts/deploy-receiver.sh` copied the debug app to the iMac, and its signature was valid there.
+- **Not tested:** a real login, a restart after a crash, and an update with the window open.
