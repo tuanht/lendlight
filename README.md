@@ -25,7 +25,9 @@ This is early software. Its author uses it on one pair of Macs: a MacBook Pro (M
 
 ## Install
 
-There is no download yet. You build both apps on the sending Mac. [Development](docs/development.md) has more on building.
+Download both apps from [Releases](https://github.com/tuanht/lendlight/releases). The notes there say how to open them, because macOS blocks them at first.
+
+Or build both apps yourself on the sending Mac. [Development](docs/development.md) has more on building.
 
 1. On the iMac, turn on **Remote Login** in **System Settings > General > Sharing**.
 2. In the project folder, copy `.env.example` to `.env`. Fill in your Apple Development team ID as `DEVELOPMENT_TEAM`, and the iMac's `user@host` as `IMAC_HOST`.
