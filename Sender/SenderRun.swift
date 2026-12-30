@@ -74,6 +74,8 @@ final class SenderRun: @unchecked Sendable {
     var onBrightness: ((BrightnessEvent) -> Void)?
     /// Called on the same queue. Set it before `start`.
     var onInput: ((InputLink) -> Void)?
+    /// Called on the same queue, apart from `onChange` because it changes every second. Nil without a connection. Set it before `start`.
+    var onPerformance: ((Performance?) -> Void)?
 
     private let options: Options
     private let settings: UserDefaults?
@@ -89,6 +91,10 @@ final class SenderRun: @unchecked Sendable {
     private var progress = LinkProgress()
     private var attempt: ConnectionAttempt?
     private var channel: SenderChannel?
+    /// The numbers of `channel`.
+    private var performance: Performance? {
+        didSet { if performance != oldValue { onPerformance?(performance) } }
+    }
     /// No `found` before this time.
     private var nextLook = DispatchTime.now()
     private var isCaptureAllowed = true
@@ -129,6 +135,8 @@ final class SenderRun: @unchecked Sendable {
                 }
             }
         }
+        // Without a connection there is no `performance`, and a late second is dropped.
+        picture.onSecond = { [weak self] second in self?.onQueue { $0.performance?.second = second } }
         wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didWakeNotification, object: nil, queue: nil) { [weak self] _ in self?.onQueue { $0.macWoke() } }
         power.onEvent = { [weak self] in self?.screenChanged($0) }
@@ -463,6 +471,7 @@ final class SenderRun: @unchecked Sendable {
 
     private func open(_ channel: SenderChannel, to id: String) {
         self.channel = channel
+        performance = Performance()
         channel.onRequest = { [weak self, weak channel] request in
             self?.onQueue {
                 guard let channel, $0.channel === channel else { return }
@@ -505,7 +514,8 @@ final class SenderRun: @unchecked Sendable {
         channel.onCableSpeed = { [weak self, weak channel] speed in
             self?.onQueue {
                 guard let channel, $0.channel === channel else { return }
-                log("cable speed: \(Self.text(of: speed))")
+                log("cable speed: \(speed.text)")
+                $0.performance?.cableSpeed = speed
             }
         }
         channel.onEnd = { [weak self, weak channel] reason in
@@ -513,6 +523,7 @@ final class SenderRun: @unchecked Sendable {
                 guard let channel, $0.channel === channel else { return }
                 log("connection lost: \(reason)")
                 $0.channel = nil
+                $0.performance = nil
                 $0.picture.connectionEnded()
                 $0.onBrightness?(.ended)
                 $0.onInput?(.ended)
@@ -520,15 +531,6 @@ final class SenderRun: @unchecked Sendable {
             }
         }
         channel.start()
-    }
-
-    private static func text(of speed: CableSpeed) -> String {
-        switch speed {
-        case .measuring: "measuring"
-        case .measured(let bitsPerSecond): String(format: "%.1f Gbit/s", bitsPerSecond / 1e9)
-        case .unknown: "unknown"
-        case .outdated: "outdated"
-        }
     }
 
     private func lost() {
@@ -550,6 +552,7 @@ final class SenderRun: @unchecked Sendable {
             onInput?(.ended)
         }
         channel = nil
+        performance = nil
         progress.stopped()
     }
 

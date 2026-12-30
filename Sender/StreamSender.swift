@@ -40,6 +40,9 @@ final class StreamSender: @unchecked Sendable {
     /// The capture brought its first frame. Set it before `start`.
     var onFirstFrame: (() -> Void)?
 
+    /// The numbers of the last second, once a second. Set it before `start`.
+    var onSecond: ((Performance.Second) -> Void)?
+
     private let channel: SenderChannel
     private let capture: ScreenCapture
     private let firstSize: ShownSize
@@ -88,7 +91,7 @@ final class StreamSender: @unchecked Sendable {
     private var lastChecked: UInt32
 
     private struct Statistics {
-        var frames = 0, bytes = 0, tiles = 0, unchanged = 0, reduced = 0, heldBack = 0
+        var frames = 0, shown = 0, bytes = 0, tiles = 0, unchanged = 0, reduced = 0, heldBack = 0
         /// From when macOS shows the frame, and from when it delivered it, until the iMac shows it.
         var delay = Durations(), wholeDelay = Durations()
         var comparing = Durations(), encoding = Durations(), sending = Durations()
@@ -256,6 +259,7 @@ final class StreamSender: @unchecked Sendable {
     private func confirmed(_ number: UInt32, at time: UInt64) {
         // Older ones belong to the picture before this one.
         guard !hasEnded, number > before else { return }
+        statistics.shown += 1
         // The held-back tiles are read from `current`, so make that the newest frame first.
         let dirty = takeNewest()
         // Without room, this only adds them to the held-back tiles, and the confirmation sends them all.
@@ -443,11 +447,12 @@ final class StreamSender: @unchecked Sendable {
         guard !hasEnded else { return }
         let second = statistics
         statistics = Statistics()
-        log(String(format: "%d fps, %d of them nv12, %.0f Mbit/s, %d tiles per frame, %d held back, %d tiles unchanged; median / highest: "
+        log(String(format: "%d fps, %d shown, %d of them nv12, %.0f Mbit/s, %d tiles per frame, %d held back, %d tiles unchanged; median / highest: "
                        + "delay %@, since delivery %@, comparing %@, encoding %@, sending %@",
-                   second.frames, second.reduced, Double(second.bytes) * 8 / 1e6,
+                   second.frames, second.shown, second.reduced, Double(second.bytes) * 8 / 1e6,
                    second.frames == 0 ? 0 : second.tiles / second.frames, second.heldBack, second.unchanged,
                    second.delay.text, second.wholeDelay.text, second.comparing.text, second.encoding.text, second.sending.text))
+        onSecond?(Performance.Second(delay: second.delay.seconds(share: 0.5), shown: second.shown, bytes: second.bytes))
         if options.verify, lastChecked != lastNumber {
             // With changes held back, it has to wait until they are sent.
             wantsChecksum = true

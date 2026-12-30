@@ -22,6 +22,8 @@ final class SenderPicture: @unchecked Sendable {
 
     /// The picture ended by itself, and the iMac shows its own desktop. Set it before the first call.
     var onProblem: ((Problem) -> Void)?
+    /// The numbers of each second of the picture, and nil when it ends. Called on a queue of its own. Set it before the first call.
+    var onSecond: ((Performance.Second?) -> Void)?
 
     private let options: StreamSender.Options
     private let showsPattern: Bool
@@ -219,6 +221,13 @@ final class SenderPicture: @unchecked Sendable {
                 self.patience.showed(at: time)
             }
         }
+        stream.onSecond = { [weak self, weak stream] second in
+            self?.queue.async {
+                // It may cross with the end of its stream.
+                guard let self, let stream, stream === self.stream else { return }
+                self.onSecond?(second)
+            }
+        }
         self.stream = stream
         stream.start()
         checkLater(stream, on: channel)
@@ -273,8 +282,10 @@ final class SenderPicture: @unchecked Sendable {
     private func endStream() {
         cancelRetry()
         isWaitingForSize = false
-        stream?.stop()
-        stream = nil
+        guard let stream else { return }
+        stream.stop()
+        self.stream = nil
+        onSecond?(nil)
     }
 
     private func capture(_ size: ShownSize) {
