@@ -173,7 +173,7 @@ final class SenderModel: ObservableObject {
         guard hasStatus else { return }
         changes.replaced.forEach(run.forget)
         if changes.hasNewApproval {
-            loginItem.turnOnOnce()
+            if !isDebugBuild { loginItem.turnOnOnce() }
             refresh()
         }
     }

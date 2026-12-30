@@ -130,7 +130,7 @@ only `PerformanceRows` observes.
 
 ## Updates
 
-- [Sparkle](https://sparkle-project.org) downloads, checks and installs. It is the only framework that isn't Apple's. `Updater` creates it only with the flag `DISTRIBUTION`, which `scripts/release.sh` sets. Any other build asks nobody.
+- [Sparkle](https://sparkle-project.org) downloads, checks and installs. It is the only framework that isn't Apple's. `Updater` creates it only with the flag `DISTRIBUTION`, which `scripts/release.sh` sets. Any other build asks nobody. A debug build has its own bundle ID (`AppIdentifier`), but shares the brightness lock and the check for a second copy with the release.
 - Each app reads its own feed from the latest GitHub release. The feed isn't signed, but each zip is, with an EdDSA key whose public half is in the app.
 - Sparkle hands over a block that installs the update. `Updater` keeps it, asks once a second whether the app is busy, and calls it after 60 quiet seconds. Sparkle also installs when the app quits.
 - The releases have a self-signed certificate, so that macOS keeps the permissions. Without a Team ID, the hardened runtime needs the entitlement `com.apple.security.cs.disable-library-validation` to load Sparkle.

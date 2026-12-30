@@ -1,14 +1,14 @@
 import AppKit
 import CableCore
 
-/// Between two copies of this app. Anybody can send them, so they only open the window or end a wait.
+/// Between two copies of this app, a debug build and a release included. Anybody can send them, so they only open the window or end a wait.
 enum Call: String {
     /// To the first copy, and its answer once the window is open.
     case open, opened
     /// From a new copy that waits until the one before it is gone.
     case waiting
 
-    var name: Notification.Name { Notification.Name("\(Bundle.main.bundleIdentifier ?? "").\(rawValue)") }
+    var name: Notification.Name { Notification.Name("\(AppIdentifier.release(Bundle.main.bundleIdentifier ?? "")).\(rawValue)") }
 
     func send() {
         DistributedNotificationCenter.default().postNotificationName(name, object: nil, deliverImmediately: true)
@@ -28,6 +28,7 @@ func yieldToFirstCopy(isTest: ([String]) -> Bool, quietly: Bool = false) {
     guard quietly || bringToFront(first), stays(first) else {
         return log("another copy runs, but it is quitting or doesn't answer, so this one starts")
     }
+    log("\(first.localizedName ?? "another copy") runs already, so this one ends")
     exit(0)
 }
 
@@ -44,7 +45,7 @@ private func firstCopy(isTest: ([String]) -> Bool) -> NSRunningApplication? {
     guard let identifier = Bundle.main.bundleIdentifier else { return nil }
     // A copy started from the terminal isn't in the list yet.
     let own = getpid()
-    return NSRunningApplication.runningApplications(withBundleIdentifier: identifier).first {
+    return AppIdentifier.both(identifier).flatMap(NSRunningApplication.runningApplications(withBundleIdentifier:)).first {
         // Of two copies that start at the same time, one has to stay.
         $0.processIdentifier != own && ($0.isFinishedLaunching || $0.processIdentifier < own)
             && !isTest(ProcessArguments.of($0.processIdentifier) ?? [])

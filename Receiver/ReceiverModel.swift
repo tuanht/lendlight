@@ -151,8 +151,10 @@ final class ReceiverModel: ObservableObject {
         let hasNewApproval = next.hasNewApproval(since: overview)
         if next != overview { overview = next }
         if hasNewApproval {
-            loginItem.turnOnOnce()
-            renewLogin(isFresh: true)
+            if !isDebugBuild {
+                loginItem.turnOnOnce()
+                renewLogin(isFresh: true)
+            }
             refresh()
         }
     }

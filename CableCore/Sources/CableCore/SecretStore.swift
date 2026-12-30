@@ -16,7 +16,7 @@ public protocol RemovableStore: SecretStore {
 
 /// Only the two apps reach their keys, so tests and tools can't touch them by accident.
 private func isApp(_ bundleIdentifier: String) -> Bool {
-    ["dev.lendlight.sender", "dev.lendlight.receiver"].contains(bundleIdentifier)
+    ["dev.lendlight.sender", "dev.lendlight.receiver"].contains(AppIdentifier.release(bundleIdentifier))
 }
 
 /// One file for each account, which only this user can read. The Keychain would ask for the password after every update:

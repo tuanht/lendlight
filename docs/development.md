@@ -12,7 +12,6 @@ Copy `.env.example` to `.env` and fill it in. Git ignores the file. Never commit
 |---|---|
 | `DEVELOPMENT_TEAM` | Your Apple Development team ID |
 | `IMAC_HOST` | `user@host` of the iMac, which needs **Remote Login** turned on |
-| `SIGNING_IDENTITY` | Optional: the name of a certificate in your Keychain that signs in place of Apple's |
 
 `project.yml` describes the Xcode project. `Lendlight.xcodeproj` is generated from it and not in Git. Run `scripts/generate.sh` after a fresh clone and whenever a source file is added, moved or removed.
 
@@ -26,39 +25,48 @@ Copy `.env.example` to `.env` and fill it in. Git ignores the file. Never commit
 
 ```sh
 scripts/generate.sh
-xcodebuild -scheme Sender -configuration Release -destination 'generic/platform=macOS' \
+xcodebuild -scheme Sender -configuration Debug -destination 'generic/platform=macOS' \
     -derivedDataPath build build
 ```
 
+- **Debug and release** are two apps for macOS, so that a test can't harm the installed release:
+
+  | | Release | Debug |
+  |---|---|---|
+  | Names | `Lendlight`, `Lendlight Display` | `Lendlight Debug`, `Lendlight Display Debug` |
+  | Bundle IDs | `dev.lendlight.sender`, `dev.lendlight.receiver` | The same with `.debug` at the end |
+  | Made by | `scripts/release.sh` | `xcodebuild`, `scripts/deploy-receiver.sh` |
+  | Certificate | Lendlight Releases | Your Apple Development certificate |
+  | Updates | By itself, from GitHub | None |
+
+  Permissions, keys, settings and **Open at login** are separate, so allow and connect the debug apps once. They never turn on **Open at login** by themselves. Only one of the two can run on a Mac: the second one opens the window of the first and ends. Quit the release first.
 - **Signing:** always sign with the same certificate. With another one, macOS asks for the permissions again. The iMac's firewall also drops connections to a program without a valid signature.
 - **Without a certificate:** add `CODE_SIGNING_ALLOWED=NO` to see whether the code builds. That is what CI does.
 - **Older compilers:** CI uses an older Xcode, which can give up on a long expression ("unable to type-check this expression in reasonable time"). Split such an expression into steps.
 
-## Install on the Mac
+## Run on the Mac
+
+Quit Lendlight, then open the build:
 
 ```sh
-ditto build/Build/Products/Release/Lendlight.app /Applications/Lendlight.app
+open "build/Build/Products/Debug/Lendlight Debug.app"
 ```
 
-With `SIGNING_IDENTITY`, sign the build before that. `scripts/deploy-receiver.sh` does it by itself for the iMac:
+## Run on the iMac
 
-```sh
-scripts/sign.sh build/Build/Products/Release/Lendlight.app "Lendlight Releases"
-```
+Quit both Lendlight Display and Lendlight Display Debug there. Then `scripts/deploy-receiver.sh` builds the debug app and copies it to `~/Applications` on the iMac. It never touches the release. Open the app there.
 
-## Install on the iMac
-
-Quit Lendlight Display there first. Then `scripts/deploy-receiver.sh` builds it and copies it to `~/Applications` on the iMac.
+Never replace a release by hand. It updates itself after a new version is published. Only the first one with an updater, 0.10.0, has to be installed by hand.
 
 If **Open at login** is on, macOS's `launchd` starts the app after a login and again after a crash. A copy that you open by hand is not watched. To start the watched copy without a new login, run this on the iMac:
 
 ```sh
-launchctl kickstart gui/$(id -u)/dev.lendlight.receiver.agent
+launchctl kickstart gui/$(id -u)/dev.lendlight.receiver.debug.agent
 ```
 
-With `SIGNING_IDENTITY`, launchd refuses a new build in the same login session. Open the app by hand once and wait about a minute before you run the command.
+The agent of the release has no `.debug` in its name. After an update, launchd refuses the release until it has registered itself again, which takes about a minute.
 
-`ps` shows that copy as `Contents/MacOS/Lendlight Display`, without the name of the app bundle.
+`ps` shows that copy as `Contents/MacOS/Lendlight Display Debug`, without the name of the app bundle.
 
 ## Test
 
@@ -143,11 +151,6 @@ python3 -m http.server 8765 --bind localhost --directory build/release/test/2
 ```
 
 Never publish a test release.
-
-### Signatures and permissions
-
-A build with another certificate than the one before has the same bundle ID, so macOS mixes up their permissions. Don't switch between them on a Mac that you use every day. With `SIGNING_IDENTITY="Lendlight Releases"`, own builds and releases have the same one.
-
 ## Rules of the code
 
 - **Frameworks:** only Apple's in the apps, except Sparkle, which only `Shared/Updater.swift` uses. XcodeGen is a build tool.

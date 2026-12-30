@@ -39,11 +39,16 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         PRODUCT_MODULE_NAME: Sender
         SWIFT_OBJC_BRIDGING_HEADER: Sender/Sender-Bridging-Header.h
+      configs:
+        # Another app for macOS, next to the release.
+        Debug:
+          PRODUCT_BUNDLE_IDENTIFIER: dev.lendlight.sender.debug
+          PRODUCT_NAME: Lendlight Debug
     info:
       path: Sender/Info.plist
       properties:
-        CFBundleDisplayName: Lendlight
-        CFBundleName: Lendlight
+        CFBundleDisplayName: $(PRODUCT_NAME)
+        CFBundleName: $(PRODUCT_NAME)
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSUIElement: true
@@ -65,10 +70,12 @@ targets:
       - path: Receiver
         excludes: ["*.agent.plist"]
       - path: Receiver/dev.lendlight.receiver.agent.plist
-        buildPhase:
+        buildPhase: &agent
           copyFiles:
             destination: wrapper
             subpath: Contents/Library/LaunchAgents
+      - path: Receiver/dev.lendlight.receiver.debug.agent.plist
+        buildPhase: *agent
       - path: Shared
     dependencies:
       - package: CableCore
@@ -81,11 +88,19 @@ targets:
         PRODUCT_NAME: Lendlight Display
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         PRODUCT_MODULE_NAME: Receiver
+      configs:
+        # Another app for macOS, next to the release, with its own agent of launchd.
+        Debug:
+          PRODUCT_BUNDLE_IDENTIFIER: dev.lendlight.receiver.debug
+          PRODUCT_NAME: Lendlight Display Debug
+          EXCLUDED_SOURCE_FILE_NAMES: dev.lendlight.receiver.agent.plist
+        Release:
+          EXCLUDED_SOURCE_FILE_NAMES: dev.lendlight.receiver.debug.agent.plist
     info:
       path: Receiver/Info.plist
       properties:
-        CFBundleDisplayName: Lendlight Display
-        CFBundleName: Lendlight Display
+        CFBundleDisplayName: $(PRODUCT_NAME)
+        CFBundleName: $(PRODUCT_NAME)
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSUIElement: true

@@ -29,23 +29,23 @@ Download both apps from [Releases](https://github.com/tuanht/lendlight/releases)
 
 From version 0.10.0 on, both apps update themselves, see [Updates](#updates). To move there from 0.9.0, install both by hand once. macOS then asks for the permissions again, and perhaps one last time for the password of your login keychain. Allow it, so that the two Macs stay connected to each other.
 
-Or build both apps yourself on the sending Mac. [Development](docs/development.md) has more on building.
+Or build both apps yourself on the sending Mac. They are called **Lendlight Debug** and **Lendlight Display Debug**, and macOS treats them as other apps than the ones from Releases. So they need their own permissions, and the two Macs have to be connected once more. Quit the other two apps first, because only one of each can run. [Development](docs/development.md) has more on building.
 
 1. On the iMac, turn on **Remote Login** in **System Settings > General > Sharing**.
 2. In the project folder, copy `.env.example` to `.env`. Fill in your Apple Development team ID as `DEVELOPMENT_TEAM`, and the iMac's `user@host` as `IMAC_HOST`.
-3. Install the iMac's app. This copies Lendlight Display to `~/Applications` on the iMac:
+3. Install the iMac's app. This copies Lendlight Display Debug to `~/Applications` on the iMac:
 
    ```sh
    brew install xcodegen
    scripts/deploy-receiver.sh
    ```
 
-4. Build the Mac's app and put it in Applications:
+4. Build the Mac's app and open it:
 
    ```sh
-   xcodebuild -scheme Sender -configuration Release -destination 'generic/platform=macOS' \
+   xcodebuild -scheme Sender -configuration Debug -destination 'generic/platform=macOS' \
        -derivedDataPath build build
-   ditto build/Build/Products/Release/Lendlight.app /Applications/Lendlight.app
+   open "build/Build/Products/Debug/Lendlight Debug.app"
    ```
 
 Keep signing with the same certificate. Otherwise macOS asks for the permissions again.

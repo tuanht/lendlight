@@ -5,7 +5,7 @@ Usage: scripts/gpu-test.py displaybridge | lendlight | lendlight-whole-frames
        scripts/gpu-test.py read FILE    shows a recorded powermetrics file again (needs FILE.phases)
 
 For displaybridge, connect it first at 5120 x 2880. For the others, the script starts Lendlight,
-which has to be built (Release), and Lendlight Display has to run on the iMac.
+the release in /Applications, and Lendlight Display has to run on the iMac.
 Asks for the password, because powermetrics needs it. Takes three and a half minutes.
 Leave the Mac alone while it runs. The results are kept in build/gpu-test/.
 """
@@ -14,7 +14,7 @@ from datetime import datetime
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "build", "gpu-test")
-APP = os.path.join(ROOT, "build/Build/Products/Release/Lendlight.app")
+APP = "/Applications/Lendlight.app"
 SKIP = 5  # Seconds at the start of each phase that don't count.
 
 

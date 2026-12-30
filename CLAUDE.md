@@ -18,8 +18,8 @@ Use the scheme `Receiver` for the iMac's app.
 ## Debug and release apps
 
 - Always build and test with the Debug configuration. Only `scripts/release.sh` makes release builds.
-- If the release app is running, quit it, then run the debug app from its build folder.
-- Never replace an installed release app by hand, also not with `ditto` or `scripts/deploy-receiver.sh`. The only way to upgrade it is to publish a new version on GitHub and let the app update itself.
+- The debug apps are `Lendlight Debug` and `Lendlight Display Debug`, with their own bundle IDs, permissions and keys. Only one of debug and release can run, so quit the release app first. Run the Mac's from its build folder, and copy the iMac's with `scripts/deploy-receiver.sh`.
+- Never replace an installed release app by hand, except to install 0.10.0 once, the first version with an updater. The only way to upgrade it is to publish a new version on GitHub and let the app update itself.
 
 ## Rules
 

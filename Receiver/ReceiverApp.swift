@@ -48,7 +48,7 @@ final class ReceiverDelegate: NSObject, NSApplicationDelegate {
         model = ReceiverModel(StreamReceiver(credentials: credentials, loopback: false, smallWindow: false,
                                              brightness: failsSwitch ? .failingSwitch : .normal, input: .normal),
                               approved: credentials.trusted.all,
-                              loginItem: LoginItem(SMAppService.agent(plistName: "dev.lendlight.receiver.agent.plist"), build: buildHash))
+                              loginItem: LoginItem(SMAppService.agent(plistName: "\(Bundle.main.bundleIdentifier ?? "").agent.plist"), build: buildHash))
         super.init()
     }
 
