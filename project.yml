@@ -17,7 +17,7 @@ settings:
     MARKETING_VERSION: "0.9.0"
     CURRENT_PROJECT_VERSION: "1"
     # The public half of the key that signs the updates. It isn't secret.
-    UPDATE_KEY: ""
+    UPDATE_KEY: "y/i+J5Wy5Q+joWzaA1emUoP7ghvpQ6SnAShPm+BgDJI="
 
 targets:
   Sender:

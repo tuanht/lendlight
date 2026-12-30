@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds Lendlight Display and copies it to ~/Applications on the iMac.
-# Needs DEVELOPMENT_TEAM and IMAC_HOST in .env, and Remote Login turned on at the iMac.
+# Needs DEVELOPMENT_TEAM and IMAC_HOST in .env, and Remote Login turned on at the iMac. SIGNING_IDENTITY is optional.
 set -eu
 cd "$(dirname "$0")/.."
 . ./.env
@@ -13,6 +13,8 @@ new=Applications/lendlight-display-new
 scripts/generate.sh
 xcodebuild -quiet -scheme Receiver -configuration Release -destination 'generic/platform=macOS' \
     -derivedDataPath build build
+
+if [ -n "${SIGNING_IDENTITY:-}" ]; then scripts/sign.sh "$app" "$SIGNING_IDENTITY"; fi
 
 # The iMac's firewall drops programs without a valid signature.
 codesign --verify --deep --strict "$app"
