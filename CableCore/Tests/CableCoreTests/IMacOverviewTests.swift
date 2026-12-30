@@ -204,4 +204,21 @@ final class IMacOverviewTests: XCTestCase {
         XCTAssertFalse(controlled(true).isControlled)
         XCTAssertEqual(controlled(true).menu.count, 2)
     }
+
+    // MARK: Updates
+
+    func testNoUpdateWhileTheIMacIsInUse() {
+        XCTAssertTrue(overview(approved: [book], connected: (book, .on)).isBusyForUpdate(keepsUnlocked: false))
+        XCTAssertTrue(overview(approved: [book], connected: (book, .unknown)).isBusyForUpdate(keepsUnlocked: false))
+        XCTAssertFalse(overview(approved: [book], connected: (book, .off)).isBusyForUpdate(keepsUnlocked: false))
+        var controlled = overview(approved: [book])
+        controlled.connected = ConnectedMac(id: id(book), name: book.name, display: .off, isControlling: true)
+        XCTAssertTrue(controlled.isBusyForUpdate(keepsUnlocked: false))
+    }
+
+    /// The iMac could lock itself during the update.
+    func testNoUpdateWhileItKeepsTheIMacUnlocked() {
+        XCTAssertTrue(overview(approved: [book], connected: (book, .off)).isBusyForUpdate(keepsUnlocked: true))
+        XCTAssertFalse(overview(approved: [book]).isBusyForUpdate(keepsUnlocked: true))
+    }
 }

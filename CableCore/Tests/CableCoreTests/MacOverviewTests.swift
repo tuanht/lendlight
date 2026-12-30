@@ -225,4 +225,22 @@ final class MacOverviewTests: XCTestCase {
         XCTAssertEqual(sharing(.asking).announcements(since: sharing(.asking)), [])
         XCTAssertEqual(sharing(.off).announcements(since: sharing(.asking)), [])
     }
+
+    // MARK: Updates
+
+    func testNoUpdateWhileTheDisplayIsInUse() {
+        for connection in [IMacLink.Connection.connecting, .asking, .connected, .lost] {
+            var overview = overview(approved: [old], connection: (old, connection))
+            XCTAssertTrue(overview.isBusyForUpdate, "\(connection)")
+            overview.isPaused = true
+            XCTAssertFalse(overview.isBusyForUpdate, "\(connection), display off")
+            overview.isControlling = true
+            XCTAssertTrue(overview.isBusyForUpdate, "\(connection), controlling")
+        }
+    }
+
+    func testUpdateWithoutAConnection() {
+        XCTAssertFalse(overview(approved: [old]).isBusyForUpdate)
+        XCTAssertFalse(overview(approved: [old], connection: (old, .refused(.version))).isBusyForUpdate)
+    }
 }
