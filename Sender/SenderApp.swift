@@ -18,6 +18,7 @@ struct SenderApp: App {
             SenderIcon(model: delegate.model)
         }
         .menuBarExtraStyle(.menu)
+        .commands { AboutCommand(app: "Lendlight") }
     }
 }
 

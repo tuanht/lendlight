@@ -18,6 +18,7 @@ struct ReceiverApp: App {
             ReceiverIcon(model: delegate.model)
         }
         .menuBarExtraStyle(.menu)
+        .commands { AboutCommand(app: "Lendlight Display") }
     }
 }
 
