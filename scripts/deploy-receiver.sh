@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.."
 : "${DEVELOPMENT_TEAM:?is missing in .env}" "${IMAC_HOST:?is missing in .env}"
 
 app="build/Build/Products/Release/Lendlight Display.app"
-# Without a space, because older versions of scp pass the name through a shell.
+# Without a space, because the name goes through a shell on the iMac.
 new=Applications/lendlight-display-new
 
 scripts/generate.sh
@@ -33,6 +33,7 @@ fi
 
 # What an interrupted copy left behind would otherwise take the new one inside it.
 ssh "${IMAC_HOST}" "mkdir -p Applications && rm -rf $new"
-scp -q -r "$app" "${IMAC_HOST}:$new"
+# Not scp: it follows the links inside Sparkle.framework, and that breaks the signature.
+COPYFILE_DISABLE=1 tar -cf - -C "$app" . | ssh "${IMAC_HOST}" "mkdir $new && tar -xf - -C $new"
 ssh "${IMAC_HOST}" "codesign --verify --deep --strict $new && rm -rf 'Applications/Lendlight Display.app' && mv $new 'Applications/Lendlight Display.app'"
 echo "Copied to ~/Applications/Lendlight Display.app on the iMac."
