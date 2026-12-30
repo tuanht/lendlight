@@ -12,7 +12,10 @@ struct SenderView: View {
                 Section { SearchRow(status: model.overview.searchStatus) { model.perform($0, on: "") } }
             }
             ForEach(model.iMacs) { link in
-                Section { IMacRow(link: link) { model.perform($0, on: link.id) } forget: { model.forget(link.id) } }
+                Section {
+                    IMacRow(link: link) { model.perform($0, on: link.id) } forget: { model.forget(link.id) }
+                    if link.connection == .connected { PerformanceRows(model: model.performance) }
+                }
             }
             Section {
                 FollowRow(isOn: Binding { model.isFollowing } set: { model.follow($0) }, situation: model.overview.following,

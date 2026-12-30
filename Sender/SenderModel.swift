@@ -22,6 +22,8 @@ final class SenderModel: ObservableObject {
     /// One for each approved or found iMac.
     var iMacs: [IMacLink] { overview.iMacs }
     var problems: Set<MacProblem> { overview.problems }
+    /// Not `@Published`, so that only `PerformanceRows` hears of the numbers.
+    let performance = PerformanceModel()
 
     private let run: SenderRun
     private let brightness: SenderBrightness
@@ -55,6 +57,9 @@ final class SenderModel: ObservableObject {
             DispatchQueue.main.async { MainActor.assumeIsolated { brightness.handle(event) } }
         }
         run.onInput = { [sharing] in sharing.handle($0) }
+        run.onPerformance = { [performance] numbers in
+            DispatchQueue.main.async { MainActor.assumeIsolated { performance.performance = numbers } }
+        }
         sharing.start()
         run.start()
     }
