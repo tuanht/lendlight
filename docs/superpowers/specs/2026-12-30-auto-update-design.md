@@ -103,6 +103,7 @@ Checked in Sparkle's source, version 2.11.2:
 - Sparkle compares `CFBundleVersion`, which is always `1` today. It has to grow with each release.
 - Sparkle finds the app in the folder inside the zip, so the zips keep their layout.
 - Sparkle opens the app again itself. `launchd` doesn't watch that copy, so the iMac's app isn't opened again after a crash until the next login. The README already says this about a copy opened by hand. This stays a known limit.
+- Without a Team ID, `launchd` also refuses to start the new build until the next login. The iMac's app registers **Open at login** again after an update, until `launchd` has started a copy of the new build. The tests on the real Macs showed this, after this design was approved.
 
 The updater starts only in a build with the flag `DISTRIBUTION`, which `release.sh` sets. Nothing else may turn it on.
 

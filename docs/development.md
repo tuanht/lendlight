@@ -56,6 +56,8 @@ If **Open at login** is on, macOS's `launchd` starts the app after a login and a
 launchctl kickstart gui/$(id -u)/dev.lendlight.receiver.agent
 ```
 
+With `SIGNING_IDENTITY`, launchd refuses a new build in the same login session. Open the app by hand once and wait about a minute before you run the command.
+
 `ps` shows that copy as `Contents/MacOS/Lendlight Display`, without the name of the app bundle.
 
 ## Test

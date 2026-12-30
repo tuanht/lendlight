@@ -134,7 +134,7 @@ only `PerformanceRows` observes.
 - Each app reads its own feed from the latest GitHub release. The feed isn't signed, but each zip is, with an EdDSA key whose public half is in the app.
 - Sparkle hands over a block that installs the update. `Updater` keeps it, asks once a second whether the app is busy, and calls it after 60 quiet seconds. Sparkle also installs when the app quits.
 - The releases have a self-signed certificate, so that macOS keeps the permissions. Without a Team ID, the hardened runtime needs the entitlement `com.apple.security.cs.disable-library-validation` to load Sparkle.
-- launchd remembers the exact build of the iMac's app, because it has no Team ID, and refuses to start another one (`EX_CONFIG`, "needs LWCR update"). So the app registers **Open at login** again when its build has changed (`LoginItem.renew`). That takes about 40 seconds, because launchd notices the new build only when it tries again. The copy that launchd starts writes down its build, and that is the proof.
+- launchd remembers the exact build of the iMac's app, because it has no Team ID, and refuses to start another one (`EX_CONFIG`, "needs LWCR update"). So the app registers **Open at login** again when its build has changed (`LoginItem.renew`). That takes about 40 seconds, because launchd notices the new build only when it tries again. The copy that launchd starts writes down its build, and that is the proof. A new login clears the refusal too, so an update that was installed when the app quit needs nothing more.
 - While an update waits, turning off **Open at login** on the iMac installs it first. Otherwise Sparkle would replace the app under the copy that takes over.
 
 ## Brightness

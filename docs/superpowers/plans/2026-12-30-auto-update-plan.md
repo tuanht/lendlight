@@ -65,7 +65,7 @@ extension MacOverview { public var isBusyForUpdate: Bool { get } }
 extension IMacOverview { public func isBusyForUpdate(keepsUnlocked: Bool) -> Bool }
 ```
 
-- [ ] Write failing tests for `UpdatePolicy`:
+- [x] Write failing tests for `UpdatePolicy`:
   - `shouldInstall` is false at 59 s of quiet and true at 60 s, then false until the next quiet period.
   - `setBusy(true)` at 59 s, then false: the 60 s start again. `woke` starts them again too.
   - It is false without a waiting update, while busy, and after `failed()`.
@@ -73,11 +73,11 @@ extension IMacOverview { public func isBusyForUpdate(keepsUnlocked: Bool) -> Boo
   - `menuTitle` is nil at 6 days 23 hours and "Update to 0.11.0" at 7 days.
   - `line` gives "Version 0.10.0", "Version 0.11.0 is ready", "The update couldn't be installed." and "This copy can't update itself. Download the new version."
   - `init(canReplace: false)` starts as `.cannotReplace`, and `ready` doesn't change that.
-- [ ] Write failing tests for the overviews:
+- [x] Write failing tests for the overviews:
   - Mac: busy while controlling. Busy with `asking`, `connecting`, `connected` or `lost`, unless `isPaused`. Quiet with `none` and `refused`.
   - iMac: busy while the display is `on` or `unknown`, while controlled, or while connected with `keepsUnlocked`. Quiet with the display `off` and nothing else.
-- [ ] Run `swift test --package-path CableCore --filter UpdatePolicyTests`, see it fail, implement, see it pass.
-- [ ] Commit "Decide when an update may install".
+- [x] Run `swift test --package-path CableCore --filter UpdatePolicyTests`, see it fail, implement, see it pass.
+- [x] Commit "Decide when an update may install".
 
 ## Task 3: Sparkle and `Updater`
 
@@ -98,14 +98,14 @@ extension IMacOverview { public func isBusyForUpdate(keepsUnlocked: Bool) -> Boo
 }
 ```
 
-- [ ] `project.yml`: add the package with `exactVersion: 2.11.2` to Sender and Receiver, embedded.
-- [ ] `project.yml`: add `SUFeedURL` from a setting `UPDATE_FEED`, `SUPublicEDKey`, `SUEnableAutomaticChecks` and `SUAutomaticallyUpdate` as true, and `SUScheduledCheckInterval` 86400. Set `SUEnableSystemProfiling` to false.
-- [ ] `Updater`: return true from `updater(_:willInstallUpdateOnQuit:immediateInstallationBlock:)`, keep the block, and call it when `shouldInstall` is true. Check `isBusy()` once more right before.
-- [ ] `canReplace` is false if the app is translocated, or if the bundle or its folder isn't writable or belongs to another user. Then Sparkle's automatic checks stay off.
-- [ ] Log failed automatic checks and show nothing. Call `failed()` only for a failed download, check of the signature, or install.
-- [ ] Report `NSWorkspace.didWakeNotification` with `woke`.
-- [ ] Without `DISTRIBUTION`, create no Sparkle object at all.
-- [ ] Build both schemes with and without `SWIFT_ACTIVE_COMPILATION_CONDITIONS=DISTRIBUTION`. Commit "Add Sparkle behind the release flag".
+- [x] `project.yml`: add the package with `exactVersion: 2.11.2` to Sender and Receiver, embedded.
+- [x] `project.yml`: add `SUFeedURL` from a setting `UPDATE_FEED`, `SUPublicEDKey`, `SUEnableAutomaticChecks` and `SUAutomaticallyUpdate` as true, and `SUScheduledCheckInterval` 86400. Set `SUEnableSystemProfiling` to false.
+- [x] `Updater`: return true from `updater(_:willInstallUpdateOnQuit:immediateInstallationBlock:)`, keep the block, and call it when `shouldInstall` is true. Check `isBusy()` once more right before.
+- [x] `canReplace` is false if the app is translocated, or if the bundle or its folder isn't writable or belongs to another user. Then Sparkle's automatic checks stay off.
+- [x] Log failed automatic checks and show nothing. Call `failed()` only for a failed download, check of the signature, or install.
+- [x] Report `NSWorkspace.didWakeNotification` with `woke`.
+- [x] Without `DISTRIBUTION`, create no Sparkle object at all.
+- [x] Build both schemes with and without `SWIFT_ACTIVE_COMPILATION_CONDITIONS=DISTRIBUTION`. Commit "Add Sparkle behind the release flag".
 
 ## Task 4: Window, menu and the iMac's login copy
 
@@ -113,43 +113,43 @@ extension IMacOverview { public func isBusyForUpdate(keepsUnlocked: Bool) -> Boo
 
 **Consumes:** `Updater`, `isBusyForUpdate`. **Produces:** `UpdateRows(updater:)`, a last section for both windows, and `UpdateMenuLine(updater:)`.
 
-- [ ] `UpdateRows`: the switch **Update automatically**, then the line and one button: **Check for Updates…**, **Update Now** or **Download…**. Own builds show only "Version X".
-- [ ] `UpdateMenuLine` stands above "Open Lendlight…" and "Open Lendlight Display…", only when `menuTitle` isn't nil.
-- [ ] Lendlight's `isBusy`: `overview.isBusyForUpdate`, or the main window is open.
-- [ ] Lendlight Display's `isBusy`: `isBusyForUpdate(keepsUnlocked:)`, `PictureStage.shared.isInUse`, `PictureStage.shared.isAsking` or `keeper.isMainWindowOpen`. Check that `isAsking` covers both approval questions.
-- [ ] Failing test first, `testUpdatesBeforeTurningOff`: `LoginHandOver.turnOff(updateWaits: true)` returns `.updateFirst`, and `false` returns `.startCopy` or `.wait` as today.
-- [ ] For `.updateFirst`, save `turnsOffLoginAfterUpdate` in the settings and call `installNow()`. The next start removes the note and turns the login item off. launchd didn't start that copy, so it keeps running.
-- [ ] Start the updater after `model.start()` in both apps, never in a test mode.
-- [ ] Commit "Show updates in the windows and menus".
+- [x] `UpdateRows`: the switch **Update automatically**, then the line and one button: **Check for Updates…**, **Update Now** or **Download…**. Own builds show only "Version X".
+- [x] `UpdateMenuLine` stands above "Open Lendlight…" and "Open Lendlight Display…", only when `menuTitle` isn't nil.
+- [x] Lendlight's `isBusy`: `overview.isBusyForUpdate`, or the main window is open.
+- [x] Lendlight Display's `isBusy`: `isBusyForUpdate(keepsUnlocked:)`, `PictureStage.shared.isInUse`, `PictureStage.shared.isAsking` or `keeper.isMainWindowOpen`. Check that `isAsking` covers both approval questions.
+- [x] Failing test first, `testUpdatesBeforeTurningOff`: `LoginHandOver.turnOff(updateWaits: true)` returns `.updateFirst`, and `false` returns `.startCopy` or `.wait` as today.
+- [x] For `.updateFirst`, save `turnsOffLoginAfterUpdate` in the settings and call `installNow()`. The next start removes the note and turns the login item off. launchd didn't start that copy, so it keeps running.
+- [x] Start the updater after `model.start()` in both apps, never in a test mode.
+- [x] Commit "Show updates in the windows and menus".
 
 ## Task 5: Signing, feeds and release
 
 **Files:** create `scripts/sign.sh`, `scripts/release.entitlements`. Modify `scripts/release.sh`, `scripts/deploy-receiver.sh`, `.env.example`, `project.yml`.
 
-- [ ] Ask Tuan, then make the certificate "Lendlight Releases" (20 years, no personal name) and the EdDSA key with Sparkle's `generate_keys --account lendlight`. Put the public key into `project.yml`.
-- [ ] **Tuan** exports both into the password manager and confirms it. No release before that.
-- [ ] `scripts/sign.sh APP IDENTITY` signs Sparkle's helpers, then the framework, then the app, with the hardened runtime and the entitlement, and verifies the result.
-- [ ] `.env` gets the optional `SIGNING_IDENTITY`. If set, `deploy-receiver.sh` runs `sign.sh` after the build. Without it, nothing changes.
-- [ ] `release.sh`: build unsigned, run `sign.sh`, and add Sparkle's license to the zips.
-- [ ] `release.sh` fails if the signer isn't "Lendlight Releases", if the entitlements aren't exactly the one, or if `CURRENT_PROJECT_VERSION` isn't higher than in `project.yml` of the last tag.
-- [ ] `release.sh` signs both zips with `sign_update` and writes `appcast-lendlight.xml` (macOS 14.0) and `appcast-lendlight-display.xml` (macOS 13.0). The zip address contains the version tag, and the feed links to the release.
-- [ ] `release.sh --test-feed URL` builds with that feed and writes to `build/release/test`, so that it can't be mixed up with a real release.
-- [ ] Try each failure once: wrong certificate, extra entitlement, same build number. Commit "Sign releases and write the update feeds".
+- [x] Ask Tuan, then make the certificate "Lendlight Releases" (20 years, no personal name) and the EdDSA key with Sparkle's `generate_keys --account lendlight`. Put the public key into `project.yml`.
+- [x] **Tuan** exports both into the password manager and confirms it. No release before that.
+- [x] `scripts/sign.sh APP IDENTITY` signs Sparkle's helpers, then the framework, then the app, with the hardened runtime and the entitlement, and verifies the result.
+- [x] `.env` gets the optional `SIGNING_IDENTITY`. If set, `deploy-receiver.sh` runs `sign.sh` after the build. Without it, nothing changes.
+- [x] `release.sh`: build unsigned, run `sign.sh`, and add Sparkle's license to the zips.
+- [x] `release.sh` fails if the signer isn't "Lendlight Releases", if the entitlements aren't exactly the one, or if `CURRENT_PROJECT_VERSION` isn't higher than in `project.yml` of the last tag.
+- [x] `release.sh` signs both zips with `sign_update` and writes `appcast-lendlight.xml` (macOS 14.0) and `appcast-lendlight-display.xml` (macOS 13.0). The zip address contains the version tag, and the feed links to the release.
+- [x] `release.sh --test-feed URL` builds with that feed and writes to `build/release/test`, so that it can't be mixed up with a real release.
+- [x] Try each failure once: wrong certificate, extra entitlement, same build number. Commit "Sign releases and write the update feeds".
 
 ## Task 6: Real Macs and documents
 
-- [ ] Ask Tuan before each install. Install test release A on both Macs, and grant the permissions once.
-- [ ] Offer test release B from a local feed, and check on both Macs:
+- [x] Ask Tuan before each install. Install test release A on both Macs, and grant the permissions once.
+- [ ] Offer test release B from a local feed, and check on both Macs. **Update Now** with the picture on and mixed versions are still open, the rest is done:
   - It waits while the picture is shown and while controlling, and installs after 60 quiet seconds.
   - It installs on quit and stays closed. **Update Now** works with the picture on, and the picture comes back.
   - Permissions, the pairing and Open at login are still there, and macOS doesn't ask for the Keychain.
   - Moving from the Keychain asks at most once, and the two Macs stay paired.
   - A zip with a changed byte is refused, and the old version keeps running.
   - An old Lendlight Display works with the new Lendlight, and the other way round.
-- [ ] Check with an own build: only the version is shown, and nothing goes to GitHub.
-- [ ] Write the results into `docs/measurements.md`.
-- [ ] Update `CLAUDE.md`, `docs/development.md`, `docs/architecture.md`, `README.md` and `THIRD_PARTY.md`: the exception for Sparkle, the release steps, the backup of the secrets, and that v0.9.0 users update by hand once and grant permissions again.
-- [ ] Commit "Describe automatic updates". Publishing 0.10.0 is a separate step that Tuan has to ask for.
+- [x] Check with an own build: only the version is shown, and nothing goes to GitHub.
+- [x] Write the results into `docs/measurements.md`.
+- [x] Update `CLAUDE.md`, `docs/development.md`, `docs/architecture.md`, `README.md` and `THIRD_PARTY.md`: the exception for Sparkle, the release steps, the backup of the secrets, and that v0.9.0 users update by hand once and grant permissions again.
+- [x] Commit "Describe automatic updates". Publishing 0.10.0 is a separate step that Tuan has to ask for.
 
 ## Task 7: Key file instead of the Keychain (after Task 2)
 
@@ -165,11 +165,11 @@ public struct MovingStore: SecretStore { public init(from old: RemovableStore, t
 public protocol RemovableStore: SecretStore { func remove(_ account: String) throws }   // Keychain, MemoryStore
 ```
 
-- [ ] Failing tests for `KeyFolder`, in a temporary folder: a missing file reads as nil. Written data is read back. Folder 700 and file 600, also after a second write and when they were looser before. A file that can't be read throws. The folder is excluded from backups.
-- [ ] Failing tests for `MovingStore`: it reads the new store first and doesn't touch the old one then. Otherwise it copies the value and removes the old item. A failed read of the old store throws and writes nothing. A failed write keeps the old item. A failed removal still returns the value.
-- [ ] `Credentials.saved()` and `Identity.loadOrCreate(name:)` use both. Only the two bundle IDs get a folder, as with the Keychain.
-- [ ] Change the text of `MissingKeyAlert`, so that it fits the file and the last question of the Keychain.
-- [ ] Run the checks of `CLAUDE.md`. Commit "Keep the keys in a file instead of the Keychain".
+- [x] Failing tests for `KeyFolder`, in a temporary folder: a missing file reads as nil. Written data is read back. Folder 700 and file 600, also after a second write and when they were looser before. A file that can't be read throws. The folder is excluded from backups.
+- [x] Failing tests for `MovingStore`: it reads the new store first and doesn't touch the old one then. Otherwise it copies the value and removes the old item. A failed read of the old store throws and writes nothing. A failed write keeps the old item. A failed removal still returns the value.
+- [x] `Credentials.saved()` and `Identity.loadOrCreate(name:)` use both. Only the two bundle IDs get a folder, as with the Keychain.
+- [x] Change the text of `MissingKeyAlert`, so that it fits the file and the last question of the Keychain.
+- [x] Run the checks of `CLAUDE.md`. Commit "Keep the keys in a file instead of the Keychain".
 
 ## How to carry it out
 
