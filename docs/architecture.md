@@ -99,7 +99,10 @@ allows the Mac and sends its features.
 
 - The Mac sends messages of 1 MiB, and the iMac answers each on `receiver.network` with an empty one.
 - Meanwhile the Mac holds back every other message except `heartbeat`, because the iMac takes no test after a `mode`.
-  So the picture starts after the test. The virtual display is still created during the test.
+- The picture starts only after the test: `SenderRun` waits for the first result before it lets `SenderPicture` create the
+  virtual display and start the capture. With the display being created during the test, the test gave 9.2 to 15 Gbit/s
+  instead of the 22 with the display off (measured on December 30, 2026). A virtual display from the connection before stays
+  during the wait.
 - The Mac waits at most 0.25 s for the features. It sends test messages for 0.3 s, at most 8 unanswered.
 - After 1 s the test ends in any case, with the result so far. The connection goes on.
 - Features that come after 0.25 s start no test, and the row shows "–".

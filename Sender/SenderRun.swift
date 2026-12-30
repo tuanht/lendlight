@@ -95,6 +95,8 @@ final class SenderRun: @unchecked Sendable {
     private var performance: Performance? {
         didSet { if performance != oldValue { onPerformance?(performance) } }
     }
+    /// The policy wants the display on `channel`, whose speed test isn't over yet.
+    private var isPictureWaiting = false
     /// No `found` before this time.
     private var nextLook = DispatchTime.now()
     private var isCaptureAllowed = true
@@ -265,9 +267,13 @@ final class SenderRun: @unchecked Sendable {
         guard let channel else { return }
         channel.wantsInput(mode == .input)
         if mode != .input { onInput?(.ended) }
+        isPictureWaiting = mode == .display && performance?.cableSpeed == .measuring
         switch mode {
         case .display:
             status.picture = .on
+            // Creating the virtual display during the test would make the cable look slower. One that is still there from the
+            // connection before has to stay, which `show` would see to.
+            if isPictureWaiting { return picture.keepDisplayForNow() }
             // The policy has already ended the pause.
             picture.show(on: channel, screen: currentScreen())
         // The channel asks for input once the picture is off.
@@ -477,6 +483,7 @@ final class SenderRun: @unchecked Sendable {
     private func open(_ channel: SenderChannel, to id: String) {
         self.channel = channel
         performance = Performance()
+        isPictureWaiting = false
         channel.onRequest = { [weak self, weak channel] request in
             self?.onQueue {
                 guard let channel, $0.channel === channel else { return }
@@ -521,6 +528,9 @@ final class SenderRun: @unchecked Sendable {
                 guard let channel, $0.channel === channel else { return }
                 log("cable speed: \(speed.text)")
                 $0.performance?.cableSpeed = speed
+                guard $0.isPictureWaiting else { return }
+                $0.isPictureWaiting = false
+                $0.picture.show(on: channel, screen: $0.currentScreen())
             }
         }
         channel.onEnd = { [weak self, weak channel] reason in
