@@ -2,9 +2,12 @@ import XCTest
 @testable import CableCore
 
 final class AppStartTests: XCTestCase {
-    private let settings = UserDefaults(suiteName: "dev.lendlight.test.start")!
+    /// One for each test, because `swift test --parallel` runs them at the same time in processes of their own.
+    private lazy var suite = "AppStartTests." + (invocation.map { NSStringFromSelector($0.selector) } ?? "")
+    private lazy var settings = UserDefaults(suiteName: suite)!
 
-    override func setUp() { settings.removePersistentDomain(forName: "dev.lendlight.test.start") }
+    override func setUp() { settings.removePersistentDomain(forName: suite) }
+    override func tearDown() { settings.removePersistentDomain(forName: suite) }
 
     private func start(at time: TimeInterval = 0, atLogin: Bool = false, takingOver windowWasOpen: Bool? = nil) -> AppStart {
         AppStart(isAtLogin: atLogin, windowBeforeHandOver: windowWasOpen, settings: settings, date: Date(timeIntervalSince1970: time))
