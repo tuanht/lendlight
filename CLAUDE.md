@@ -56,3 +56,4 @@ The repository is public, so no names, addresses or other private details go int
 - Never log keys. Never set a brightness level that is written in the code, except `BrightnessKeeper.darkest`.
 - Update `docs/PROTOCOL.md` when the wire format changes, and `docs/measurements.md` with results from the real Macs.
 - Never print or commit `.env`.
+- Specs, plans and other working notes of superpowers stay on this Mac, because the repository is public. Write them to `docs/superpowers/`, which Git ignores, and never commit them, also when a skill says to. Never use `git add -f` there, and don't link to them from public files or name them in commit messages. What others need to know goes into `docs/architecture.md` or `docs/development.md`.

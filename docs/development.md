@@ -203,5 +203,3 @@ Never publish a test release.
 - **Wire format:** little-endian, with nothing that only Apple can read. Update [Protocol](PROTOCOL.md) with every change.
 - **Display sizes** stand once, in `DisplaySizes`. Never send more pixels than the iMac's panel has.
 - **Code from others:** name the source file and commit at the top of the file, keep the copyright notice, and list it in [THIRD_PARTY.md](../THIRD_PARTY.md). Lendlight is GPL-3.0, so the other licence has to fit.
-
-The [design](superpowers/specs/2026-12-27-lendlight-design.md), the [UI design](superpowers/specs/2026-12-28-lendlight-ui-design.md) and the [plans](superpowers/plans/) say why things are as they are. Where they differ from the code, the code is right.

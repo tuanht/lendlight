@@ -18,8 +18,7 @@ flowchart LR
 ```
 
 See also [PROTOCOL.md](PROTOCOL.md) for the wire format, [measurements.md](measurements.md) for measured numbers,
-[development.md](development.md) for building, and the [design](superpowers/specs/2026-12-27-lendlight-design.md).
-The design can be older than the code. When they differ, the code is right.
+and [development.md](development.md) for building.
 
 ## Where the code lives
 
@@ -95,7 +94,7 @@ Smaller sizes are sent as they are, and the iMac's GPU enlarges them.
 ## Speed test and performance rows
 
 The main window of `Lendlight.app` shows four rows for the connected iMac: cable speed, picture delay, frame rate and
-data sent. The [design](superpowers/specs/2026-12-30-performance-design.md) says what each one means.
+data sent.
 
 **The speed test** measures the cable speed, towards the iMac. It runs once in every connection, right after the iMac
 allows the Mac and sends its features.
