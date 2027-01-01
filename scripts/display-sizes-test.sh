@@ -2,10 +2,11 @@
 # Does System Settings show the iMac's five sizes for a virtual display?
 # Run it in Terminal on the Mac that will send the picture (MacBook or mini).
 # The iMac and the cable aren't needed:
-#   sh display-sizes-test.sh
+#   sh scripts/display-sizes-test.sh
 # Needs Apple's command line tools (xcode-select --install). No admin password.
 # It adds a pretend 27-inch screen for up to 5 minutes, then removes it again.
-# It uses private Apple classes. Run on an M1 Pro MacBook with macOS 27.0.1 on December 28, 2026.
+# It uses private Apple classes, declared in Sender/VirtualDisplayAPI.h, so it needs the whole
+# repository. Run on an M1 Pro MacBook with macOS 27.0.1 on December 28, 2026.
 set -e
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
@@ -13,27 +14,7 @@ trap 'exit 1' INT TERM
 cat > "$dir/sizes.m" <<'OBJC'
 #import <Cocoa/Cocoa.h>
 #include <unistd.h>
-
-// Private CoreGraphics classes. Names as listed in Chromium's virtual_display_mac_util.mm.
-@interface CGVirtualDisplayDescriptor : NSObject
-@property(nonatomic) unsigned int vendorID, productID, serialNum;
-@property(nonatomic, strong) NSString *name;
-@property(nonatomic) CGSize sizeInMillimeters;
-@property(nonatomic) unsigned int maxPixelsWide, maxPixelsHigh;
-@property(nonatomic, strong) dispatch_queue_t queue;
-@end
-@interface CGVirtualDisplayMode : NSObject
-- (instancetype)initWithWidth:(unsigned int)width height:(unsigned int)height refreshRate:(double)rate;
-@end
-@interface CGVirtualDisplaySettings : NSObject
-@property(nonatomic) unsigned int hiDPI;
-@property(nonatomic, strong) NSArray *modes;
-@end
-@interface CGVirtualDisplay : NSObject
-@property(nonatomic, readonly) unsigned int displayID;
-- (instancetype)initWithDescriptor:(CGVirtualDisplayDescriptor *)descriptor;
-- (BOOL)applySettings:(CGVirtualDisplaySettings *)settings;
-@end
+#import "VirtualDisplayAPI.h"
 
 static const unsigned int sizes[5][2] = {{1600, 900}, {2048, 1152}, {2560, 1440}, {2880, 1620}, {3200, 1800}};
 
@@ -98,7 +79,7 @@ static int try_sizes(CGVirtualDisplay *__strong *result, unsigned int serial, un
     descriptor.sizeInMillimeters = CGSizeMake(597, 336);
     descriptor.maxPixelsWide = 2 * topWidth;
     descriptor.maxPixelsHigh = 2 * topHeight;
-    descriptor.queue = dispatch_get_main_queue();
+    [descriptor setDispatchQueue:dispatch_get_main_queue()];
     CGVirtualDisplay *screen = [[NSClassFromString(@"CGVirtualDisplay") alloc] initWithDescriptor:descriptor];
     NSMutableArray *modes = [NSMutableArray array];
     for (int i = 4; i >= 0; i--) {
@@ -169,5 +150,5 @@ int main(void) {
     return 0;
 }
 OBJC
-xcrun clang -fobjc-arc -framework Cocoa -o "$dir/sizes" "$dir/sizes.m"
+xcrun clang -fobjc-arc -I "$(dirname "$0")/../Sender" -framework Cocoa -o "$dir/sizes" "$dir/sizes.m"
 "$dir/sizes"

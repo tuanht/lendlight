@@ -1,3 +1,4 @@
+import AppKit
 import CableCore
 import CoreGraphics
 import Foundation
@@ -179,7 +180,7 @@ final class VirtualDisplay {
             let settings = CGVirtualDisplaySettings()
             settings.hiDPI = 1
             settings.modes = sizes.reversed().map {
-                CGVirtualDisplayMode(width: UInt($0.width), height: UInt($0.height), refreshRate: 60)
+                CGVirtualDisplayMode(width: UInt32($0.width), height: UInt32($0.height), refreshRate: 60)
             }
             guard let screen = CGVirtualDisplay(descriptor: descriptor), screen.apply(settings) else { return nil }
             return screen
